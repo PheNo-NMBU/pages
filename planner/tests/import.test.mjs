@@ -103,7 +103,8 @@ test('a trial with plot data: labels, places without a plot, sizes kept through 
   assert.equal(t.plots.find((f) => f.id === 'r2c1').removed, true);
   const { field, shapes } = newTrialField('Oats', { design, record: rec, data: d });
   assert.equal(field.layers[0].count, 5);
-  assert.equal(shapes[0].features.length, 5);
+  assert.equal(shapes[0].features.length, 6);
+  assert.equal(shapes[0].features.filter((f) => f.removed).length, 1);
 
   const sized = { ...design, sizes: { parcel_widths: [2, 4], parcel_lengths: [5, 6, 7] } };
   assert.deepEqual(designProblems(sized), []);

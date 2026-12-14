@@ -17,10 +17,11 @@ import { createMapView } from '../mapview.js';
 import { dbAll, dbClear, dbDelete, dbGet, dbPut } from '../db.js';
 import * as T from '../trials.js';
 import { setupGuides } from './guides.js';
+import { colourScale, sourceName, valueOf } from '../colorby.js';
 import { setupTrials } from './trial.js';
 import { convertImage, fingerprint, hasTiles, keepStorage, listImages, openTiles, removeImage, saveImage, storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.5.0';
+export const APP_VERSION = '0.6.0';
 const BYTES_PER_PIXEL = 0.5;   // measured size of the converted copy, for the estimate shown before converting
 const DEFAULT_BACKGROUNDS = [];
 
@@ -34,7 +35,7 @@ const tilesById = new Map();      // image id -> opened converted copy
 let layerSheet = null;
 const wide = () => matchMedia('(min-width: 1000px)').matches;
 
-const mapview = createMapView($('#map'), { onTap: (hit) => { if (hit) featureSheet(hit); },
+const mapview = createMapView($('#map'), { onTap: (hit) => { if (hit && !trials.plotTap(hit)) featureSheet(hit); },
   onGuideTap: (id) => guides.guideSheet(id),
   onFrameEdit: (c) => trials.frame.edit(c), onFramePivot: (c) => trials.frame.pivot(c), onFrameDrag: (c) => trials.frame.live(c) });
 
@@ -356,6 +357,7 @@ function render() {
   mapview.syncVectors(ws, shapes, s.styleVersion);
   mapview.syncGuides(ws.guides || []);
 
+  drawLegend();
   const html = panelHtml();
   for (const el of [$('#panel'), layerSheet?.panel]) {
     if (!el) continue;
@@ -368,6 +370,24 @@ function render() {
     el.innerHTML = html;
     el.scrollTop = top;
   }
+}
+
+/** The legend on the map: one block for every shown season whose plots are coloured by a value. */
+const legendEl = h('div', { class: 'maplegend', id: 'legend', hidden: true });
+$('#map').parentElement.append(legendEl);
+function drawLegend() {
+  const ws = S().ws, blocks = [];
+  for (const g of ws.groups) {
+    if (!g.visible || !g.style.colorBy || !g.types.plots) continue;
+    const values = [];
+    for (const id of g.fields) (ws.fields[id]?.visible ? ws.fields[id].layers : []).forEach((l, n) => { if (l.kind === 'plots') for (const f of shapes[id]?.[n]?.features || []) if (!f.removed) values.push(valueOf(f, g.style.colorBy)); });
+    const scale = colourScale(values, g.style.colorBy);
+    if (scale.kind === 'none') continue;
+    blocks.push(h('div', { class: 'lgblock', 'data-group': g.id }, h('div', { class: 'lgtitle' }, `${g.name}: ${sourceName(g.style.colorBy)}`),
+      scale.legend.map((e) => h('div', { class: 'lgrow' }, h('i', { class: 'swatch', style: `background:${e.colour}` }), h('span', { class: 'grow' }, e.label), h('span', { class: 'muted' }, String(e.count))))));
+  }
+  legendEl.hidden = !blocks.length;
+  legendEl.replaceChildren(...blocks);
 }
 
 // ---- panel actions --------------------------------------------------------------------------------------------
@@ -514,6 +534,13 @@ function styleSheet(groupId) {
       range('Outline width', st.polygon.width, 1, 6, 1, '', (width) => set({ polygon: { width } }), 'polygon-width'),
       h('div', { class: 'seg' }, h('button', { class: 'chip', 'aria-pressed': String(st.polygon.fill), id: 'polygon-fill', onclick: () => set({ polygon: { fill: !st.polygon.fill } }) }, 'Fill')),
       st.polygon.fill ? range('Fill opacity', st.polygon.opacity, 0, 100, 5, ' %', (opacity) => set({ polygon: { opacity } }), 'polygon-opacity') : null,
+      (() => {
+        const options = [{ key: '', label: 'Not by a value', sub: 'every plot in the colour above' }, { key: 'category', label: 'Kind of plot', sub: 'research, border, other' }, ...cols.map((c) => ({ key: `attr:${c}`, label: `Column ${c}` }))];
+        const cur = options.find((o) => o.key === (st.colorBy || '')) || options[0];
+        return h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Colour plots by a value'),
+          h('button', { class: 'btn pick', id: 'colour-by', onclick: () => chooseFrom({ title: 'Colour plots by', options, value: cur.key, onPick: (colorBy) => set({ colorBy }) }) }, cur.label),
+          st.colorBy ? h('p', { class: 'muted' }, 'A legend on the map names the colours. Up to eight values get a colour of their own; a column of many numbers is shown in five steps. Set the text on each plot to the same column to read the values without colour.') : null);
+      })(),
       h('h3', { class: 'lab' }, 'Lines'),
       sep ? colours('Line colour', st.line.color, (color) => set({ line: { color } }), 'line') : null,
       range('Line width', st.line.width, 1, 6, 1, '', (width) => set({ line: { width } }), 'line-width'),
@@ -542,8 +569,16 @@ function featureSheet(hit) {
   if (!feat) return;
   const rows = [['Field', f.name], ['Season', g?.name || ''], ['Layer', layer.name], ...Object.entries(feat.attrs || {}).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])];
   openSheet({ title: feat.label || `${layer.name} ${hit.index + 1}`, body: [h('div', { class: 'tablewrap', 'data-own-touch': true, id: 'feature-table' }, h('table', {}, rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v))))),
+    !f.trial && layer.kind === 'plots' ? (() => {
+      const o = S().ws.outline, is = o && o.fieldId === hit.fieldId && o.layer === hit.layer && o.index === hit.index;
+      return h('div', { class: 'row' }, h('button', { class: 'btn', id: 'feature-outline', onclick: () => {
+        topSheet()?.close();
+        setWs({ ...S().ws, outline: is ? null : { fieldId: hit.fieldId, layer: hit.layer, index: hit.index } });
+        toast(is ? 'No field outline is set now.' : 'This shape is the field outline. A trial says which of its plots lie outside it, and can be cut on it.');
+      } }, is ? 'Stop using as the field outline' : 'Use as the field outline'));
+    })() : null,
     f.trial ? h('div', { class: 'row' }, h('button', { class: 'btn', id: 'feature-position', onclick: () => { topSheet()?.close(); trials.positionSheet(hit.fieldId); } }, 'Position of the trial…'))
-      : h('p', { class: 'muted' }, 'Layers from files are shown as they are; they cannot be moved or changed here.')] });
+      : h('p', { class: 'muted' }, 'Layers from files are shown as they are; they cannot be moved or changed here.')].filter(Boolean) });
 }
 
 function addSheet() {

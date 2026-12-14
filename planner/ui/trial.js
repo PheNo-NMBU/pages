@@ -13,7 +13,8 @@ import { STARTER_DESIGNS } from '../trial/starter.js';
 import { LAYOUTS, OWN_DEFAULT, readPlotData, sizesText } from '../trial/import.js';
 import * as T from '../trials.js';
 import * as M from '../model.js';
-import { zoneName } from '../crs.js';
+import { transformer, zoneName } from '../crs.js';
+import { CATEGORY_NAMES } from '../colorby.js';
 import { build } from '../trial/design.js';
 
 const CORNER_NAMES = { bl: 'Bottom left (row 1, column 1)', br: 'Bottom right', tr: 'Top right', tl: 'Top left' };
@@ -356,6 +357,7 @@ export function setupTrials(app) {
 
   function positionSheet(fieldId) {
     active?.close();
+    labelling?.close();
     let sheet = null, corner = S().ws.fields[fieldId]?.trial.record.corner || 'bl';
     const opened = S().ws.fields[fieldId]?.trial.record;
     const state = () => {
@@ -482,6 +484,7 @@ export function setupTrials(app) {
           ? 'On the map: drag inside the frame to move the trial, drag a corner to turn it around the marked corner, tap a corner to make it the marked one. Keys: arrows move 1 m, comma and full stop turn 1°; with Alt 0.1, with Shift 10. Escape gives up a drag.'
           : 'This trial is in another coordinate zone than the map, so it moves by typed numbers only.'),
         live,
+        problemNote(fieldId, 'pos-problems'),
         h('div', { class: 'field' }, h('div', { class: 'lab' }, 'The numbers below are for this corner; turning pivots around it'),
           h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Corner', id: 'pos-corner' }, CORNERS.map((c) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(c === corner), 'data-key': c, onclick: () => { corner = c; draw(); } }, CORNER_NAMES[c])))),
         h('div', { class: 'tb-grid' },
@@ -517,6 +520,89 @@ export function setupTrials(app) {
     draw();
     if (sheet) bringIntoView();
     return sheet;
+  }
+
+  // ---- labels, kinds of plot, places without a plot, problems --------------------------------------------------
+
+  /** The field outline the user marked, as a ring in `zone`; null when there is none. */
+  function outlineIn(zone) {
+    const o = S().ws.outline, f = o && S().ws.fields[o.fieldId], coords = f && app.shapes()[o.fieldId]?.[o.layer]?.features[o.index]?.coords;
+    const tf = coords && transformer(f.epsg, zone);
+    return tf ? coords.map((c) => tf(c.slice())) : null;
+  }
+  /** Problems of a placed trial as a note, or null when there are none. */
+  function problemNote(fieldId, id) {
+    let list = [];
+    try { list = T.trialProblems(S().ws, fieldId, outlineIn(S().ws.fields[fieldId].trial.record.zone)); } catch { return null; }
+    return list.length ? h('div', { class: 'note warn', id }, list.map((p) => h('div', { 'data-kind': p.kind }, p.message))) : null;
+  }
+
+  let labelling = null;     // the trial whose labels sheet is open: {fieldId, draw}
+  function labelsSheet(fieldId) {
+    active?.close();
+    let sheet = null;
+    const run = (fn, done) => { if (change(fieldId, fn)) { draw(); if (done) toast(done); } };
+    const draw = () => {
+      const f = S().ws.fields[fieldId];
+      if (!f) { sheet?.close(); return; }
+      const plots = app.shapes()[fieldId][0].features, gone = plots.filter((p) => p.removed).length, kinds = Object.keys(CATEGORY_NAMES).map((k) => [k, plots.filter((p) => !p.removed && (p.category || 'research') === k).length]);
+      const outline = outlineIn(f.trial.record.zone), outside = outline ? T.plotsOutside(plots, outline).length : 0;
+      const body = [
+        h('p', { class: 'muted', id: 'lab-help' }, 'Tap a plot on the map to set its label and its kind, or to take it out. Places without a plot show as dotted outlines while this sheet is open.'),
+        h('p', { id: 'lab-counts' }, [...kinds.filter(([, n]) => n).map(([k, n]) => `${n} ${k}`), gone ? `${gone} place${gone === 1 ? '' : 's'} without a plot` : null].filter(Boolean).join(' · ')),
+        problemNote(fieldId, 'lab-problems'),
+        h('div', { class: 'tb-grid' },
+          h('button', { class: 'btn', id: 'lab-outer', onclick: () => run((ws) => T.markOuter(ws, fieldId), 'The outer plots are border plots. They are drawn with lines across.') }, 'Outer plots are border plots'),
+          h('button', { class: 'btn', id: 'lab-research', disabled: kinds[0][1] === plots.length - gone, onclick: () => run((ws) => T.setAllPlots(ws, fieldId, { category: 'research' })) }, 'All are research plots'),
+          outline ? h('button', { class: 'btn', id: 'lab-cut', disabled: !outside, onclick: async () => {
+            if (!(await confirmSheet('Take out the plots outside the outline?', `${outside} plot${outside === 1 ? '' : 's'} not wholly inside the field outline become places without a plot. You can bring them back.`, 'Take them out'))) return;
+            run((ws) => T.cutOutside(ws, fieldId, app.shapes()[fieldId][0].features, outline).slice(0, 2));
+          } }, outside ? `Take out the ${outside} outside the outline` : 'No plot is outside the outline') : null,
+          h('button', { class: 'btn', id: 'lab-restore', disabled: !gone, onclick: () => run((ws) => T.setAllPlots(ws, fieldId, { removed: false })) }, gone ? `Bring back ${gone} plot${gone === 1 ? '' : 's'}` : 'Every place has a plot')),
+        outline ? null : h('p', { class: 'muted' }, 'To cut a trial on the field edge: tap the field outline on the map (a layer you added) and choose "Use as the field outline".'),
+        h('p', { class: 'muted' }, 'To colour plots by kind or by a column, open the season\'s colours.'),
+      ].filter(Boolean);
+      if (sheet) sheet.body.replaceChildren(...body);
+      else {
+        sheet = openSheet({ title: `Labels and plots of ${f.name}`, body, onClose: () => { if (labelling === me) { labelling = null; mapview.setLabelField(null); } } });
+        sheet.el.classList.add('side');
+      }
+    };
+    const me = { fieldId, draw, close: () => sheet?.close() };
+    labelling?.close();
+    labelling = me;
+    mapview.setLabelField(fieldId);
+    draw();
+    return sheet;
+  }
+
+  /** One plot of the trial whose labels are being set. */
+  function plotSheet(fieldId, index) {
+    const plot = app.shapes()[fieldId]?.[0]?.features[index];
+    if (!plot) return;
+    const v = { label: S().ws.fields[fieldId].trial.data?.plots?.[plot.id]?.label || '', category: plot.category || 'research', removed: !!plot.removed };
+    const kind = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Kind of plot', id: 'plot-kind' });
+    const paint = () => kind.replaceChildren(...Object.entries(CATEGORY_NAMES).map(([k, text]) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(v.category === k), 'data-key': k, onclick: () => { v.category = k; paint(); } }, text.replace(' plots', ''))));
+    paint();
+    const off = h('button', { class: 'chip', id: 'plot-removed', 'aria-pressed': String(v.removed), onclick: () => { v.removed = !v.removed; off.setAttribute('aria-pressed', String(v.removed)); } }, 'No plot here');
+    const save = () => {
+      if (v.label.trim().length > 40) { toast('A label has at most 40 characters.', 'bad'); return; }
+      if (change(fieldId, (ws) => T.setPlots(ws, fieldId, { [plot.id]: v }))) { s.close(); labelling?.draw(); }
+    };
+    const rows = Object.entries(plot.attrs || {}).filter(([k]) => !['||', 'DATE', 'TIME', 'ID', 'NAME'].includes(k)).map(([k, val]) => [k, val === null || val === undefined ? '' : String(val)]);
+    const s = openSheet({ title: `Plot ${plot.attrs.NUMBER} (row ${plot.attrs.ROW}, column ${plot.attrs.COL})`, body: [
+      h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, 'Label (empty: the plot number)'), h('input', { class: 'textfield', type: 'text', id: 'plot-label', value: v.label, maxlength: 40, autocomplete: 'off', oninput: (e) => { v.label = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') save(); } })),
+      h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Kind of plot'), kind),
+      h('div', { class: 'seg' }, off),
+      h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, rows.map(([k, val]) => h('tr', {}, h('th', {}, k), h('td', {}, val))))) ],
+    foot: [h('button', { class: 'btn primary', id: 'plot-save', onclick: save }, 'Save')] });
+    return s;
+  }
+  /** A tap on the map: true when it was a plot of the trial whose labels are being set. */
+  function plotTap(hit) {
+    if (!labelling || hit.fieldId !== labelling.fieldId || hit.layer !== 0) return false;
+    plotSheet(hit.fieldId, hit.index);
+    return true;
   }
 
   // ---- history, final, bin ----------------------------------------------------------------------------------
@@ -574,6 +660,7 @@ export function setupTrials(app) {
     const key = await ask(f.name, [
       { key: 'position', label: 'Position and turning…', sub: 'Typed east, north and bearing; pivot around a corner' },
       ...(final ? [] : [{ key: 'design', label: 'Change the design…' }]),
+      { key: 'labels', label: 'Labels and kinds of plot…', sub: 'Label plots, mark border plots, take plots out, see problems' },
       { key: 'history', label: 'History…', sub: `${f.trial.versions.length} version${f.trial.versions.length === 1 ? '' : 's'}` },
       { key: 'final', label: final ? 'Reopen…' : 'Mark final', sub: final ? 'It is frozen now' : 'Freezes the trial until it is reopened' },
       { key: 'zoom', label: 'Zoom to' }, { key: 'rename', label: 'Rename…' },
@@ -582,6 +669,7 @@ export function setupTrials(app) {
     ]);
     if (key === 'position') { app.closeLayerSheet(); positionSheet(fieldId); }
     else if (key === 'design') { app.closeLayerSheet(); openBuilder(fieldId); }
+    else if (key === 'labels') { app.closeLayerSheet(); labelsSheet(fieldId); }
     else if (key === 'history') historySheet(fieldId);
     else if (key === 'final') toggleFinal(fieldId);
     else if (key === 'zoom') { mapview.fit(mapview.fieldExtent(fieldId)); app.closeLayerSheet(); }
@@ -593,5 +681,5 @@ export function setupTrials(app) {
   /** The map reports what was done to the frame of the trial being moved. */
   const frame = { edit: (c) => active?.edit(c), pivot: (c) => active?.pivot(c), live: (c) => active?.live(c) };
 
-  return { load, openBuilder, positionSheet, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
+  return { load, openBuilder, positionSheet, labelsSheet, plotTap, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
 }

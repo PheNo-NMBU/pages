@@ -137,3 +137,39 @@ test('nudges moments apart are one version and one undo; a later one is a new st
   [ws] = T.undoTrial(ws, 'f1', sec(32));
   assert.equal(ws.fields.f1.trial.record.origin_e_mm, 600000000);
 });
+
+test('plot data: labels, kinds, places without a plot, cutting on an outline, problems', () => {
+  let { ws } = workspace(), shapes;
+  const v0 = ws.fields.f1.trial.versions.length;
+  [ws, shapes] = T.setPlots(ws, 'f1', { r1c1: { label: ' Odin ', category: 'border' }, r1c2: { removed: true } });
+  assert.equal(shapes[0].features[0].label, 'Odin');
+  assert.equal(shapes[0].features[0].category, 'border');
+  assert.equal(shapes[0].features[1].removed, true);
+  assert.equal(ws.fields.f1.layers[0].count, 47);
+  assert.equal(ws.fields.f1.trial.versions.length, v0, 'plot data is not a version');
+  [ws, shapes] = T.setPlots(ws, 'f1', { r1c1: { label: '', category: 'research' }, r1c2: { removed: false } });
+  assert.deepEqual(ws.fields.f1.trial.data.plots, { r1c1: {}, r1c2: {} });
+  assert.equal(shapes[0].features[0].label, '1');
+
+  [ws, shapes] = T.markOuter(ws, 'f1');
+  assert.equal(shapes[0].features.filter((f) => f.category === 'border').length, 2 * 12 + 2 * 2);
+  [ws, shapes] = T.setAllPlots(ws, 'f1', { category: 'research' });
+  assert.equal(shapes[0].features.filter((f) => f.category !== 'research').length, 0);
+
+  const c = corners(trialFromRecord(design, record()));
+  const half = [c.bl, [(c.bl[0] + c.br[0]) / 2 + 0.01, c.bl[1]], [(c.tl[0] + c.tr[0]) / 2 + 0.01, c.tl[1]], c.tl].map(([x, y], i) => [x + (i === 0 || i === 3 ? -1 : 0), y + (i < 2 ? -1 : 1)]);
+  assert.match(T.trialProblems(ws, 'f1', half)[0].message, /^24 plots lie outside the field outline\. Plots 7, 8, 9/);
+  let n;
+  [ws, shapes, n] = T.cutOutside(ws, 'f1', shapes[0].features, half);
+  assert.equal(n, 24);
+  assert.equal(ws.fields.f1.layers[0].count, 24);
+  assert.deepEqual(T.trialProblems(ws, 'f1', half), []);
+  [ws, shapes] = T.setAllPlots(ws, 'f1', { removed: false });
+  assert.equal(ws.fields.f1.layers[0].count, 48);
+
+  const second = T.newTrialField('Barley', { design, record: record({ position: [600005, 6614004] }) }, at(1), 'f2');
+  ws = M.addFields(ws, 'g1', [second.field]);
+  assert.match(T.trialProblems(ws, 'f1').map((p) => p.message).join(' '), /overlap the trial "Barley"/);
+  [ws] = T.setPlots(ws, 'f1', { r1c1: { label: 'A' }, r1c2: { label: 'A' } });
+  assert.match(T.trialProblems(ws, 'f1').at(-1).message, /share the label "A"/);
+});

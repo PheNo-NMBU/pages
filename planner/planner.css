@@ -142,3 +142,8 @@ select.textfield { appearance: auto; }
 @media (max-width: 999px) { .sheet.side { max-height: 46dvh; } }
 .modebar { position: fixed; left: 50%; transform: translateX(-50%); top: calc(var(--gap) + 64px + env(safe-area-inset-top)); z-index: 25; display: flex; align-items: center; gap: var(--gap); width: min(calc(100% - var(--gap) * 2), 520px); padding: 10px 12px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); border-left: 5px solid #d97706; box-shadow: 0 8px 30px var(--shade); }
 .modebar span { flex: 1; }
+.maplegend { position: absolute; left: var(--gap); bottom: 40px; z-index: 5; max-width: min(260px, 60%); max-height: 45%; overflow: auto; padding: 8px 10px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); box-shadow: 0 4px 16px var(--shade); font-size: .87em; display: grid; gap: 8px; }
+.lgtitle { font-weight: 700; margin-bottom: 2px; }
+.lgrow { display: flex; align-items: center; gap: 8px; }
+.lgrow .swatch { flex: none; width: 14px; height: 14px; border-radius: 3px; }
+.lgrow .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

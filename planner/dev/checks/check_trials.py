@@ -267,6 +267,70 @@ with server() as base, browser() as b:
         page.locator('.sheet.side [aria-label="Close"]').click()
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
 
+        print('labels: a plot gets a label and a kind, plots are taken out, colour by a value, problems', flush=True) if TRACE else None
+        # labels: a plot gets a label and a kind, plots are taken out, colour by a value, problems
+        page.evaluate("id => { planner.trials.labelsSheet(id); }", fid)
+        page.wait_for_selector('#lab-help')
+        cover = [70, 0, int(size['height'] * 0.5), 0] if size['width'] < 1000 else [70, 0, 0, 480]
+        page.evaluate("([id, c]) => planner.mapview.fit(planner.mapview.fieldExtent(id), false, c)", [fid, cover])
+        page.wait_for_timeout(400)
+
+        def plot_px(i):
+            c = page.evaluate("([id, i]) => { const c = planner.shapes()[id][0].features[i].coords; return [(c[0][0] + c[2][0]) / 2, (c[0][1] + c[2][1]) / 2]; }", [fid, i])
+            return map_px(c)
+
+        def plots():
+            return page.evaluate("id => planner.shapes()[id][0].features.map(f => ({label: f.label, category: f.category, removed: f.removed}))", fid)
+
+        p = plot_px(9)
+        page.mouse.click(p[0], p[1])
+        page.wait_for_selector('#plot-label')
+        page.fill('#plot-label', 'Check A')
+        page.click('#plot-kind [data-key="other"]')
+        page.click('#plot-save')
+        page.wait_for_function("id => planner.shapes()[id][0].features[9].label === 'Check A'", arg=fid)
+        assert plots()[9] == {'label': 'Check A', 'category': 'other', 'removed': False}
+        p = plot_px(10)
+        page.mouse.click(p[0], p[1])
+        page.wait_for_selector('#plot-removed')
+        page.click('#plot-removed')
+        page.click('#plot-save')
+        page.wait_for_function("id => planner.shapes()[id][0].features[10].removed === true", arg=fid)
+        assert page.evaluate("id => planner.store.get().ws.fields[id].layers[0].count", fid) == 47
+        assert '1 place without a plot' in page.inner_text('#lab-counts')
+        page.wait_for_timeout(700)
+        page.mouse.click(p[0], p[1])        # the dotted place can be tapped and brought back
+        page.wait_for_selector('#plot-removed[aria-pressed="true"]')
+        page.click('.sheet:not(.side) [aria-label="Close"]')
+        page.click('#lab-outer')
+        page.wait_for_function("id => planner.shapes()[id][0].features.filter(f => f.category === 'border').length === 24", arg=fid)
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        page.wait_for_timeout(300)
+        shot(page, f'trial-labels-{device}')
+        page.click('#lab-restore')
+        assert page.evaluate("id => planner.store.get().ws.fields[id].layers[0].count", fid) == 48
+        page.locator('.sheet.side [aria-label="Close"]').click()
+        page.wait_for_timeout(600)
+        page.mouse.click(p[0], p[1])        # with the sheet closed a tap asks about the plot again
+        page.wait_for_selector('#feature-table')
+        page.click('.sheet [aria-label="Close"]')
+
+        # colour by kind of plot: a legend on the map
+        gid = page.evaluate("planner.store.get().ws.groups[0].id")
+        page.evaluate("id => { document.querySelector(`[data-act='g-style'][data-id='${id}']`)?.click(); }", gid)
+        if not page.locator('#colour-by').count():
+            page.click('#btn-layers')
+            page.click(f"[data-act='g-style'][data-id='{gid}']")
+        page.click('#colour-by')
+        page.click('.choice[data-key="category"]')
+        page.wait_for_selector('#legend:not([hidden])')
+        legend = page.inner_text('#legend')
+        assert 'Kind of plot' in legend and 'Research plots' in legend and 'Border plots' in legend and 'Other plots' in legend, legend
+        while page.locator('.sheet').count():
+            page.locator('.sheet [aria-label="Close"]').last.click()
+        page.wait_for_timeout(300)
+        shot(page, f'trial-colour-by-{device}')
+
         print('final: frozen until reopened with a note', flush=True) if TRACE else None
         # final: frozen until reopened with a note
         page.evaluate("id => { planner.trials.trialMenu(id); }", fid)

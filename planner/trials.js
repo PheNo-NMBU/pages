@@ -3,7 +3,7 @@
 // are worked out from them (trial/record.js). Pure functions; each returns a new workspace.
 
 import { newId, groupOfField } from './model.js';
-import { METHOD, makeRecord, normalizeDesign, trialFromRecord, validateRecord } from './trial/record.js';
+import { METHOD, labelProblems, makeRecord, normalizeDesign, pointInPolygon, problemsOf, trialFromRecord, validateRecord } from './trial/record.js';
 import { corners } from './trial/place.js';
 
 export const MAX_UNDO = 50;
@@ -13,8 +13,8 @@ export const isTrial = (field) => !!field?.trial;
 /** Layer list and shapes of a trial: plots, then guidance and maintenance lines, then lane points. */
 export function trialLayers(name, trial, now = null) {
   const t = trialFromRecord(trial.design, trial.record, { data: trial.data, overrides: trial.overrides, now });
-  const plots = t.plots.filter((f) => !f.removed);      // a place without a plot is not drawn
-  const layers = [{ name, kind: 'plots', count: plots.length, columns: t.plotColumns }], shapes = [{ features: plots }];
+  // places without a plot stay in the list (marked removed, drawn only while labels are edited) so plot i is always the same plot
+  const layers = [{ name, kind: 'plots', count: t.plots.filter((f) => !f.removed).length, columns: t.plotColumns }], shapes = [{ features: t.plots }];
   if (t.lines.length) { layers.push({ name: `${name}_AB`, kind: 'ab', count: t.lines.length, columns: t.lineColumns }); shapes.push({ features: t.lines.map((f, i) => ({ ...f, lineType: t.lineTypes[i] })) }); }
   if (t.points.length) { layers.push({ name: `${name}_AB points`, kind: 'points', count: t.points.length, columns: [] }); shapes.push({ features: t.points }); }
   return { layers, shapes, built: t };
@@ -109,6 +109,73 @@ export function renameTrial(ws, fieldId, name) {
   const field = ws.fields[fieldId], n = name.trim() || field.name;
   const layers = field.layers.map((l, i) => ({ ...l, name: i === 0 ? n : l.name.replace(field.name, n) }));
   return { ...ws, fields: { ...ws.fields, [fieldId]: { ...field, name: n, layers } } };
+}
+
+// ---- plot data: labels, kinds of plot, places without a plot ------------------------------------------------
+
+const dataOf = (trial) => ({ columns: [], ...(trial.data || {}), plots: { ...(trial.data?.plots || {}) } });
+
+/**
+ * Change what is known about some plots. patches: {[plot id]: {label?, category?, removed?}}; an
+ * empty label takes the label away (the plot shows its number again). Not a version: the trial
+ * does not move. Returns [workspace, shapes].
+ */
+export function setPlots(ws, fieldId, patches) {
+  const field = ws.fields[fieldId];
+  if (!isTrial(field)) throw new Error('This field is not a trial.');
+  const data = dataOf(field.trial);
+  for (const [id, patch] of Object.entries(patches)) {
+    const next = { ...(data.plots[id] || {}), ...patch };
+    if ('label' in patch) { const l = String(patch.label ?? '').trim(); if (l) next.label = l; else delete next.label; }
+    if (!next.removed) delete next.removed;
+    if (next.category === 'research') delete next.category;
+    data.plots[id] = next;
+  }
+  return changeTrial(ws, fieldId, { data }, 'Plot data changed');
+}
+
+/** The plots on the outer edge of the grid become `category` (border plots); the others are not touched. */
+export function markOuter(ws, fieldId, category = 'border') {
+  const { rows, cols } = ws.fields[fieldId].trial.design.pattern, patches = {};
+  for (let r = 1; r <= rows; r++) for (let c = 1; c <= cols; c++) if (r === 1 || c === 1 || r === rows || c === cols) patches[`r${r}c${c}`] = { category };
+  return setPlots(ws, fieldId, patches);
+}
+
+/** Every plot gets the same kind, or (with `removed` false) every place has its plot again. */
+export function setAllPlots(ws, fieldId, patch) {
+  const { rows, cols } = ws.fields[fieldId].trial.design.pattern, patches = {};
+  for (let r = 1; r <= rows; r++) for (let c = 1; c <= cols; c++) patches[`r${r}c${c}`] = patch;
+  return setPlots(ws, fieldId, patches);
+}
+
+/** Plots that are not wholly inside `outline` (a ring of [x, y] in the trial's zone): their ids. */
+export function plotsOutside(plots, outline) {
+  return plots.filter((f) => !f.removed && !f.coords.every((c) => pointInPolygon(c, outline))).map((f) => f.id);
+}
+
+/** Take out the plots that are not wholly inside the outline. Returns [workspace, shapes, how many]. */
+export function cutOutside(ws, fieldId, plots, outline) {
+  const ids = plotsOutside(plots, outline);
+  if (!ids.length) return [ws, null, 0];
+  const [next, shapes] = setPlots(ws, fieldId, Object.fromEntries(ids.map((id) => [id, { removed: true }])));
+  return [next, shapes, ids.length];
+}
+
+/**
+ * What to tell the user about a placed trial: label problems, plots outside the outline, overlap
+ * with other trials, far from the zone's centre. Each: {kind, message}.
+ * @param {number[][]|null} outline the field outline in the trial's zone
+ */
+export function trialProblems(ws, fieldId, outline = null) {
+  const field = ws.fields[fieldId], build = (f) => trialFromRecord(f.trial.design, f.trial.record, { data: f.trial.data, lines: false });
+  const t = build(field), others = [];
+  for (const [id, f] of Object.entries(ws.fields)) {
+    if (id === fieldId || !isTrial(f) || f.trial.record.zone !== field.trial.record.zone) continue;
+    try { others.push({ name: f.name, trial: build(f) }); } catch { /* a trial that cannot be built is reported where it is opened */ }
+  }
+  const labels = labelProblems(t);
+  return [...problemsOf(t, { outline, others }).map((p) => ({ kind: p.kind, message: p.numbers.length ? `${p.message} Plot${p.numbers.length === 1 ? '' : 's'} ${p.numbers.slice(0, 12).join(', ')}${p.numbers.length > 12 ? ' and more' : ''}.` : p.message })),
+    ...labels.slice(0, 5).map((p) => ({ kind: 'label', message: p.message })), ...(labels.length > 5 ? [{ kind: 'label', message: `${labels.length - 5} more label problems.` }] : [])];
 }
 
 // ---- the bin --------------------------------------------------------------------------------------------

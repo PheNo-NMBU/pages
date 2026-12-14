@@ -2,7 +2,8 @@
 // holds no state of its own beyond the map objects. Needs the global `ol`.
 
 import { ensureProjection, projCode, transformer } from './crs.js';
-import { effectiveStyle, labelText, layerVisible, switchFor } from './model.js';
+import { effectiveStyle, labelText, layerVisible, rgba, switchFor } from './model.js';
+import { colourScale, valueOf } from './colorby.js';
 import { nearestSegment, snap } from './guides.js';
 
 const CLEAR_PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
@@ -315,6 +316,47 @@ export function createMapView(target, cb = {}) {
   }
 
   const textCache = new Map();
+  // ---- plots coloured by a value, kinds of plot, and places without a plot ----
+  let shapesRef = {}, labelField = null;
+  const scaleCache = new Map(), fillCache = new Map(), hatchCache = new Map();
+  /** The colour scale of a season (see colorby.js), from the plots that are in it now. */
+  function scaleOf(g) {
+    let sc = scaleCache.get(g.id);
+    if (sc) return sc;
+    const values = [];
+    for (const id of g.fields) (ws.fields[id]?.layers || []).forEach((l, n) => {
+      if (l.kind !== 'plots') return;
+      for (const f of shapesRef[id]?.[n]?.features || []) if (!f.removed) values.push(valueOf(f, g.style.colorBy));
+    });
+    sc = colourScale(values, g.style.colorBy);
+    scaleCache.set(g.id, sc);
+    return sc;
+  }
+  function fillStyle(g, colour) {
+    const w = g.style.polygon.width, key = `${colour}:${w}`;
+    let s = fillCache.get(key);
+    if (!s) { s = new ol.style.Style({ stroke: new ol.style.Stroke({ color: labelHalo === '#ffffff' ? '#1f2933' : '#eef2f6', width: Math.max(1, w - 1) }), fill: new ol.style.Fill({ color: rgba(colour, 80) }) }); fillCache.set(key, s); }
+    return s;
+  }
+  /** Diagonal lines over a plot that is not a research plot (a border or filler plot). */
+  function hatchStyle(colour) {
+    let s = hatchCache.get(colour);
+    if (s) return s;
+    const c = document.createElement('canvas'); c.width = c.height = 10;
+    const x = c.getContext('2d');
+    x.strokeStyle = colour; x.lineWidth = 2; x.beginPath(); x.moveTo(-2, 12); x.lineTo(12, -2); x.moveTo(-2, 2); x.lineTo(2, -2); x.moveTo(8, 12); x.lineTo(12, 8); x.stroke();
+    s = new ol.style.Style({ fill: new ol.style.Fill({ color: x.createPattern(c, 'repeat') }) });
+    hatchCache.set(colour, s);
+    return s;
+  }
+  const removedStyle = new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#6b7280', width: 1.5, lineDash: [3, 5] }), fill: new ol.style.Fill({ color: 'rgba(255,255,255,0.01)' }) });
+  /** Places without a plot are drawn (dashed) for this one trial, so they can be tapped; null: for none. */
+  function setLabelField(fieldId) {
+    if (fieldId === labelField) return;
+    labelField = fieldId;
+    for (const v of vectorLayers.values()) if (v.kind === 'plots') v.layer.changed();
+  }
+
   function textStyle(group, text) {
     const key = `${group.style.label.size}:${labelHalo}:${text}`;
     let s = textCache.get(key);
@@ -335,7 +377,8 @@ export function createMapView(target, cb = {}) {
    * @param {number} version changes whenever a style changes (clears cached styles)
    */
   function syncVectors(workspace, shapes, version) {
-    ws = workspace;
+    ws = workspace; shapesRef = shapes;
+    scaleCache.clear();
     const keep = new Set();
     const groups = ws.groups;
     groups.forEach((group, gi) => {
@@ -371,6 +414,7 @@ export function createMapView(target, cb = {}) {
           }
           v.layer.setVisible(layerVisible(ws, group, field, l) || (l.kind === 'plots' && group.visible && field.visible && group.types.labels));
           v.layer.setZIndex(1000 + (groups.length - gi) * 10 + KIND_ORDER[l.kind]);
+          if (group.style.colorBy && l.kind === 'plots') v.layer.changed();      // the scale may have changed with another field's values
           if (v.version !== version || v.groupId !== group.id) {
             v.version = version; v.groupId = group.id;
             const feats = fs[n].features;
@@ -384,7 +428,13 @@ export function createMapView(target, cb = {}) {
                 const t = feats[i].label;
                 return t ? textStyle(g, t) : null;
               }
-              if (shapeOn) { const s = styleFor(g, l.kind, version); if (s) out.push(s); }
+              const feat = feats[i];
+              if (l.kind === 'plots' && feat.removed) return labelField === fieldId ? removedStyle : null;
+              if (shapeOn && l.kind === 'plots') {
+                const by = g.style.colorBy, colour = by ? scaleOf(g).colourOf(valueOf(feat, by)) : null;
+                out.push(colour ? fillStyle(g, colour) : styleFor(g, l.kind, version));
+                if (feat.category && feat.category !== 'research' && by !== 'category') out.push(hatchStyle(effectiveStyle(g, 'plots').stroke));
+              } else if (shapeOn) { const s = styleFor(g, l.kind, version); if (s) out.push(s); }
               if (l.kind === 'plots' && g.types.labels && resolution <= v.labelRes) {
                 const t = labelText(g, feats[i], i);
                 if (t) out.push(textStyle(g, t));
@@ -422,11 +472,11 @@ export function createMapView(target, cb = {}) {
   }
 
   return {
-    map, setZone, setBackground, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, syncGuides, startDraw, startPick, stopMode,
+    map, setZone, setBackground, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, stopMode,
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
-    setLabelHalo(color) { if (color !== labelHalo) { labelHalo = color; styleCache.clear(); textCache.clear(); } },
+    setLabelHalo(color) { if (color !== labelHalo) { labelHalo = color; styleCache.clear(); textCache.clear(); fillCache.clear(); } },
     getZone: () => zone,
     /** For checks: what is drawn now. */
     debug: () => ({

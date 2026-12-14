@@ -21,7 +21,7 @@ export function emptyWorkspace() {
 
 export function defaultStyle(color) {
   return {
-    mode: 'one', color,
+    mode: 'one', color, colorBy: '',      // colorBy: '' | 'category' | 'attr:<column>' (see colorby.js)
     polygon: { color, width: 2, fill: true, opacity: 25 },
     line: { color, width: 2, dash: false },
     point: { color, size: 8, shape: 'circle' },
@@ -127,7 +127,7 @@ export function layerVisible(ws, group, field, layer) {
   return !!(group && group.visible && field.visible && group.types[switchFor(layer)]);
 }
 
-function rgba(hex, opacityPct) {
+export function rgba(hex, opacityPct) {
   const h = /^#[0-9a-f]{6}$/i.test(hex) ? hex : '#888888';
   const n = parseInt(h.slice(1), 16);
   return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${Math.max(0, Math.min(100, opacityPct)) / 100})`;
