@@ -31,6 +31,7 @@ It cannot run from a file on disk: converted images need the browser's private s
 | `importers.js` | GeoJSON and KML to plain features |
 | `trial/design.js` | A trial design to plots, guidance lines, maintenance lines and spray lane; sizes as text; design files. Same rules as MGIS2X Manager's experiment builder |
 | `trial/place.js` | Place by a corner, pivot on a corner, align to one or two lines |
+| `trial/record.js` | A stored trial: design with blocks and numbering, the placement record in whole millimetres and micro-degrees (method `trial/1`), ground or grid metres, plot data, inset, problems shown |
 | `trial/starter.js` | Starter designs, written from MGIS2X Manager |
 | `crs.js`, `mapview.js` | Coordinate systems and the map (OpenLayers) |
 | `ui/app.js`, `planner.css` | The page |

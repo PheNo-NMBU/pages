@@ -54,6 +54,26 @@ export function lonLatToUtm(lon, lat, zone, south = false) {
 }
 
 /**
+ * Point scale factor of the projection at a UTM position: grid distance / ground distance.
+ * 0.9996 on the central meridian, 1 about 180 km from it, larger further out.
+ */
+export function utmScaleFactor(x, y, zone, south = false) {
+  const [lon, lat] = utmToLonLat(x, y, zone, south);
+  const phi = lat * Math.PI / 180, lam = (lon - (zone * 6 - 183)) * Math.PI / 180;
+  const e = 2 * Math.sqrt(N) / (1 + N);
+  const t = Math.sinh(Math.atanh(Math.sin(phi)) - e * Math.atanh(e * Math.sin(phi)));
+  const xi1 = Math.atan2(t, Math.cos(lam)), eta1 = Math.atanh(Math.sin(lam) / Math.sqrt(1 + t * t));
+  let sigma = 1, tau = 0;
+  ALPHA.forEach((a, i) => {
+    const j = 2 * (i + 1);
+    sigma += j * a * Math.cos(j * xi1) * Math.cosh(j * eta1);
+    tau += j * a * Math.sin(j * xi1) * Math.sinh(j * eta1);
+  });
+  const q = ((1 - N) / (1 + N)) * Math.tan(phi);
+  return K0 * (A_BAR / A) * Math.sqrt((1 + q * q) * (sigma * sigma + tau * tau) / (t * t + Math.cos(lam) ** 2));
+}
+
+/**
  * A function turning project coordinates into [lon, lat], or null when the EPSG is not supported.
  * @param {number|null} epsg
  */
