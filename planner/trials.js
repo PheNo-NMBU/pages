@@ -142,6 +142,20 @@ export function setPlots(ws, fieldId, patches) {
   return changeTrial(ws, fieldId, { data }, 'Plot data changed');
 }
 
+/**
+ * Keep a measured value per plot as a column of the trial: values = {[plot id]: value}. Plots not
+ * named lose their old value in that column. Returns [workspace, shapes].
+ */
+export function setPlotColumn(ws, fieldId, column, values) {
+  const field = ws.fields[fieldId];
+  if (!isTrial(field)) throw new Error('This field is not a trial.');
+  const data = dataOf(field.trial);
+  data.columns = [...new Set([...(data.columns || []), column])];
+  for (const [id, d] of Object.entries(data.plots)) if (d.attrs && column in d.attrs) { const attrs = { ...d.attrs }; delete attrs[column]; data.plots[id] = { ...d, attrs }; }
+  for (const [id, v] of Object.entries(values)) data.plots[id] = { ...(data.plots[id] || {}), attrs: { ...(data.plots[id]?.attrs || {}), [column]: v } };
+  return changeTrial(ws, fieldId, { data }, `Column ${column} filled`);
+}
+
 /** The plots on the outer edge of the grid become `category` (border plots); the others are not touched. */
 export function markOuter(ws, fieldId, category = 'border') {
   const { rows, cols } = ws.fields[fieldId].trial.design.pattern, patches = {};

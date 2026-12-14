@@ -13,6 +13,9 @@ import { STARTER_DESIGNS } from '../trial/starter.js';
 import { LAYOUTS, OWN_DEFAULT, readPlotData, sizesText } from '../trial/import.js';
 import * as T from '../trials.js';
 import { machineFit } from '../machinefit.js';
+import { compareFindings, compareWithPlan, tileSampler, tilesFor } from '../emergence.js';
+
+const COVER_COLUMN = 'GREEN_PCT';
 import * as M from '../model.js';
 import { setFieldCategory } from '../layers.js';
 import { transformer, zoneName } from '../crs.js';
@@ -639,6 +642,64 @@ export function setupTrials(app) {
     return sheet;
   }
 
+  // ---- after sowing: a drone picture against the plan ---------------------------------------------------------
+
+  /** Read the part of a stored picture that covers the plots and give a colour reader in the trial's zone. */
+  async function pictureReader(rec, plots, zone) {
+    const tiles = await app.openTiles(rec.id), g = rec.geo, to = transformer(zone, g.epsg);
+    if (!to) throw new Error('The coordinate system of the picture cannot be converted to that of the trial.');
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const f of plots) for (const c of f.coords) { const [x, y] = to(c.slice()); box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); }
+    const pad = g.epsg === 4326 ? 0.00002 : 1.5;
+    const pick = tilesFor(tiles.meta, g, [box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad]);
+    if (!pick) return { sample: () => null, res: null };
+    const pixels = new Map();
+    for (const [c, r] of pick.tiles) {
+      const blob = tiles.tile(pick.level, c, r);
+      if (!blob) continue;
+      const bmp = await createImageBitmap(blob), cv = new OffscreenCanvas(bmp.width, bmp.height), cx = cv.getContext('2d', { willReadFrequently: true });
+      cx.drawImage(bmp, 0, 0);
+      pixels.set(`${c}/${r}`, { data: cx.getImageData(0, 0, bmp.width, bmp.height).data, width: bmp.width, height: bmp.height });
+      bmp.close?.();
+    }
+    const read = tileSampler(g, pick, tiles.meta.tile, pixels);
+    return { sample: (x, y) => { const p = to([x, y]); return read(p[0], p[1]); }, res: pick.res[0] };
+  }
+
+  function flightSheet(fieldId) {
+    const f = S().ws.fields[fieldId];
+    if (!f) return null;
+    const images = (S().images || []).filter((r) => r.geo && r.status !== 'missing');
+    if (!images.length) { toast('Add a drone picture of the field first (Add, then Images).', 'warn'); return null; }
+    let t;
+    try { t = trialFromRecord(f.trial.design, f.trial.record, { data: f.trial.data }); } catch (e) { toast(e.message, 'bad'); return null; }
+    let chosen = images[0], result = null;
+    const list = h('ul', { class: 'fit-list', id: 'fl-list' }), keep = h('button', { class: 'btn', id: 'fl-keep', hidden: true }, `Keep as column ${COVER_COLUMN}`);
+    const pick = h('button', { class: 'btn pick', id: 'fl-image' }, chosen.name);
+    const go = h('button', { class: 'btn primary', id: 'fl-go' }, 'Compare');
+    pick.onclick = () => chooseFrom({ title: 'Which picture', options: images.map((r) => ({ key: r.id, label: r.name })), value: chosen.id, onPick: (id) => { chosen = images.find((r) => r.id === id); pick.textContent = chosen.name; } });
+    go.onclick = async () => {
+      go.disabled = true; go.textContent = 'Reading the picture…'; keep.hidden = true;
+      try {
+        const reader = await pictureReader(chosen, t.plots, f.trial.record.zone);
+        result = compareWithPlan(t.plots, reader.sample);
+        const lines = compareFindings(result);
+        if (reader.res && f.trial.record.zone !== 4326 && chosen.geo.epsg !== 4326 && reader.res > 0.05) lines.push({ level: 'info', text: `Read at ${(reader.res * 100).toFixed(0)} cm per dot to keep the phone's memory free. Small seedlings may be missed at that size.` });
+        list.replaceChildren(...lines.map((x) => h('li', { class: `fit-${x.level}`, 'data-level': x.level }, x.text)));
+        keep.hidden = !result.measured;
+      } catch (e) { list.replaceChildren(h('li', { class: 'fit-warn', 'data-level': 'warn' }, `The picture could not be read: ${e.message}`)); }
+      go.disabled = false; go.textContent = 'Compare';
+    };
+    keep.onclick = () => {
+      const values = Object.fromEntries(result.plots.filter((p) => p.cover !== null).map((p) => [p.id, p.cover.toFixed(1)]));
+      if (change(fieldId, (ws) => T.setPlotColumn(ws, fieldId, COVER_COLUMN, values))) { toast(`Kept. Colour the plots by ${COVER_COLUMN} in the season's style to see it on the map; it also goes into exports.`); keep.hidden = true; }
+    };
+    return openSheet({ title: `${f.name} against a drone picture`, body: [
+      h('label', { class: 'field' }, h('span', { class: 'lab' }, 'Picture taken after the plants came up'), pick),
+      h('div', { class: 'row' }, go, keep), list,
+      h('p', { class: 'muted' }, 'Green is counted inside each planned plot, away from its edges. The picture is only read. It needs natural colour and plants that stand out from the soil; a closed canopy or bare soil cannot show where the plots lie.')] });
+  }
+
   // ---- history, final, bin ----------------------------------------------------------------------------------
 
   function historySheet(fieldId) {
@@ -699,6 +760,7 @@ export function setupTrials(app) {
       { key: 'export', label: 'Export…', sub: 'GeoJSON, KML or Shapefile, with a map of what is written; boundaries if you like' },
       { key: 'machine', label: 'Files for a machine…', sub: 'WINTERSTEIGER plot seeder, Trimble display' },
       { key: 'fit', label: 'Does it suit the machine?…', sub: 'Plot widths, ways between rows and headlands against the machine' },
+      { key: 'flight', label: 'Compare with a drone picture…', sub: 'After sowing: green in each plot, thin plots, and whether the sowing lies beside the plan' },
       { key: 'history', label: 'History…', sub: `${f.trial.versions.length} version${f.trial.versions.length === 1 ? '' : 's'}` },
       { key: 'final', label: final ? 'Reopen…' : 'Mark final', sub: final ? 'It is frozen now' : 'Freezes the trial until it is reopened' },
       { key: 'zoom', label: 'Zoom to' }, { key: 'rename', label: 'Rename…' },
@@ -717,6 +779,7 @@ export function setupTrials(app) {
     else if (key === 'export') exportSheet(fieldId);
     else if (key === 'machine') machineSheet(fieldId);
     else if (key === 'fit') fitSheet(fieldId);
+    else if (key === 'flight') flightSheet(fieldId);
     else if (key === 'history') historySheet(fieldId);
     else if (key === 'final') toggleFinal(fieldId);
     else if (key === 'zoom') { mapview.fit(mapview.fieldExtent(fieldId)); app.closeLayerSheet(); }
@@ -730,5 +793,5 @@ export function setupTrials(app) {
   /** The map reports what was done to the frame of the trial being moved. */
   const frame = { edit: (c) => active?.edit(c), pivot: (c) => active?.pivot(c), live: (c) => active?.live(c) };
 
-  return { fitSheet, load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
+  return { fitSheet, flightSheet, load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
 }
