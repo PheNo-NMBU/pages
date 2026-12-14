@@ -2,6 +2,7 @@
 // holds no state of its own beyond the map objects. Needs the global `ol`.
 
 import { ensureProjection, projCode, transformer } from './crs.js';
+import { levelScales } from './pyramid.js';
 import { effectiveStyle, labelText, layerVisible, rgba, switchFor } from './model.js';
 import { fieldColor } from './layers.js';
 import { colourScale, valueOf } from './colorby.js';
@@ -25,6 +26,7 @@ export function createMapView(target, cb = {}) {
     view: new ol.View({ center: [0, 0], zoom: 2 }),
   });
   const imageLayers = new Map();    // image id -> layer
+  const stats = { asked: 0, done: 0, failed: 0, fromFile: 0, ms: 0 };   // image tiles, for checks and timing
   const vectorLayers = new Map();   // `${fieldId}:${n}` -> {layer, fieldId, n, kind, labelRes}
   const styleCache = new Map();
 
@@ -247,32 +249,39 @@ export function createMapView(target, cb = {}) {
 
   function makeImageLayer(rec, tiles) {
     const meta = tiles.meta, n = meta.levels.length, g = rec.geo;
-    const resolutions = meta.levels.map((_, z) => g.resX * 2 ** (n - 1 - z));
+    const resolutions = levelScales(meta).map((k) => g.resX * k).reverse();     // the map counts levels from the smallest
     const extent = [g.originX, g.originY - meta.height * g.resY, g.originX + meta.width * g.resX, g.originY];
     const source = new ol.source.TileImage({
       projection: ensureProjection(g.epsg), transition: 0,
+      zDirection: -1,      // between two levels, draw the more detailed one: never a stretched smaller level while a sharper one exists
       tileGrid: new ol.tilegrid.TileGrid({ origin: [g.originX, g.originY], resolutions, tileSize: meta.tile, extent }),
       tileUrlFunction: (c) => (c ? `${c[0]}/${c[1]}/${c[2]}` : undefined),
       tileLoadFunction: (tile, src) => {
-        const [z, x, y] = src.split('/').map(Number);
-        const blob = tiles.tile(n - 1 - z, x, y), img = tile.getImage();
-        if (!blob) { img.src = CLEAR_PIXEL; return; }
-        const url = URL.createObjectURL(blob);
-        const free = () => URL.revokeObjectURL(url);
-        img.addEventListener('load', free, { once: true });
-        img.addEventListener('error', free, { once: true });
-        img.src = url;
+        const [z, x, y] = src.split('/').map(Number), img = tile.getImage();
+        stats.asked++;
+        const t0 = performance.now();
+        tiles.tile(n - 1 - z, x, y).then((got) => {
+          stats.done++; stats.ms += performance.now() - t0;
+          if (!got) { img.src = CLEAR_PIXEL; return; }
+          if (!(got instanceof Blob)) { stats.fromFile++; tile.setImage(got); return; }    // cut from the user's file: drawn as it is
+          const url = URL.createObjectURL(got);
+          const free = () => URL.revokeObjectURL(url);
+          img.addEventListener('load', free, { once: true });
+          img.addEventListener('error', free, { once: true });
+          img.src = url;
+        }, () => { stats.failed++; tile.setState(3); cb.onImageError?.(rec.id); });     // the file can no longer be read
       },
     });
-    const layer = new ol.layer.Tile({ source, extent: null });
+    const layer = new ol.layer.Tile({ source, extent: null, cacheSize: 128 });
     layer.set('extentNative', extent);
     layer.set('epsg', g.epsg);
+    layer.set('tiles', tiles);
     return layer;
   }
 
   /**
    * @param {object[]} images catalogue records, drawn in list order (first on top)
-   * @param {Map<string, object>} tilesById opened converted copies (images without one are not drawn)
+   * @param {Map<string, object>} tilesById opened images (see imagestore.openTiles); images without one are not drawn
    */
   function syncImages(images, tilesById) {
     const keep = new Set();
@@ -281,7 +290,7 @@ export function createMapView(target, cb = {}) {
       if (!tiles || !rec.geo || !ensureProjection(rec.geo.epsg)) return;
       keep.add(rec.id);
       let layer = imageLayers.get(rec.id);
-      if (!layer || layer.get('epsg') !== rec.geo.epsg) {
+      if (!layer || layer.get('epsg') !== rec.geo.epsg || layer.get('tiles') !== tiles) {
         if (layer) map.removeLayer(layer);
         layer = makeImageLayer(rec, tiles);
         imageLayers.set(rec.id, layer);
@@ -484,7 +493,7 @@ export function createMapView(target, cb = {}) {
     /** For checks: what is drawn now. */
     debug: () => ({
       zone, background: background.getVisible(), guides: guideSource.getFeatures().length, mode: mode ? mode.kind + (mode.a ? ':2' : '') : null, frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag } : null,
-      images: [...imageLayers].map(([id, l]) => ({ id, visible: l.getVisible(), opacity: l.getOpacity(), z: l.getZIndex() })),
+      images: [...imageLayers].map(([id, l]) => ({ id, visible: l.getVisible(), opacity: l.getOpacity(), z: l.getZIndex() })), tiles: { ...stats },
       vectors: [...vectorLayers].map(([key, v]) => ({ key, kind: v.kind, visible: v.layer.getVisible(), z: v.layer.getZIndex(), n: v.layer.getSource().getFeatures().length })),
     }),
   };

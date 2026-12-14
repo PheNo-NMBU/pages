@@ -70,6 +70,11 @@ def main():
     noisy = Image.fromarray(np.random.default_rng(1).integers(0, 256, (H, W, 3), dtype='uint8'))
     noisy.save(p('noise-lzw.tif'), compression='tiff_lzw')   # fills the LZW table: all code widths
     np.save(p('noise.npy'), np.asarray(noisy))
+    # as GDAL writes a file with overviews: the picture, then two smaller copies of it in later directories
+    with tifffile.TiffWriter(p('overviews.tif')) as tw:
+        tw.write(img, tile=(64, 64), compression='zlib', extratags=extratags(), photometric='rgb')
+        for step in (2, 4):
+            tw.write(img[::step, ::step], tile=(64, 64), compression='zlib', photometric='rgb', subfiletype=1)
     for f in sorted(os.listdir(OUT)):
         print(f, os.path.getsize(os.path.join(OUT, f)))
 

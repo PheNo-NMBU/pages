@@ -1,18 +1,33 @@
-<!doctype html><meta charset="utf-8"><title>conversion bench</title>
+<!doctype html><meta charset="utf-8"><title>image bench</title>
 <input id="f" type="file">
 <pre id="out"></pre>
 <script type="module">
-import { convertImage, fingerprint, hasTiles, openTiles, removeImage, storageEstimate } from '../imagestore.js';
-window.bench = { convertImage, fingerprint, hasTiles, openTiles, removeImage, storageEstimate };
-window.run = async () => {
+// Times what an image costs: getting it ready (the small levels), then cutting full-resolution tiles from the file.
+import { fingerprint, keptVersion, openTiles, prepareImage, removeImage, storageEstimate } from '../imagestore.js';
+window.bench = { fingerprint, keptVersion, openTiles, prepareImage, removeImage, storageEstimate };
+window.run = async (tilesToTime = 24) => {
   const file = document.querySelector('#f').files[0];
   const id = await fingerprint(file);
-  let last = 0;
-  const job = convertImage(file, id, { onProgress: (p) => { last = p.done; } });
-  const done = await job.promise;
-  const tiles = await openTiles(id);
-  const blob = tiles.tile(tiles.meta.levels.length - 1, 0, 0);
-  const bmp = await createImageBitmap(blob);
-  return { id, ...done, top: [bmp.width, bmp.height], last, est: await storageEstimate() };
+  await removeImage(id);
+  const done = await prepareImage(file, id).promise;
+  const t0 = performance.now();
+  const tiles = await openTiles(id, file);
+  const L = tiles.meta.levels[0], times = [];
+  // a screenful in the middle of the picture, asked for at once as the map does
+  const c0 = Math.max(0, Math.floor(L.cols / 2) - 3), r0 = Math.max(0, Math.floor(L.rows / 2) - 2), asks = [];
+  for (let i = 0; i < tilesToTime; i++) {
+    const t = performance.now();
+    asks.push(tiles.tile(0, Math.min(L.cols - 1, c0 + (i % 6)), Math.min(L.rows - 1, r0 + Math.floor(i / 6))).then((b) => { times.push(performance.now() - t); b?.close?.(); }));
+  }
+  await Promise.all(asks);
+  const screen = performance.now() - t0;
+  // the same tiles again, one by one
+  const again = [];
+  for (let i = 0; i < 6; i++) { const t = performance.now(); (await tiles.tile(0, Math.min(L.cols - 1, c0 + i), r0))?.close?.(); again.push(performance.now() - t); }
+  const top = await tiles.tile(tiles.meta.levels.length - 1, 0, 0);
+  const result = { id, width: done.width, height: done.height, prepareMs: done.ms, keptBytes: done.bytes, inFile: done.inFile, made: done.made, levels: tiles.meta.levels.length,
+    firstScreenMs: Math.round(screen), firstTileMs: Math.round(Math.min(...times)), againMs: again.map(Math.round), top: top instanceof Blob ? 'kept' : top ? 'file' : null, est: await storageEstimate() };
+  document.querySelector('#out').textContent = JSON.stringify(result, null, 1);
+  return result;
 };
 </script>

@@ -1,0 +1,400 @@
+// The user's images (orthomosaics) in the panel: adding, the list with its order, the menu.
+// An image is shown from the user's own file at full resolution; only small levels for looking
+// from far away are made and kept here, and only when the file does not carry them.
+
+import { $, esc, h } from '../../mgis2x/ui/dom.js';
+import { openSheet } from '../../mgis2x/ui/sheet.js';
+import { epsgInfo } from '../../mgis2x/utm.js';
+import { TiffError, openTiff } from '../tiff.js';
+import { fileReader } from '../blocks.js';
+import { planLevels } from '../pyramid.js';
+import { conversionName, datumOf, zoneFor, zoneName } from '../crs.js';
+import { canRemember, copyImage, findSource, fingerprint, keepStorage, keptCopy, keptVersion, listImages, openTiles, prepareImage, removeCopy,
+  removeImage, saveImage, moved, sortedImages, storageEstimate, unlockSource } from '../imagestore.js';
+
+const BYTES_PER_PIXEL = 0.5;      // measured size of a kept small level, per pixel of it
+const SORTS = [
+  { key: 'name', label: 'Name, A to Z' }, { key: 'name-desc', label: 'Name, Z to A' },
+  { key: 'new', label: 'Added last, first' }, { key: 'old', label: 'Added first, first' },
+];
+const GRIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></g></svg>';
+export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw }) {
+  const tiles = new Map();          // image id -> opened image (see imagestore.openTiles)
+  const files = new Map();          // image id -> the file it is read from now
+  const live = h('div', { class: 'sronly', 'aria-live': 'polite', id: 'images-live' });
+  document.body.append(live);
+  let pendingId = null;             // the entry a chosen file is meant for
+
+  const find = (id) => S().images.find((r) => r.id === id);
+  const fmtTime = (ms) => (ms >= 90000 ? `${Math.round(ms / 60000)} min` : `${Math.max(1, Math.round(ms / 1000))} s`);
+
+  async function setImage(id, patch) {
+    const images = S().images.map((r) => (r.id === id ? { ...r, ...patch } : r));
+    store.set({ images });
+    await saveImage(images.find((r) => r.id === id));
+  }
+
+  async function setOrder(list, said) {
+    const images = list.map((r, k) => ({ ...r, order: k }));
+    store.set({ images });
+    for (const r of images) await saveImage(r);
+    if (said) live.textContent = said;
+  }
+
+  async function show(id, file) {
+    tiles.get(id)?.close();
+    tiles.set(id, await openTiles(id, file));
+    if (file) files.set(id, file); else files.delete(id);
+  }
+  function hide(id) {
+    tiles.get(id)?.close();
+    tiles.delete(id);
+    files.delete(id);
+  }
+
+  // ---- adding -------------------------------------------------------------------------------------------------
+
+  /** Open the file chooser. Where the browser can, the place of the file is remembered, so it need not be chosen again. */
+  async function pick(forId = null) {
+    if (!canRemember()) { pendingId = forId; $('#file-images').click(); return; }
+    let handles;
+    try {
+      handles = await window.showOpenFilePicker({ multiple: !forId, id: 'planner-images',
+        types: [{ description: 'Orthomosaics (GeoTIFF)', accept: { 'image/tiff': ['.tif', '.tiff'] } }] });
+    } catch (ex) {
+      if (ex.name === 'AbortError') return;
+      pendingId = forId; $('#file-images').click();       // the chooser is not allowed here: the plain one works everywhere
+      return;
+    }
+    await add(await Promise.all(handles.map(async (handle) => ({ file: await handle.getFile(), handle }))), forId);
+  }
+
+  /** @param {{file: File, handle?: object|Promise<object>|null}[]} entries */
+  async function add(entries, forId = null) {
+    for (const e of entries) {
+      try { await addOne(e.file, await e.handle || null, forId); } catch (ex) { toast(`${e.file.name}: ${ex.message}`, 'bad'); }
+    }
+  }
+  const addFiles = (files, forId = null) => add(files.map((file) => ({ file })), forId);
+
+  function fromInput(e) {
+    const files = [...e.target.files];
+    e.target.value = '';
+    const forId = pendingId;
+    pendingId = null;
+    return addFiles(forId ? files.slice(0, 1) : files, forId);
+  }
+
+  const laterHint = (handle) => (handle ? '' : ' The next time you open this page, choose the file again, or use "Keep a copy in this browser" in its menu.');
+
+  async function addOne(file, handle, forId) {
+    const id = await fingerprint(file);
+    if (forId && id !== forId) { toast(`${file.name} is not the file this entry was made from (name, size, date or content differ).`, 'bad'); return; }
+    const known = find(id), kept = await keptVersion(id);
+    if (known && kept === 2) {
+      await show(id, file);
+      await setImage(id, { visible: true, status: 'ready', old: false, ...(handle ? { handle } : {}) });
+      toast(`${file.name} is known: shown at once.`);
+      setTimeout(() => mapview.fit(mapview.imageExtent(id)), 60);
+      return;
+    }
+    const tiff = await openTiff(fileReader(file), file.size, { decodeJpeg: async () => new Uint8ClampedArray(0) }).catch((ex) => { throw ex instanceof TiffError ? ex : new Error(`could not be read (${ex.message})`); });
+    if (tiff.geo.problem) throw new Error(tiff.geo.problem);
+    const epsg = known?.geo?.epsg || await supportedEpsg(tiff.geo.epsg, file.name);
+    if (!epsg) return;
+    const plan = planLevels(tiff), base = plan.filter((L) => L.from === 'file').at(-1), toMake = plan.filter((L) => L.from === 'store');
+    const estimate = toMake.reduce((a, L) => a + L.w * L.h, 0) * BYTES_PER_PIXEL, space = await storageEstimate();
+    const free = space.quota ? space.quota - space.used : Infinity;
+    const facts = `${fmtInt(tiff.width)} × ${fmtInt(tiff.height)} pixels, ${fmtBytes(file.size)}, ${tiff.compression === 'none' ? 'not packed' : `${tiff.compression} packed`}, ${zoneName(epsg)}.`;
+
+    const finish = async (done) => {
+      const order = Math.min(0, ...S().images.map((r) => r.order ?? 0)) - 1;
+      const copy = await keptCopy(id);
+      const rec = { ...(known || { added: new Date().toISOString(), opacity: 100, order }), id, v: 2, name: file.name, size: file.size, lastModified: file.lastModified,
+        width: done.width, height: done.height, geo: { ...done.geo, epsg, epsgInFile: tiff.geo.epsg }, bytes: done.bytes, ms: done.ms, packing: tiff.compression,
+        tiled: tiff.tiled, inFile: done.inFile, made: done.made, kept: !!copy, notes: done.notes, status: 'ready', visible: true, old: false, handle: handle || known?.handle || null };
+      await saveImage(rec);
+      await show(id, file);
+      let ws = S().ws;
+      if (!ws.zone) { ws = { ...ws, zone: epsgInfo(epsg).kind === 'utm' ? epsg : zoneFor(done.geo.originX, done.geo.originY) }; setWs(ws); }
+      const images = await listImages();
+      for (const r of images) r.status = r.id === id ? 'ready' : find(r.id)?.status || 'missing';
+      store.set({ images });
+      setTimeout(() => mapview.fit(mapview.imageExtent(id)), 60);
+      return rec;
+    };
+
+    if (!toMake.length) {       // the file carries its own small levels: nothing to make, nothing to wait for
+      const done = await prepareImage(file, id).promise;
+      await finish(done);
+      toast(`${file.name} is on the map at full resolution, read straight from your file.${laterHint(handle)}`, handle ? '' : 'warn');
+      return;
+    }
+
+    await new Promise((resolve) => {
+      let job = null, finished = false;
+      const status = h('p', { class: 'note', id: 'prepare-status' }, 'Reading the image…');
+      const bar = h('div', { class: 'bar' }, h('i'));
+      const cancel = h('button', { class: 'btn', id: 'prepare-cancel', onclick: () => { if (job && !finished) { cancel.disabled = true; job.cancel(); } else sheet.close(); } }, 'Cancel');
+      const sheet = openSheet({ title: file.name, onClose: () => { if (job && !finished) job.cancel(); resolve(); },
+        body: [h('p', {}, facts),
+          h('p', { class: 'muted', id: 'prepare-what' }, `The picture is shown from your file at full resolution; nothing is reduced and your file is only read, never changed. This file has ${base.n ? 'too few' : 'no'} small levels for looking from far away, so they are made once (about ${fmtBytes(estimate)}) and kept in this browser.`),
+          tiff.notes.length ? h('p', { class: 'muted' }, tiff.notes.join(' ')) : null, bar, status], foot: [cancel] });
+      if (estimate > free) {
+        finished = true; bar.hidden = true;
+        status.className = 'note bad'; status.textContent = `Not enough space in this browser: the small levels need about ${fmtBytes(estimate)}, ${fmtBytes(free)} is free. Remove an image you no longer need.`;
+        return;
+      }
+      keepStorage();
+      const t0 = Date.now();
+      job = prepareImage(file, id, { onProgress: (p) => {
+        bar.firstChild.style.width = `${(p.done * 100).toFixed(1)}%`;
+        const secs = (Date.now() - t0) / 1000, left = p.done > 0.03 ? secs * (1 - p.done) / p.done : null;
+        status.textContent = `${Math.round(p.done * 100)} %` + (left !== null ? ` · about ${fmtTime(left * 1000)} left` : '');
+      } });
+      job.promise.then(async (done) => {
+        finished = true;
+        await finish(done);
+        sheet.close();
+        toast(`${file.name} is on the map at full resolution. Small levels made in ${fmtTime(done.ms)} (${fmtBytes(done.bytes)}).${laterHint(handle)}`, handle ? '' : 'warn');
+      }).catch((ex) => {
+        finished = true;
+        if (ex.name === 'Cancelled') { sheet.close(); toast(`${file.name}: cancelled. Nothing was kept.`, 'warn'); return; }
+        bar.hidden = true; cancel.disabled = false; cancel.textContent = 'Close';
+        status.className = 'note bad'; status.textContent = ex.message;
+      });
+    });
+  }
+
+  /** Read the catalogue at the start and open every image whose file can be found without asking. */
+  async function load() {
+    let images = [];
+    try {
+      images = await listImages();
+      for (const r of images) {
+        const kept = await keptVersion(r.id);
+        r.old = kept === 1;
+        if (kept === 1) { await show(r.id, null); r.status = 'ready'; continue; }
+        const src = kept === 2 ? await findSource(r) : null;
+        r.kept = !!(await keptCopy(r.id));
+        if (src?.file) { try { await show(r.id, src.file); r.status = 'ready'; } catch { r.status = 'missing'; } }
+        else r.status = src?.locked ? 'locked' : 'missing';
+      }
+    } catch { images = []; /* no image storage in this browser: the list stays empty */ }
+    return images;
+  }
+
+  async function allow(id) {
+    const r = find(id), src = await unlockSource(r);
+    if (src?.file) { await show(id, src.file); await setImage(id, { status: 'ready' }); return; }
+    if (src?.locked) { toast(`${r.name}: the browser did not give leave to read the file.`, 'warn'); return; }
+    await setImage(id, { status: 'missing' });
+    toast(`${r.name} is no longer where it was, or was changed. Choose the file.`, 'warn');
+  }
+
+  /** The map could not read from the file any more (moved, renamed, changed, or the disk is gone). */
+  function lost(id) {
+    const r = find(id);
+    if (!r || r.status !== 'ready') return;
+    hide(id);
+    setImage(id, { status: 'missing' });
+    toast(`${r.name} can no longer be read: was the file moved or changed, or its disk taken out? Choose the file again.`, 'warn', true);
+  }
+
+  // ---- the list ------------------------------------------------------------------------------------------------
+
+  function panelHtml() {
+    const s = S(), ws = s.ws, n = s.images.length;
+    let out = `<div class="psec"><h3>My images</h3>${n > 1 ? '<button class="btn small" data-act="i-sort">Sort</button>' : ''}<button class="btn small" data-act="add-images">Add image</button></div>`;
+    if (!n) out += '<div class="pnote">Orthomosaics (GeoTIFF) are shown at full resolution, read from your own file. They stay listed here until you remove them.</div>';
+    else if (n > 1) out += '<div class="pnote">The image at the top is drawn over the others. Drag the handle to change the order, or use the arrow keys on it.</div>';
+    for (const r of s.images) {
+      const ready = r.status === 'ready';
+      const mix = ws.zone && datumOf(r.geo.epsg) && datumOf(ws.zone) && datumOf(r.geo.epsg) !== datumOf(ws.zone);
+      out += `<div class="pimg" data-image="${esc(r.id)}"><div class="prow">
+        ${n > 1 ? `<button class="draghandle" data-act="i-drag" data-id="${esc(r.id)}" data-own-touch aria-label="Move ${esc(r.name)}: drag, or press the up or down arrow key" title="Drag to change the order">${GRIP}</button>` : ''}
+        ${sw(r.visible !== false && ready, 'i-toggle', r.id, `Show ${r.name}`, ready ? '' : 'disabled')}
+        <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="Zoom to this image"><span><div class="pname">${esc(r.name)}</div>
+          <div class="psub">${fmtInt(r.width)} × ${fmtInt(r.height)} · ${esc(zoneName(r.geo.epsg))}</div>
+          ${r.status === 'missing' ? '<div class="pwarn">Choose the file again to show it.</div>' : ''}
+          ${r.status === 'locked' ? '<div class="pwarn">The browser asks before it reads the file again.</div>' : ''}
+          ${r.old && ready ? '<div class="pwarn">An older, reduced copy is shown. Choose the file once to see it at full resolution.</div>' : ''}
+          ${mix ? `<div class="pwarn">${datumOf(r.geo.epsg)} image on an ${datumOf(ws.zone)} map: it may sit up to about 0.8 m off.</div>` : ''}</span></button>
+        <button class="iconbtn" data-act="i-menu" data-id="${esc(r.id)}" aria-label="More for ${esc(r.name)}">⋯</button></div>`;
+      if (r.status === 'missing' || (r.old && ready)) out += `<div class="pact"><button class="btn small" data-act="i-file" data-id="${esc(r.id)}">Choose the file</button></div>`;
+      if (r.status === 'locked') out += `<div class="pact"><button class="btn small" data-act="i-allow" data-id="${esc(r.id)}">Allow</button></div>`;
+      if (ready) out += `<div class="prange"><input type="range" min="0" max="100" step="5" value="${r.opacity ?? 100}" data-act="i-opacity" data-id="${esc(r.id)}" aria-label="Opacity of ${esc(r.name)}"><span>${r.opacity ?? 100} %</span></div>`;
+      out += '</div>';
+    }
+    return out;
+  }
+
+  /** A click in the panel. @returns {boolean} true when it was about images */
+  function action(act, id) {
+    if (act === 'add-images') pick();
+    else if (act === 'i-toggle') setImage(id, { visible: find(id).visible === false });
+    else if (act === 'i-zoom') { if (find(id).status === 'ready') { mapview.fit(mapview.imageExtent(id)); closeLayerSheet(); } }
+    else if (act === 'i-menu') menu(id);
+    else if (act === 'i-file') pick(id);
+    else if (act === 'i-allow') allow(id);
+    else if (act === 'i-sort') sortMenu();
+    else return act === 'i-drag';
+    return true;
+  }
+
+  const setOpacity = (id, value) => setImage(id, { opacity: value });
+
+  async function sortMenu() {
+    const key = await ask('Sort the images', SORTS.map((o) => ({ ...o, sub: o.key === 'name' ? 'Numbers and dates in a name are put in order' : '' })));
+    if (key) await setOrder(sortedImages(S().images, key), `Images sorted: ${SORTS.find((o) => o.key === key).label}.`);
+  }
+
+  function move(id, to) {
+    const list = S().images, from = list.findIndex((r) => r.id === id);
+    to = Math.max(0, Math.min(list.length - 1, to));
+    if (from < 0 || to === from) return Promise.resolve();
+    return setOrder(moved(list, from, to), `${list[from].name} moved to place ${to + 1} of ${list.length}.`);
+  }
+
+  async function menu(id) {
+    const r = find(id), i = S().images.indexOf(r), n = S().images.length, ready = r.status === 'ready';
+    const key = await ask(r.name, [
+      ...(ready ? [{ key: 'zoom', label: 'Zoom to' }] : []), { key: 'details', label: 'Details' },
+      ...(ready && !r.old && !r.kept ? [{ key: 'keep', label: 'Keep a copy in this browser…', sub: `An exact copy of the file (${fmtBytes(r.size)}), so it opens by itself next time` }] : []),
+      ...(r.kept ? [{ key: 'unkeep', label: 'Delete the copy kept in this browser…', sub: fmtBytes(r.size) }] : []),
+      ...(i > 0 ? [{ key: 'top', label: 'Move to the top', sub: 'Images higher in the list are drawn on top' }, { key: 'up', label: 'Move up' }] : []),
+      ...(i < n - 1 ? [{ key: 'down', label: 'Move down' }, { key: 'bottom', label: 'Move to the bottom' }] : []),
+      { key: 'remove', label: 'Remove…', danger: true },
+    ]);
+    if (key === 'zoom') { mapview.fit(mapview.imageExtent(id)); closeLayerSheet(); }
+    else if (key === 'details') details(r);
+    else if (key === 'keep') keepCopy(id);
+    else if (key === 'unkeep') {
+      const found = r.handle ? 'The browser still knows where your file is.' : 'The next time you open this page, you choose the file again.';
+      if (!(await confirmSheet('Delete the copy?', `The copy of "${r.name}" (${fmtBytes(r.size)}) is deleted from this browser. The image stays on the map and in the list. ${found} Your original file is not touched.`, 'Delete the copy'))) return;
+      const src = r.handle ? await findSource({ ...r, id: '-' }) : null;     // the file itself, not the copy
+      hide(id);
+      await removeCopy(id);
+      if (src?.file) await show(id, src.file);
+      await setImage(id, { kept: false, status: src?.file ? 'ready' : src?.locked ? 'locked' : 'missing' });
+    } else if (key === 'top') move(id, 0);
+    else if (key === 'up') move(id, i - 1);
+    else if (key === 'down') move(id, i + 1);
+    else if (key === 'bottom') move(id, n - 1);
+    else if (key === 'remove') {
+      const keptBytes = (r.bytes || 0) + (r.kept ? r.size : 0);
+      if (!(await confirmSheet('Remove this image?', `"${r.name}" leaves the list${keptBytes ? ` and what was kept for it in this browser (${fmtBytes(keptBytes)}) is deleted` : ''}. Your original file is not touched.`, 'Remove'))) return;
+      hide(id);
+      await removeImage(id);
+      store.set({ images: S().images.filter((x) => x.id !== id) });
+    }
+  }
+
+  function details(r) {
+    const levels = r.old ? 'A reduced copy made by an older version of this app' : 'Your file, every pixel as it is stored: nothing is reduced';
+    const small = r.old ? '-' : [r.inFile ? `${r.inFile} in the file` : '', r.made ? `${r.made} made here (${fmtBytes(r.bytes)})` : ''].filter(Boolean).join(', ') || 'none needed';
+    const again = r.kept ? `An exact copy is kept in this browser (${fmtBytes(r.size)})` : r.handle ? 'The browser remembers where the file is; it may ask before reading it' : 'You choose the file again when you open this page the next time';
+    openSheet({ title: r.name, body: [h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, [
+      ['Size', `${fmtInt(r.width)} × ${fmtInt(r.height)} pixels`], ['Pixel size on the ground', `${(r.geo.resX * 100).toFixed(2)} cm`],
+      ['Original file', `${fmtBytes(r.size)}, ${r.packing || ''}${r.old ? '' : r.tiled ? ', in tiles' : ', in strips'}`],
+      ['Shown from', levels], ['Small levels for zooming out', small], ...(r.old ? [['Copy for the map', fmtBytes(r.bytes)]] : [['On a later visit', again]]),
+      ['Added', new Date(r.added).toLocaleString()], ['Coordinate system', `${zoneName(r.geo.epsg)} (EPSG ${r.geo.epsg})${r.geo.epsgInFile ? '' : ', chosen by hand'}`],
+      ['Conversion to the map', conversionName(r.geo.epsg, S().ws.zone)], ...(r.notes?.length ? [['Notes', r.notes.join(' ')]] : []),
+    ].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v)))))), h('p', { class: 'muted' }, 'Your original file is only read and is never changed.')] });
+  }
+
+  async function keepCopy(id) {
+    const r = find(id), file = files.get(id), space = await storageEstimate();
+    const free = space.quota ? space.quota - space.used : Infinity;
+    if (!file) { toast(`${r.name}: choose the file first.`, 'warn'); return; }
+    if (r.size > free) { toast(`Not enough space in this browser: the copy needs ${fmtBytes(r.size)}, ${fmtBytes(free)} is free.`, 'bad'); return; }
+    await new Promise((resolve) => {
+      let finished = false;
+      const status = h('p', { class: 'note', id: 'copy-status' }, 'Copying…');
+      const bar = h('div', { class: 'bar' }, h('i'));
+      const cancel = h('button', { class: 'btn', id: 'copy-cancel', onclick: () => { if (!finished) { cancel.disabled = true; job.cancel(); } else sheet.close(); } }, 'Cancel');
+      const sheet = openSheet({ title: r.name, onClose: () => { if (!finished) job.cancel(); resolve(); },
+        body: [h('p', {}, `An exact copy of the file (${fmtBytes(r.size)}) is put in this browser, byte for byte. Your file is only read.`), bar, status], foot: [cancel] });
+      keepStorage();
+      const job = copyImage(file, id, { onProgress: (p) => { bar.firstChild.style.width = `${(p.done * 100).toFixed(1)}%`; status.textContent = `${Math.round(p.done * 100)} % · ${fmtBytes(p.bytes)}`; } });
+      job.promise.then(async (done) => {
+        finished = true;
+        await setImage(id, { kept: true });
+        sheet.close();
+        toast(`${r.name}: a copy is kept in this browser (${fmtBytes(done.bytes)}, ${fmtTime(done.ms)}). It opens by itself next time.`);
+      }).catch((ex) => {
+        finished = true;
+        if (ex.name === 'Cancelled') { sheet.close(); toast(`${r.name}: no copy was kept.`, 'warn'); return; }
+        bar.hidden = true; cancel.disabled = false; cancel.textContent = 'Close';
+        status.className = 'note bad'; status.textContent = ex.message;
+      });
+    });
+  }
+
+  // ---- changing the order: drag the handle (finger, pen or mouse), or arrow keys on it -------------------------------------
+
+  function bind(el) {
+    let d = null;
+    const scrollerOf = (node) => { for (let p = node; p && p !== document.body; p = p.parentElement) { const o = getComputedStyle(p).overflowY; if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p; } return document.scrollingElement; };
+    const place = () => {
+      const dy = d.y - d.startY + (d.scroller.scrollTop - d.scroll0), me = d.rects[d.from], mid = me.top + me.height / 2 + dy;
+      let to = d.from;
+      d.rects.forEach((r, i) => { const m = r.top + r.height / 2; if (i < d.from && mid < m) to = Math.min(to, i); if (i > d.from && mid > m) to = Math.max(to, i); });
+      d.to = to;
+      d.items.forEach((it, i) => {
+        if (i === d.from) it.style.transform = `translateY(${dy}px)`;
+        else it.style.transform = i >= to && i < d.from ? `translateY(${me.height}px)` : i <= to && i > d.from ? `translateY(${-me.height}px)` : '';
+      });
+    };
+    const tick = () => {
+      if (!d) return;
+      const box = d.scroller.getBoundingClientRect(), edge = 56;
+      const top = Math.max(0, box.top), bottom = Math.min(innerHeight, box.bottom);
+      // near the upper or lower edge the list rolls on, but only towards where the finger is taking the image
+      if (d.y < top + edge && d.y < d.startY - 8) d.scroller.scrollTop -= 10; else if (d.y > bottom - edge && d.y > d.startY + 8) d.scroller.scrollTop += 10;
+      place();
+      d.raf = requestAnimationFrame(tick);
+    };
+    const stop = (commit) => {
+      if (!d) return;
+      const was = d;
+      d = null;
+      cancelAnimationFrame(was.raf);
+      for (const it of was.items) { it.style.transform = ''; it.classList.remove('dragging', 'shifting'); }
+      el.classList.remove('reordering');
+      if (commit && was.to !== was.from) move(was.id, was.to);
+    };
+    el.addEventListener('pointerdown', (e) => {
+      const handle = e.target.closest?.('.draghandle');
+      if (!handle || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      e.preventDefault();
+      handle.focus();
+      const item = handle.closest('.pimg'), items = [...el.querySelectorAll('.pimg')], scroller = scrollerOf(el);
+      d = { id: handle.dataset.id, items, from: items.indexOf(item), to: items.indexOf(item), startY: e.clientY, y: e.clientY, scroller, scroll0: scroller.scrollTop,
+        rects: items.map((it) => { const r = it.getBoundingClientRect(); return { top: r.top, height: r.height }; }), pointer: e.pointerId, raf: 0 };
+      try { handle.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
+      item.classList.add('dragging');
+      for (const it of items) if (it !== item) it.classList.add('shifting');
+      el.classList.add('reordering');
+      d.raf = requestAnimationFrame(tick);
+    });
+    el.addEventListener('pointermove', (e) => { if (d && e.pointerId === d.pointer) { d.y = e.clientY; e.preventDefault(); } });
+    el.addEventListener('pointerup', (e) => { if (d && e.pointerId === d.pointer) stop(true); });
+    el.addEventListener('pointercancel', (e) => { if (d && e.pointerId === d.pointer) stop(false); });
+    el.addEventListener('keydown', (e) => {
+      const handle = e.target.closest?.('.draghandle');
+      if (!handle) return;
+      if (e.key === 'Escape' && d) { e.stopPropagation(); stop(false); return; }
+      const id = handle.dataset.id, i = S().images.findIndex((r) => r.id === id), n = S().images.length;
+      const to = { ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: n - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      move(id, to).then(() => requestAnimationFrame(() => el.querySelector(`.draghandle[data-id="${CSS.escape(id)}"]`)?.focus()));
+    });
+  }
+
+  /** Bytes kept in this browser for all images. */
+  const keptBytes = () => S().images.reduce((a, r) => a + (r.bytes || 0) + (r.kept ? r.size : 0), 0);
+
+  return { tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
+}

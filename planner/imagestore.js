@@ -1,10 +1,12 @@
-// The user's images: a catalogue that lasts until the user removes an entry, and the converted
-// tiles in the browser's private storage. Original files are only ever read.
+// The user's images: a catalogue that lasts until the user removes an entry, and what is kept
+// for each image in the browser's private storage. The full-size picture is always read from the
+// user's own file (or an exact copy of it), never from a reduced copy. Original files are only read.
 
 import { dbAll, dbDelete, dbGet, dbPut } from './db.js';
 
 const STORE_DIR = 'planner-images';
 const EDGE = 1024 * 1024;
+const TILE_MEMORY = 384 * 1024 * 1024;     // decoded pieces of the files kept in memory, over all tile workers
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -12,10 +14,10 @@ const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart
  * Recognise a file without reading all of it: name, size, date changed, and a hash of its
  * first and last megabyte. The same file gives the same id on every visit.
  */
-export async function fingerprint(file) {
+export async function fingerprint(file, name = file.name) {
   const head = await file.slice(0, EDGE).arrayBuffer();
   const tail = await file.slice(Math.max(0, file.size - EDGE)).arrayBuffer();
-  const label = new TextEncoder().encode(`${file.name}|${file.size}|${file.lastModified}|`);
+  const label = new TextEncoder().encode(`${name}|${file.size}|${file.lastModified}|`);
   const all = new Uint8Array(label.length + head.byteLength + tail.byteLength);
   all.set(label, 0); all.set(new Uint8Array(head), label.length); all.set(new Uint8Array(tail), label.length + head.byteLength);
   return hex(await crypto.subtle.digest('SHA-256', all)).slice(0, 24);
@@ -26,41 +28,120 @@ async function storeDir(create = false) {
   return root.getDirectoryHandle(STORE_DIR, { create });
 }
 
-/** True when the converted copy of this image is still in storage. */
-export async function hasTiles(id) {
+/** What is kept for this image: null when nothing, else the version of it (1 = an older reduced copy). */
+export async function keptVersion(id) {
   try {
     const dir = await (await storeDir()).getDirectoryHandle(id);
-    await dir.getFileHandle('meta.json');
-    return true;
-  } catch { return false; }
+    const meta = JSON.parse(await (await (await dir.getFileHandle('meta.json')).getFile()).text());
+    return meta.v || 1;
+  } catch { return null; }
+}
+
+/** The exact copy of the file kept in the browser, or null. */
+export async function keptCopy(id) {
+  try {
+    const dir = await (await storeDir()).getDirectoryHandle(id);
+    return await (await dir.getFileHandle('source.bin')).getFile();
+  } catch { return null; }
+}
+
+/** Delete the exact copy; the image stays listed. */
+export async function removeCopy(id) {
+  try { await (await (await storeDir()).getDirectoryHandle(id)).removeEntry('source.bin'); } catch { /* no copy */ }
+}
+
+/** True when this browser can find a picked file again on a later visit. */
+export const canRemember = () => typeof window !== 'undefined' && 'showOpenFilePicker' in window;
+
+/**
+ * The file an image is read from, without asking the user for anything.
+ * @returns {Promise<{file: Blob}|{locked: true}|null>} locked: the browser wants the user's yes first; null: the file must be chosen again
+ */
+export async function findSource(rec) {
+  const copy = await keptCopy(rec.id);
+  if (copy && copy.size === rec.size) return { file: copy };
+  if (rec.handle?.queryPermission) {
+    try {
+      if ((await rec.handle.queryPermission({ mode: 'read' })) !== 'granted') return { locked: true };
+      const file = await rec.handle.getFile();
+      if (file.size === rec.size && file.lastModified === rec.lastModified) return { file };
+    } catch { /* moved, renamed or deleted */ }
+  }
+  return null;
+}
+
+/** Ask the browser (it asks the user) to read the file again. Call from a tap or click. */
+export async function unlockSource(rec) {
+  try { if ((await rec.handle.requestPermission({ mode: 'read' })) !== 'granted') return { locked: true }; } catch { return { locked: true }; }
+  return findSource(rec);
+}
+
+// ---- tiles straight from the file, cut in a few background workers ------------------------------------------
+
+let workers = null, seq = 0;
+const waiting = new Map();
+
+function tileWorkers() {
+  if (!workers) {
+    const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+    workers = Array.from({ length: n }, () => {
+      const w = new Worker(new URL('./tiles.worker.js', import.meta.url), { type: 'module' });
+      w.onmessage = (e) => {
+        const p = waiting.get(e.data.req);
+        waiting.delete(e.data.req);
+        if (!p) return;
+        if (e.data.error) p.reject(new Error(e.data.error)); else p.resolve(e.data.bitmap);
+      };
+      return w;
+    });
+  }
+  return workers;
 }
 
 /**
- * Open the converted copy for drawing.
- * @returns {Promise<{meta: object, tile: (level: number, col: number, row: number) => Blob|null}>}
+ * Open an image for drawing.
+ * @param {string} id
+ * @param {Blob|null} file the user's file or its exact copy; not needed for an older reduced copy (version 1)
+ * @returns {Promise<{meta: object, tile: (level: number, col: number, row: number) => Promise<ImageBitmap|Blob|null>, close: () => void}>}
+ *          level 0 = full size. A tile is a bitmap (cut from the file) or a blob (a kept small level).
  */
-export async function openTiles(id) {
+export async function openTiles(id, file) {
   const dir = await (await storeDir()).getDirectoryHandle(id);
   const meta = JSON.parse(await (await (await dir.getFileHandle('meta.json')).getFile()).text());
-  const files = await Promise.all(meta.levels.map(async (_, i) => (await dir.getFileHandle(`L${i}.bin`)).getFile()));
+  const stored = await Promise.all(meta.levels.map(async (L, i) => (L.from === 'file' ? null : (await dir.getFileHandle(`L${meta.v >= 2 ? L.n : i}.bin`)).getFile())));
+  const fromFile = meta.levels.some((L) => L.from === 'file');
+  if (fromFile && !file) throw new Error('The file of this image is needed.');
+  const pool = fromFile ? tileWorkers() : [];
+  for (const w of pool) w.postMessage({ type: 'open', id, file, budget: Math.floor(TILE_MEMORY / pool.length) });
+  // strips run across the whole picture: tiles of one row go to one worker, which then decodes each strip once
+  const striped = meta.striped;
   return {
     meta,
-    tile(level, col, row) {
+    async tile(level, col, row) {
       const L = meta.levels[level];
       if (!L || col < 0 || row < 0 || col >= L.cols || row >= L.rows) return null;
-      const k = (row * L.cols + col) * 2, len = L.index[k + 1];
-      return len ? files[level].slice(L.index[k], L.index[k] + len, 'image/webp') : null;
+      if (L.from !== 'file') {
+        const k = (row * L.cols + col) * 2, len = L.index[k + 1];
+        return len ? stored[level].slice(L.index[k], L.index[k] + len) : null;     // JPEG or WebP: the browser tells them apart
+      }
+      const req = ++seq;
+      return new Promise((resolve, reject) => {
+        waiting.set(req, { resolve, reject });
+        pool[(striped ? row : row * 2 + col) % pool.length].postMessage({ type: 'tile', req, id, n: L.n, col, row });
+      });
     },
+    close() { for (const w of pool) w.postMessage({ type: 'close', id }); },
   };
 }
 
 export const listImages = async () => (await dbAll('images')).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 export const getImage = (id) => dbGet('images', id);
-export const saveImage = (rec) => dbPut('images', rec);
+/** Save a catalogue entry. What is only true while the page is open (status) is not saved. */
+export const saveImage = ({ status, ...rec }) => dbPut('images', rec);
 
-/** Remove an image from the list and delete its converted copy. The user's own file is not touched. */
+/** Remove an image from the list and delete what was kept for it. The user's own file is not touched. */
 export async function removeImage(id) {
-  try { await (await storeDir()).removeEntry(id, { recursive: true }); } catch { /* copy already gone */ }
+  try { await (await storeDir()).removeEntry(id, { recursive: true }); } catch { /* already gone */ }
   await dbDelete('images', id);
 }
 
@@ -77,16 +158,8 @@ export async function keepStorage() {
   try { return (await navigator.storage.persisted()) || (await navigator.storage.persist()); } catch { return false; }
 }
 
-/**
- * Convert a file in a background worker.
- * @param {File} file
- * @param {string} id from fingerprint()
- * @param {{onInfo?: Function, onProgress?: Function}} cb
- * @returns {{promise: Promise<object>, cancel: () => void}} promise resolves with the worker's done message;
- *          rejects with an Error (name 'Cancelled' after cancel(); .known = true for a readable reason)
- */
-export function convertImage(file, id, cb = {}) {
-  const worker = new Worker(new URL('./convert.worker.js', import.meta.url), { type: 'module' });
+function job(message, cb) {
+  const worker = new Worker(new URL('./prepare.worker.js', import.meta.url), { type: 'module' });
   const promise = new Promise((resolve, reject) => {
     worker.onmessage = (e) => {
       const m = e.data;
@@ -96,8 +169,47 @@ export function convertImage(file, id, cb = {}) {
       else if (m.type === 'cancelled') { worker.terminate(); const err = new Error('Cancelled'); err.name = 'Cancelled'; reject(err); }
       else if (m.type === 'error') { worker.terminate(); const err = new Error(m.message); err.known = m.known; reject(err); }
     };
-    worker.onerror = (e) => { worker.terminate(); reject(new Error(e.message || 'The converter stopped.')); };
+    worker.onerror = (e) => { worker.terminate(); reject(new Error(e.message || 'The background work stopped.')); };
   });
-  worker.postMessage({ type: 'convert', id, file });
+  worker.postMessage(message);
   return { promise, cancel: () => worker.postMessage({ type: 'cancel' }) };
+}
+
+/**
+ * Get a file ready for the map in a background worker: make the small levels it does not carry itself.
+ * Nothing is made for the full-size picture; that is read from the file.
+ * @param {Blob} file
+ * @param {string} id from fingerprint()
+ * @param {{onInfo?: Function, onProgress?: Function}} cb
+ * @returns {{promise: Promise<object>, cancel: () => void}} promise resolves with the worker's done message;
+ *          rejects with an Error (name 'Cancelled' after cancel(); .known = true for a readable reason)
+ */
+export function prepareImage(file, id, cb = {}) {
+  // helpers decode in parallel; a device with little memory gets fewer, so that the page is not closed by the system
+  const memory = navigator.deviceMemory || 4, most = memory >= 8 ? 6 : memory >= 4 ? 3 : 1;
+  return job({ type: 'prepare', id, file, helpers: Math.max(1, Math.min(most, (navigator.hardwareConcurrency || 2) - 1)), memory: (memory >= 8 ? 768 : 320) * 1024 * 1024 }, cb);
+}
+
+/** Keep an exact copy of a file in the browser, byte for byte. Same return as prepareImage. */
+export const copyImage = (file, id, cb = {}) => job({ type: 'copy', id, file }, cb);
+
+// ---- the order of the list ----------------------------------------------------------------------------------
+
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/** The order a sort gives (pure). @param {{name: string, added?: string}[]} list */
+export function sortedImages(list, key) {
+  const out = list.slice();
+  if (key === 'name') out.sort((a, b) => byName.compare(a.name, b.name));
+  else if (key === 'name-desc') out.sort((a, b) => byName.compare(b.name, a.name));
+  else if (key === 'new') out.sort((a, b) => String(b.added || '').localeCompare(String(a.added || '')));
+  else if (key === 'old') out.sort((a, b) => String(a.added || '').localeCompare(String(b.added || '')));
+  return out;
+}
+
+/** Take the entry at `from` out and put it in at `to` (pure). */
+export function moved(list, from, to) {
+  const out = list.slice();
+  out.splice(Math.max(0, Math.min(out.length - 1, to)), 0, ...out.splice(from, 1));
+  return out;
 }

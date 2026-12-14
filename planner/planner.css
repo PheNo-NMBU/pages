@@ -195,3 +195,18 @@ select.textfield { appearance: auto; }
 .fit-list .fit-ok { border-left-color: #008a17; }
 .fit-list .fit-warn { border-left-color: #d97706; }
 .fit-list .fit-info { border-left-color: var(--muted); color: var(--muted); }
+/* the list of images: a handle to drag an image to another place */
+.pimg { background: var(--panel); position: relative; }
+.pimg .prow { padding-left: 2px; }
+.draghandle { flex: none; width: calc(var(--ctl) * .72); height: var(--ctl); display: grid; place-items: center; background: none; border: 0; color: var(--muted); cursor: grab; touch-action: none; border-radius: var(--radius); }
+.draghandle svg { width: 1.45em; height: 1.45em; }
+.draghandle:hover { color: var(--fg); }
+.draghandle:focus-visible { outline: 2px solid var(--accent); color: var(--fg); }
+.pimg.dragging { z-index: 3; box-shadow: 0 6px 22px var(--shade); outline: 2px solid var(--accent); border-radius: var(--radius); }
+.pimg.dragging .draghandle { cursor: grabbing; color: var(--accent); }
+.pimg.shifting { transition: transform 140ms ease; }
+:root[data-motion="off"] .pimg.shifting { transition: none; }
+.reordering { user-select: none; -webkit-user-select: none; }
+.pact { padding: 0 calc(var(--gap) * 1.4) 8px calc(var(--ctl) * 1.72 + 14px); }
+.pimg .prow .grow { flex: 1; min-width: 0; }
+.sronly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

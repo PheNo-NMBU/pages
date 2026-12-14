@@ -1,4 +1,5 @@
-"""Orthomosaics: convert once, keep, reuse, remove; position and colours on the map; the original is never changed."""
+"""Orthomosaics: shown from the user's own file at full resolution, pixel for pixel; small levels made once and kept;
+found again on a later visit (remembered place, kept copy, or chosen again); the original is never changed."""
 import hashlib
 import io
 import os
@@ -16,18 +17,36 @@ fx = lambda n: os.path.join(FIX, n)
 sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest()
 errors = []
 DEBUG = "window.planner.mapview.debug()"
-STORED = """(async () => { try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('planner-images'); const n = []; for await (const k of d.keys()) n.push(k); return n; } catch { return []; } })()"""
+IMAGES = "window.planner.store.get().images"
+STORED = """(async () => { const out = {}; try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('planner-images');
+  for await (const [id, dir] of d.entries()) { out[id] = []; for await (const k of dir.keys()) out[id].push(k); out[id].sort(); } } catch {} return out; })()"""
+GEO = lambda res, e, n: [(33550, 'd', 3, (res, res, 0.0), False), (33922, 'd', 6, (0, 0, 0, e, n, 0), False),
+                         (34735, 'H', 16, (1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, 25832), False)]
 
-# a larger image, slow enough to cancel half way
 tmp = tempfile.mkdtemp()
-slow = os.path.join(tmp, 'Large field.tif')
 rng = np.random.default_rng(5)
-tifffile.imwrite(slow, rng.integers(0, 255, (7000, 7000, 3), dtype='uint8'), rowsperstrip=64, photometric='rgb',
-                 extratags=[(33550, 'd', 3, (0.02, 0.02, 0.0), False), (33922, 'd', 6, (0, 0, 0, 600500.0, 6615500.0, 0), False),
-                            (34735, 'H', 16, (1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, 25832), False)])
+# noise: any loss on the way to the screen changes it
+noise = rng.integers(0, 255, (2200, 3000, 3), dtype='uint8')
+detail = os.path.join(tmp, 'Detail 2026-07-01.tif')
+tifffile.imwrite(detail, noise, rowsperstrip=48, photometric='rgb', compression='zlib', extratags=GEO(0.01, 600200.0, 6615400.0))
+# a larger image, slow enough to cancel half way
+slow = os.path.join(tmp, 'Large field.tif')
+tifffile.imwrite(slow, rng.integers(0, 255, (9000, 9000, 3), dtype='uint8'), rowsperstrip=64, photometric='rgb', extratags=GEO(0.02, 600500.0, 6615500.0))
+# as a program writes it with overviews: nothing has to be made
+ramp = np.zeros((1500, 2000, 3), 'uint8')
+ramp[..., 0] = np.arange(2000)[None, :] // 8
+ramp[..., 1] = np.arange(1500)[:, None] // 6
+ramp[..., 2] = 90
+withov = os.path.join(tmp, 'With overviews.tif')
+with tifffile.TiffWriter(withov) as tw:
+    tw.write(ramp, tile=(256, 256), compression='zlib', photometric='rgb', extratags=GEO(0.05, 600300.0, 6615300.0))
+    for step in (2, 4):
+        tw.write(ramp[::step, ::step], tile=(256, 256), compression='zlib', photometric='rgb', subfiletype=1)
+noov = os.path.join(tmp, 'Without overviews.tif')
+tifffile.imwrite(noov, ramp, tile=(256, 256), compression='zlib', photometric='rgb', extratags=GEO(0.05, 600300.0, 6615300.0))
 copy = os.path.join(tmp, 'Field A 2026-06-01.tif')
 shutil.copy2(fx('tiles-deflate.tif'), copy)
-before = {p: (sha(p), os.path.getsize(p), os.path.getmtime(p)) for p in (copy, slow)}
+before = {p: (sha(p), os.path.getsize(p), os.path.getmtime(p)) for p in (copy, slow, detail, withov)}
 
 
 def pixel(page, e, n):
@@ -53,19 +72,36 @@ def close_sheets(page):
         page.wait_for_timeout(60)
 
 
-def convert(page, path, n_after):
+def clear_toasts(page):
+    page.evaluate("document.querySelectorAll('.toast').forEach((t) => t.remove())")
+
+
+def add(page, path, n_after, sheet=False):
+    """Add a file through the plain file chooser and wait until it is on the map."""
     page.set_input_files('#file-images', path)
-    page.wait_for_selector('#convert-go')
-    assert 'only read, never changed' in page.inner_text('#convert-status')
-    page.click('#convert-go')
+    if sheet:
+        page.wait_for_selector('#prepare-status')
+        assert 'only read, never changed' in page.inner_text('#prepare-what')
     page.wait_for_function(f"{DEBUG}.images.length === {n_after}", timeout=120000)
     page.wait_for_selector('.sheet', state='detached')
+
+
+def status(page, name):
+    return page.evaluate(f"{IMAGES}.find(r => r.name.startsWith('{name}'))?.status")
+
+
+def hide_all(page):
+    page.evaluate(f"window.planner.store.set({{ images: {IMAGES}.map((r) => ({{ ...r, visible: false }})) }})")
 
 
 with server() as url, browser() as b:
     for device in ('phone', 'desktop'):
         ctx, page = open_page(b, device, 'about:blank', errors)
         stand_in_tiles(ctx)
+        # for the check of "the browser asks before it reads the file again": a remembered file is locked until the user allows it
+        ctx.add_init_script("""if (localStorage.getItem('check-lock')) { let open = false;
+            FileSystemFileHandle.prototype.queryPermission = async () => (open ? 'granted' : 'prompt');
+            FileSystemFileHandle.prototype.requestPermission = async () => { open = localStorage.getItem('check-lock') === 'yes'; return open ? 'granted' : 'denied'; }; }""")
         page.goto(url + 'planner/')
         page.wait_for_selector('#empty:not([hidden])')
         page.evaluate("window.planner.store.set({ ws: { ...window.planner.store.get().ws, background: 'none' } })")
@@ -81,16 +117,15 @@ with server() as url, browser() as b:
         page.click('.toast.bad .iconbtn')
         assert page.evaluate(f"{DEBUG}.images.length") == 0
 
-        # convert: facts and space are shown first; then the image is on the map and in the list
+        # a small file needs nothing made: it is on the map at once, read from the file
         page.set_input_files('#file-images', copy)
-        page.wait_for_selector('#convert-go')
-        text = page.inner_text('.sheet')
-        assert '150 × 110 pixels' in text and 'Deflate packed' in text and 'ETRS89 / UTM zone 32N' in text and 'will take about' in text, text
-        shot(page, f'{device}-convert')
-        page.click('#convert-go')
         page.wait_for_function(f"{DEBUG}.images.length === 1", timeout=60000)
-        page.wait_for_selector('.sheet', state='detached')
+        page.wait_for_selector('.toast >> text=at full resolution, read straight from your file')
+        assert page.locator('.sheet').count() == 0
         assert page.evaluate(f"{DEBUG}.zone") == 25832
+        stored = page.evaluate(STORED)
+        assert list(stored.values()) == [['meta.json']], stored       # no copy of the picture is kept
+        clear_toasts(page)
         page.wait_for_timeout(900)
         # the picture sits where its position says: red marker top-left, blue marker bottom-right, colour ramp between
         r, g, bl = pixel(page, 600002.5, 6615107.5)
@@ -98,48 +133,267 @@ with server() as url, browser() as b:
         r, g, bl = pixel(page, 600072.5, 6615057.5)
         assert bl > 200 and r < 60 and g < 60, (r, g, bl)
         r, g, bl = pixel(page, 600037.5, 6615082.5)   # x 75, y 55 of 150 x 110
-        assert abs(r - 127) < 14 and abs(g - 128) < 14, (r, g, bl)
+        assert abs(r - 127) < 4 and abs(g - 128) < 4, (r, g, bl)
         r, g, bl = pixel(page, 599995, 6615082.5)     # just outside the image: the map behind
         assert not (abs(r - g) > 40), 'something is drawn outside the image'
+        assert page.evaluate(f"{DEBUG}.tiles.fromFile") >= 1 and page.evaluate(f"{DEBUG}.tiles.failed") == 0
         shot(page, f'{device}-image')
+        clear_toasts(page)
 
         # JPEG- and LZW-packed files give the same picture at the same place
         for name in ('geo-jpeg.tif', 'geo-lzw.tif'):
-            page.evaluate(f"(async () => {{ for (const r of window.planner.store.get().images) r.visible = false; window.planner.store.set({{ images: [...window.planner.store.get().images] }}); }})()")
-            convert(page, fx(name), page.evaluate(f"{DEBUG}.images.length") + 1)
+            hide_all(page)
+            add(page, fx(name), page.evaluate(f"{DEBUG}.images.length") + 1)
+            clear_toasts(page)
             page.wait_for_timeout(900)
             r, g, bl = pixel(page, 600002.5, 6615107.5)
             assert r > 190 and g < 70 and bl < 70, (name, r, g, bl)
             r, g, bl = pixel(page, 600037.5, 6615082.5)
             assert abs(r - 127) < 16 and abs(g - 128) < 16, (name, r, g, bl)
+        clear_toasts(page)
 
-        # the same file again: shown at once, nothing converted, still one entry for it
+        # the same file again: shown at once, nothing made, still one entry for it
         n = page.evaluate(f"{DEBUG}.images.length")
         page.set_input_files('#file-images', copy)
-        page.wait_for_selector('.toast >> text=already converted')
-        assert page.locator('#convert-go').count() == 0 and page.evaluate(f"{DEBUG}.images.length") == n
+        page.wait_for_selector('.toast >> text=is known: shown at once')
+        assert page.locator('.sheet').count() == 0 and page.evaluate(f"{DEBUG}.images.length") == n
         assert len(page.evaluate(STORED)) == n
+        clear_toasts(page)
 
-        # list: opacity, switch, details; and everything is still there after closing and reopening the page
+        # full resolution: a file of noise. Small levels are made once (a sheet says so); the full-size level is not copied
+        hide_all(page)
+        page.set_input_files('#file-images', detail)
+        page.wait_for_selector('#prepare-what')
+        text = page.inner_text('.sheet')
+        assert '3,000 × 2,200 pixels' in text and 'Deflate packed' in text and 'ETRS89 / UTM zone 32N' in text, text
+        assert 'shown from your file at full resolution; nothing is reduced' in text and 'only read, never changed' in text, text
+        shot(page, f'{device}-prepare')
+        page.wait_for_function(f"{DEBUG}.images.length === {n + 1}", timeout=120000)
+        page.wait_for_selector('.sheet', state='detached')
+        page.wait_for_selector('.toast >> text=on the map at full resolution. Small levels made in')
+        rec = page.evaluate(f"{IMAGES}.find(r => r.name.startsWith('Detail'))")
+        kept = page.evaluate(STORED)[rec['id']]
+        assert kept == ['L1.bin', 'L2.bin', 'L3.bin', 'meta.json'], kept
+        assert rec['made'] == 3 and rec['inFile'] == 0 and 0 < rec['bytes'] < 0.2 * os.path.getsize(detail), rec
+        # every pixel of a tile cut for the map is the pixel of the file
+        got = page.evaluate(f"""(async () => {{ const t = window.planner.images.tiles.get('{rec['id']}');
+            const bmp = await t.tile(0, 3, 2); const cv = new OffscreenCanvas(512, 512), c = cv.getContext('2d'); c.drawImage(bmp, 0, 0);
+            return Array.from(c.getImageData(0, 0, 512, 512).data); }})()""")
+        got = np.array(got, dtype='uint8').reshape(512, 512, 4)
+        assert np.array_equal(got[..., :3], noise[1024:1536, 1536:2048]) and (got[..., 3] == 255).all(), 'a tile differs from the file'
+        # ... and so is what the screen shows at one screen pixel per image pixel
+        cx, cy = 1500, 1100
+        page.evaluate(f"""(() => {{ const v = window.planner.mapview.map.getView(), s = window.planner.mapview.map.getSize();
+            v.setResolution(0.01); v.setCenter([600200 + {cx} * 0.01 + (s[0] % 2) * 0.005, 6615400 - {cy} * 0.01 - (s[1] % 2) * 0.005]); }})()""")
+        page.wait_for_timeout(1500)
+        box = page.locator('#map').bounding_box()
+        im = np.asarray(Image.open(io.BytesIO(page.screenshot())).convert('RGB'))
+        px0 = page.evaluate("window.planner.mapview.map.getPixelFromCoordinate([600200 + 1400 * 0.01, 6615400 - 1000 * 0.01])")
+        sx, sy = int(round(box['x'] + px0[0])), int(round(box['y'] + px0[1]))
+        w = int(min(150, box['x'] + box['width'] - sx - 2))
+        assert np.array_equal(im[sy:sy + 150, sx:sx + w], noise[1000:1150, 1400:1400 + w]), 'the screen does not show the file pixel for pixel'
+        shot(page, f'{device}-full-resolution')
+        # between two levels the sharper one is drawn (from the file), not a stretched smaller one
+        before_tiles = page.evaluate(f"{DEBUG}.tiles.fromFile")
+        page.evaluate("window.planner.mapview.map.getView().setResolution(0.018)")
+        page.wait_for_timeout(1500)
+        assert page.evaluate(f"{DEBUG}.tiles.fromFile") > before_tiles
+        assert page.evaluate(f"{DEBUG}.tiles.failed") == 0
+        clear_toasts(page)
+
+        # small levels made here show the same picture when looking from far away
+        hide_all(page)
+        add(page, noov, n + 2)
+        clear_toasts(page)
+        page.wait_for_timeout(1200)
+        rec = page.evaluate(f"{IMAGES}.find(r => r.name.startsWith('Without overviews'))")
+        assert rec['made'] == 2 and page.evaluate(f"window.planner.mapview.map.getView().getResolution()") > 0.1
+        r, g, bl = pixel(page, 600300 + 1000 * 0.05, 6615300 - 750 * 0.05)
+        assert abs(r - 125) < 5 and abs(g - 125) < 5 and abs(bl - 90) < 5, (r, g, bl)
+        n += 1
+
+        # a file that carries its own overviews: nothing is made at all
+        hide_all(page)
+        page.set_input_files('#file-images', withov)
+        page.wait_for_function(f"{DEBUG}.images.length === {n + 2}", timeout=60000)
+        assert page.locator('.sheet').count() == 0
+        rec = page.evaluate(f"{IMAGES}.find(r => r.name.startsWith('With overviews'))")
+        assert rec['made'] == 0 and rec['inFile'] == 2 and rec['bytes'] == 0 and page.evaluate(STORED)[rec['id']] == ['meta.json'], rec
+        page.wait_for_timeout(1200)
+        r, g, bl = pixel(page, 600300 + 1000 * 0.05, 6615300 - 750 * 0.05)     # the middle, drawn from an overview in the file
+        assert abs(r - 125) < 4 and abs(g - 125) < 4 and abs(bl - 90) < 3, (r, g, bl)
+        n += 2
+        clear_toasts(page)
+
+        # list: opacity, switch, details; the list is still there after closing and reopening the page
         P = panel(page, device)
-        row = f'{P} .prow[data-image]:has-text("Field A 2026-06-01.tif")'
+        row = f'{P} .pimg:has-text("Field A 2026-06-01.tif")'
         assert '150 × 110' in page.inner_text(row)
         page.evaluate("""(() => { const e = [...document.querySelectorAll('[data-act="i-opacity"]')].at(-1); e.value = 40; e.dispatchEvent(new Event('input', { bubbles: true })); })()""")
-        page.wait_for_function(f"{DEBUG}.images.some(i => Math.abs(i.opacity - 0.4) < 0.01)")
-        page.click(f'{row} [data-act="i-menu"]')
+        page.wait_for_function(f"{IMAGES}.some(i => i.opacity === 40)")
+        page.click(f'{P} .pimg:has-text("Detail 2026-07-01.tif") [data-act="i-menu"]')
         page.click('.choice[data-key="details"]')
         d = page.inner_text('.sheet >> nth=-1')
-        assert 'Copy for the map' in d and 'Conversion to the map\tnone' in d and '50.00 cm' in d, d
+        assert 'nothing is reduced' in d and 'Conversion to the map\tnone' in d and '1.00 cm' in d and '3 made here' in d and 'in strips' in d, d
+        assert 'You choose the file again' in d, d
+        page.wait_for_timeout(350)
+        shot(page, f'{device}-details')
         close_sheets(page)
         page.wait_for_timeout(300)
         page.reload()
-        page.wait_for_function(f"{DEBUG}.images.length === {n}")
-        assert page.evaluate("window.planner.store.get().images.find(r => r.name.startsWith('Field A')).opacity") == 40
+        page.wait_for_function("window.planner.store.get().ready")
+        assert page.evaluate(f"{IMAGES}.length") == n
+        assert page.evaluate(f"{IMAGES}.some(r => r.opacity === 40)")
+
+        # a file given through the plain chooser cannot be found by the browser later: the entry stays and asks for the file.
+        # The wrong file is refused; the right one is shown at once, nothing is made again
+        assert status(page, 'Field A') == 'missing' and page.evaluate(f"{DEBUG}.images.length") == 0
+        page.evaluate("window.showOpenFilePicker = undefined; delete window.showOpenFilePicker")
+        P = panel(page, device)
+        row = f'{P} .pimg:has-text("Field A 2026-06-01.tif")'
+        assert 'Choose the file again' in page.inner_text(row)
+        page.wait_for_timeout(350)
+        shot(page, f'{device}-file-needed')
+        with page.expect_file_chooser() as fc:
+            page.click(f'{row} [data-act="i-file"]')
+        fc.value.set_files(fx('wgs84-utm.tif'))
+        page.wait_for_selector('.toast.bad >> text=not the file')
+        page.click('.toast.bad .iconbtn')
+        with page.expect_file_chooser() as fc:
+            page.click(f'{row} [data-act="i-file"]')
+        fc.value.set_files(copy)
+        page.wait_for_selector('.toast >> text=is known: shown at once')
+        assert status(page, 'Field A') == 'ready' and page.locator('.sheet #prepare-status').count() == 0
+        close_sheets(page)
+        with page.expect_file_chooser() as fc:
+            P = panel(page, device)
+            page.click(f'{P} .pimg:has-text("Detail 2026-07-01.tif") [data-act="i-file"]')
+        fc.value.set_files(detail)
+        page.wait_for_function(f"{IMAGES}.find(r => r.name.startsWith('Detail')).status === 'ready'")
+        assert page.locator('#prepare-status').count() == 0, 'the small levels were made again'
+        close_sheets(page)
+        clear_toasts(page)
+
+        # keep an exact copy in the browser: after reopening the page the image is there by itself, pixel for pixel
+        P = panel(page, device)
+        page.click(f'{P} .pimg:has-text("Detail 2026-07-01.tif") [data-act="i-menu"]')
+        page.click('.choice[data-key="keep"]')
+        page.wait_for_selector('.toast >> text=a copy is kept in this browser', timeout=60000)
+        did = page.evaluate(f"{IMAGES}.find(r => r.name.startsWith('Detail')).id")
+        assert 'source.bin' in page.evaluate(STORED)[did]
+        same = page.evaluate(f"""(async () => {{ const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('planner-images')).getDirectoryHandle('{did}');
+            const f = await (await d.getFileHandle('source.bin')).getFile();
+            return [f.size, [...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('')]; }})()""")
+        assert same == [os.path.getsize(detail), sha(detail)], 'the kept copy is not the file byte for byte'
+        close_sheets(page)
+        page.reload()
+        page.wait_for_function("window.planner.store.get().ready")
+        assert status(page, 'Detail') == 'ready' and status(page, 'Field A') == 'missing'
+        P = panel(page, device)
+        page.click(f'{P} .pimg:has-text("Detail 2026-07-01.tif") [data-act="i-menu"]')
+        page.click('.choice[data-key="details"]')
+        assert 'An exact copy is kept in this browser' in page.inner_text('.sheet >> nth=-1')
+        close_sheets(page)
+        # ... and deleting the copy leaves the entry, which asks for the file again
+        P = panel(page, device)
+        page.click(f'{P} .pimg:has-text("Detail 2026-07-01.tif") [data-act="i-menu"]')
+        page.click('.choice[data-key="unkeep"]')
+        assert 'original file is not touched' in page.inner_text('.sheet >> nth=-1')
+        page.click('#confirm-yes')
+        page.wait_for_function(f"{IMAGES}.find(r => r.name.startsWith('Detail')).status === 'missing'")
+        assert 'source.bin' not in page.evaluate(STORED)[did]
+        close_sheets(page)
+
+        # where the browser can remember the place of a file, the image is back by itself on the next visit.
+        # (The check uses a file in the browser's own storage as the remembered file: no question is asked for it.)
+        page.evaluate("""(async () => { const bytes = await (await fetch('tests/fixtures/overviews.tif')).arrayBuffer();
+            const root = await navigator.storage.getDirectory(), h = await root.getFileHandle('Remembered 2026-08-01.tif', { create: true });
+            const w = await h.createWritable(); await w.write(bytes); await w.close();
+            window.showOpenFilePicker = async () => [h]; })()""")
+        P = panel(page, device)
+        page.click(f'{P} [data-act="add-images"]')
+        page.wait_for_function(f"{IMAGES}.some(r => r.name.startsWith('Remembered') && r.status === 'ready')", timeout=60000)
+        toast = page.inner_text('.toast >> nth=-1')
+        assert 'read straight from your file' in toast and 'choose the file again' not in toast, toast
+        close_sheets(page)
+        page.wait_for_timeout(300)
+        page.reload()
+        page.wait_for_function("window.planner.store.get().ready")
+        assert status(page, 'Remembered') == 'ready' and page.evaluate(f"{DEBUG}.images.length") == 1
+        P = panel(page, device)
+        page.click(f'{P} .pimg:has-text("Remembered") [data-act="i-menu"]')
+        page.click('.choice[data-key="details"]')
+        d = page.inner_text('.sheet >> nth=-1')
+        assert 'The browser remembers where the file is' in d and '2 in the file' in d and 'in tiles' in d, d
+        close_sheets(page)
+        # the browser asks before it reads a remembered file again: the entry says so; "Allow" shows it
+        page.evaluate("localStorage.setItem('check-lock', 'no')")
+        page.reload()
+        page.wait_for_function("window.planner.store.get().ready")
+        assert status(page, 'Remembered') == 'locked' and page.evaluate(f"{DEBUG}.images.length") == 0
+        P = panel(page, device)
+        row = f'{P} .pimg:has-text("Remembered")'
+        assert 'The browser asks before it reads the file again' in page.inner_text(row)
+        page.wait_for_timeout(350)
+        shot(page, f'{device}-allow')
+        page.click(f'{row} [data-act="i-allow"]')          # the user says no
+        page.wait_for_selector('.toast.warn >> text=did not give leave')
+        assert status(page, 'Remembered') == 'locked'
+        page.evaluate("localStorage.setItem('check-lock', 'yes')")
+        page.click(f'{row} [data-act="i-allow"]')
+        page.wait_for_function(f"{IMAGES}.find(r => r.name.startsWith('Remembered')).status === 'ready'")
+        assert page.evaluate(f"{DEBUG}.images.length") == 1
+        page.evaluate("localStorage.removeItem('check-lock')")
+        close_sheets(page)
+        clear_toasts(page)
+        # the remembered file was changed since: it is not shown as if it were the same
+        page.evaluate("""(async () => { const h = await (await navigator.storage.getDirectory()).getFileHandle('Remembered 2026-08-01.tif');
+            const w = await h.createWritable(); await w.write(new Uint8Array(1000)); await w.close(); })()""")
+        page.reload()
+        page.wait_for_function("window.planner.store.get().ready")
+        assert status(page, 'Remembered') == 'missing'
+        n += 1
+
+        # an entry from an older version of this app (a reduced copy) is still shown, says so, and becomes full resolution with its file
+        fid = page.evaluate(f"{IMAGES}.find(r => r.name.startsWith('Field A')).id")
+        page.evaluate(f"""(async () => {{ const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('planner-images')).getDirectoryHandle('{fid}');
+            const cv = new OffscreenCanvas(512, 512), c = cv.getContext('2d'); c.fillStyle = '#c81e1e'; c.fillRect(0, 0, 150, 110);
+            const blob = await cv.convertToBlob({{ type: 'image/webp', quality: 0.9 }});
+            let w = await (await dir.getFileHandle('L0.bin', {{ create: true }})).createWritable(); await w.write(blob); await w.close();
+            w = await (await dir.getFileHandle('meta.json', {{ create: true }})).createWritable();
+            await w.write(JSON.stringify({{ v: 1, width: 150, height: 110, tile: 512, bytes: blob.size, levels: [{{ w: 150, h: 110, cols: 1, rows: 1, index: [0, blob.size] }}] }})); await w.close(); }})()""")
+        page.reload()
+        page.wait_for_function("window.planner.store.get().ready")
+        assert status(page, 'Field A') == 'ready'
+        hide_all(page)
+        page.evaluate(f"window.planner.store.set({{ images: {IMAGES}.map((r) => ({{ ...r, visible: r.id === '{fid}', opacity: 100 }})) }}); window.planner.mapview.fit(window.planner.mapview.imageExtent('{fid}'))")
+        page.wait_for_timeout(1200)
+        r, g, bl = pixel(page, 600037.5, 6615082.5)
+        assert r > 170 and g < 70 and bl < 70, (r, g, bl)
+        page.evaluate("window.showOpenFilePicker = undefined; delete window.showOpenFilePicker")
+        P = panel(page, device)
+        row = f'{P} .pimg:has-text("Field A 2026-06-01.tif")'
+        assert 'older, reduced copy' in page.inner_text(row)
+        with page.expect_file_chooser() as fc:
+            page.click(f'{row} [data-act="i-file"]')
+        fc.value.set_files(copy)
+        page.wait_for_function(f"{IMAGES}.find(r => r.id === '{fid}').old === false")
+        assert page.evaluate(STORED)[fid] == ['meta.json']
+        close_sheets(page)
+        page.wait_for_timeout(1200)
+        r, g, bl = pixel(page, 600037.5, 6615082.5)
+        assert abs(r - 127) < 4 and abs(g - 128) < 4, (r, g, bl)
+        P = panel(page, device)
+        assert 'older, reduced copy' not in page.inner_text(f'{P} .pimg:has-text("Field A 2026-06-01.tif")')
+        close_sheets(page)
+        clear_toasts(page)
 
         # a WGS 84 image on an ETRS89 map is drawn, with a warning about the possible offset
-        convert(page, fx('wgs84-utm.tif'), n + 1)
+        shown = page.evaluate(f"{DEBUG}.images.length")
+        add(page, fx('wgs84-utm.tif'), shown + 1)
+        n += 1
         P = panel(page, device)
-        assert 'WGS 84 image on an ETRS89 map' in page.inner_text(f'{P} .prow[data-image]:has-text("wgs84-utm.tif")')
+        assert 'WGS 84 image on an ETRS89 map' in page.inner_text(f'{P} .pimg:has-text("wgs84-utm.tif")')
         close_sheets(page)
 
         # an image with no coordinate system asks for it
@@ -148,52 +402,47 @@ with server() as url, browser() as b:
         assert 'Coordinate system of no-crs.tif' in page.inner_text('.sheet h2')
         page.keyboard.press('Escape')
         page.wait_for_selector('.toast.warn >> text=was not added')
-        assert page.evaluate(f"{DEBUG}.images.length") == n + 1
+        assert page.evaluate(f"{IMAGES}.length") == n
+
+        # an image in another UTM zone is turned onto the map and sits where it should
+        z33 = os.path.join(tmp, 'Zone 33.tif')
+        tifffile.imwrite(z33, np.full((400, 400, 3), (20, 60, 220), 'uint8'), tile=(256, 256), photometric='rgb',
+                         extratags=[(33550, 'd', 3, (0.5, 0.5, 0.0), False), (33922, 'd', 6, (0, 0, 0, 255000.0, 6620000.0, 0), False),
+                                    (34735, 'H', 16, (1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, 25833), False)])
+        hide_all(page)
+        add(page, z33, shown + 1)
+        n += 1
+        page.wait_for_timeout(1500)
+        clear_toasts(page)
+        mid = page.evaluate("ol.proj.transform([255100, 6619900], 'EPSG:25833', 'EPSG:25832')")
+        r, g, bl = pixel(page, mid[0], mid[1])
+        assert bl > 200 and r < 50, (r, g, bl)
+        assert page.evaluate(f"{DEBUG}.tiles.failed") == 0
+        clear_toasts(page)
 
         # cancel half way: nothing is kept
         stored = len(page.evaluate(STORED))
         page.set_input_files('#file-images', slow)
-        page.wait_for_selector('#convert-go')
-        assert '7,000 × 7,000 pixels' in page.inner_text('.sheet')
-        page.click('#convert-go')
-        page.wait_for_function("document.querySelector('#convert-status').textContent.includes('%')", timeout=60000)
-        page.click('#convert-cancel')
+        page.wait_for_selector('#prepare-status')
+        assert '9,000 × 9,000 pixels' in page.inner_text('.sheet')
+        page.wait_for_function("document.querySelector('#prepare-status')?.textContent.includes('%')", timeout=60000)
+        page.click('#prepare-cancel')
         page.wait_for_selector('.toast.warn >> text=cancelled', timeout=60000)
-        assert len(page.evaluate(STORED)) == stored and page.evaluate(f"{DEBUG}.images.length") == n + 1
+        kept = page.evaluate(STORED)
+        assert sum(1 for v in kept.values() if v) == stored and page.evaluate(f"{IMAGES}.length") == n, kept
 
-        # the converted copy is gone from the browser: the entry stays and asks for the file again
-        page.evaluate("""(async () => { const id = window.planner.store.get().images.find(r => r.name.startsWith('Field A')).id;
-            await (await (await navigator.storage.getDirectory()).getDirectoryHandle('planner-images')).removeEntry(id, { recursive: true }); })()""")
-        page.reload()
-        page.wait_for_function("window.planner.store.get().ready")
+        # remove: leaves the list, what was kept is deleted, the confirmation says the original is not touched
         P = panel(page, device)
-        row = f'{P} .prow[data-image]:has-text("Field A 2026-06-01.tif")'
-        assert 'File needed again' in page.inner_text(row)
-        page.evaluate("document.querySelector('[data-act=\"i-file\"]').click()")
-        page.set_input_files('#file-images', fx('wgs84-utm.tif'))
-        page.wait_for_selector('.toast.bad >> text=not the file')
-        page.click('.toast.bad .iconbtn')
-        close_sheets(page)
-        P = panel(page, device)
-        page.evaluate("document.querySelector('[data-act=\"i-file\"]').click()")
-        close_sheets(page)
-        page.set_input_files('#file-images', copy)
-        page.wait_for_selector('#convert-go')
-        assert page.inner_text('#convert-go') == 'Convert again'
-        page.click('#convert-go')
-        page.wait_for_function("window.planner.store.get().images.find(r => r.name.startsWith('Field A')).status === 'ready'", timeout=60000)
-
-        # remove: leaves the list, the copy is deleted, the confirmation says the original is not touched
-        P = panel(page, device)
-        stored = len(page.evaluate(STORED))
-        page.click(f'{P} .prow[data-image]:has-text("wgs84-utm.tif") [data-act="i-menu"]')
+        page.click(f'{P} .pimg:has-text("Detail 2026-07-01.tif") [data-act="i-menu"]')
         page.click('.choice[data-key="remove"]')
-        assert 'original file is not touched' in page.inner_text('.sheet >> nth=-1')
+        text = page.inner_text('.sheet >> nth=-1')
+        assert 'original file is not touched' in text and 'kept for it in this browser' in text, text
         page.click('#confirm-yes')
-        page.wait_for_function(f"window.planner.store.get().images.length === {n}")
-        assert len(page.evaluate(STORED)) == stored - 1
+        page.wait_for_function(f"{IMAGES}.length === {n - 1}")
+        assert did not in page.evaluate(STORED)
         close_sheets(page)
-        page.wait_for_timeout(300)
+        page.evaluate(f"window.planner.store.set({{ images: {IMAGES}.map((r) => ({{ ...r, visible: true }})) }}); window.planner.mapview.fit(window.planner.mapview.allExtent())")
+        page.wait_for_timeout(600)
         shot(page, f'{device}-images-list')
         ctx.close()
 

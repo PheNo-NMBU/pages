@@ -27,8 +27,12 @@ Built so far: the map view, the trial builder, and placing a trial by typed posi
 - **Guide lines:** *Draw a line* takes two taps; a point near a plot corner or a line end catches it. A line's menu adds a parallel line at a typed distance and a line at a right angle, turns its direction around, renames and deletes. Guide lines are kept with the workspace.
 - **Trials along lines:** in a trial's position sheet, *Along one line* lays an edge of the trial on a tapped line (a guide line, or a line or AB line of any field), with the edge, the side, the start and a distance to choose; *Into the corner of two lines* puts a corner where two lines meet. While a trial is dragged, a corner that comes near a corner or line end goes onto it.
 - **Trials:** *New trial* opens the builder: starter designs and your own, a live drawing with plot numbers, rows and columns, sizes as one number or a repeating sequence (`8 4`), blocks, numbering rule, machine, maintenance lines, spray lane. The drawing fills its box and zooms and pans (wheel, pinch, drag, or the buttons). *Plot data* takes cells pasted from a spreadsheet, a table with `row` and `column` in its header (a plan saved as CSV, a FielDHub field book), a Schlingmann, Haldrup, piaf or WINTERSTEIGER file, or a layout of your own; it sets the rows and columns, labels the plots, leaves out places without a plot, and uses the sizes the file gives. *Place on the map* puts it in a season as a field. Its menu has position (east, north, bearing, for any corner; turn around that corner; on the map a frame to drag: inside moves, a corner turns around the marked corner, a tap on a corner marks it; arrow keys move 1 m and comma and full stop turn 1°, Alt for 0.1 and Shift for 10; Escape gives up a drag and *Cancel changes* goes back to where the trial was), change of design, history with every version, undo and redo, final mark, and a bin. A trial is stored as numbers (method `trial/1`); its plots are worked out from them.
-- **Orthomosaics:** 8-bit GeoTIFF or BigTIFF (grey, RGB, RGBA; none, LZW, Deflate, PackBits, JPEG; strips or tiles). Converted once in a background worker into a tile pyramid kept in the browser. The same file is recognised and shown at once next time. An entry stays until removed. The original is only read.
 - **Satellite imagery:** Settings has a slot for one source (`satellite.js`): Esri World Imagery (no key), MapTiler Satellite or Sentinel Hub (Sentinel-2 over WMS) with a key, or any tile address or WMS service of your own with `{key}` where the key goes. A complete source appears among the backgrounds. The choice and the key are kept in this browser only, never in a workspace file. Tried with stand-in tiles only; no source has been tried with a real key.
+- **Orthomosaics:** 8-bit GeoTIFF or BigTIFF (grey, RGB, RGBA; none, LZW, Deflate, PackBits, JPEG; strips or tiles), shown at full resolution. The picture is read straight from the user's own file, block by block as the map needs it, so what is on the screen is the file's own pixels: nothing is converted, reduced or packed again. Only the small levels for looking from far away are made, once, and kept in the browser, and only when the file does not carry them itself (overviews). An entry stays in the list until removed, and the original is only read. How the file is found on a later visit:
+  - Chrome and Edge on a computer remember where a picked or dropped file is. The browser may ask before it reads the file again (*Allow*).
+  - Elsewhere the entry asks for its file (*Choose the file*); it is recognised and shown at once, nothing is made again.
+  - *Keep a copy in this browser* in an image's menu stores the file byte for byte, so it opens by itself everywhere. It takes the file's size.
+- **Order of the images:** the image at the top of the list is drawn over the others. *Sort* puts the list in order of name (numbers and dates in a name in their natural order) or of when the images were added. An image is moved by dragging its handle (finger, pen or mouse; the list rolls on at its edges), with the arrow keys, Home and End on the handle, or with *Move* in its menu. A move is said aloud to a screen reader.
 - **Background:** Kartverket topographic or greyscale, OpenStreetMap, or none (`config.json`). With none, nothing is requested from the internet.
 - **Workspace file:** seasons, fields and styles as one JSON file, to keep or to move to another device. Images are not in it.
 
@@ -36,16 +40,19 @@ Built so far: the map view, the trial builder, and placing a trial by typed posi
 
 Online at the Pages address of this repo, folder `planner/`. After one visit it opens with no connection.
 Locally: in the repo root, `python -m http.server 8000`, then open `http://localhost:8000/planner/`.
-It cannot run from a file on disk: converted images need the browser's private storage, which a page opened from disk does not get.
+It cannot run from a file on disk: what is kept for images needs the browser's private storage, which a page opened from disk does not get.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `tiff.js` | Reads TIFF headers, position and one block at a time |
-| `pyramid.js` | Tile pyramid maths and the streaming reducer |
-| `convert.worker.js` | Background conversion into browser storage |
-| `imagestore.js`, `db.js` | Image catalogue, converted tiles, saved workspace |
+| `tiff.js` | Reads TIFF headers, position, the overviews inside a file, and one block at a time |
+| `blocks.js` | Any rectangle of a picture in a TIFF as RGBA, from the blocks it touches; neighbouring blocks in one read; decoded blocks kept up to a limit |
+| `pyramid.js` | Levels of an image (from the file, or made), their ground resolution, and the streaming reducer |
+| `tiles.worker.js` | Cuts map tiles out of the user's file at full resolution, in a few background workers |
+| `prepare.worker.js` | Makes the small levels a file lacks (decoding in parallel helpers), and the exact copy on request |
+| `imagestore.js`, `db.js` | Image catalogue, what is kept per image, finding the file again, the order of the list; saved workspace |
+| `ui/images.js` | Adding images, the list with sorting and dragging, the image menu |
 | `model.js` | Seasons, fields, styles, workspace file (pure) |
 | `importers.js` | GeoJSON and KML to plain features |
 | `trial/design.js` | A trial design to plots, guidance lines, maintenance lines and spray lane; sizes as text; design files. Same rules as MGIS2X Manager's experiment builder |
@@ -66,7 +73,7 @@ It cannot run from a file on disk: converted images need the browser's private s
 | `../mgis2x/` | Shared: project reader, UTM code, field grouping, sheets, store, base styles |
 | `tests/`, `tests/fixtures/` | Unit tests and small test images (`dev/make-fixtures.py` writes them). `fixtures/trial-cases.json` is written by MGIS2X Manager's Python code and is the fixed table both versions must match |
 | `dev/checks/` | Browser checks at phone, tablet and desktop size |
-| `dev/bench.html` | Times a conversion of a file you pick |
+| `dev/bench.html` | Times getting an image ready and cutting full-resolution tiles from a file you pick |
 
 ## Before every push
 
@@ -80,15 +87,30 @@ When a file is added, list it in `FILES` in `sw.js`; the offline check fails if 
 
 ## Measured
 
-Conversion in headless Chrome on two CPU cores, no graphics card: 3 to 4 million pixels per second.
-A 20,000 × 16,000 image (899 MB, Deflate) took 82 s and its copy is 152 MB. Larger files were not tried here.
+Headless Chrome on four CPU cores, no graphics card, invented pictures with the grain of a field (14 December 2026). "Ready" is from choosing the file until it is on the map: the time to make the small levels. "First screen" is a 1920 × 1080 window filled at one screen pixel per image pixel. Memory is the whole browser; the empty page takes about 0.4 GB.
+
+| File | Ready | Kept in the browser | First screen at full resolution | Move one screen | Memory, getting ready | Memory, looking |
+|---|---|---|---|---|---|---|
+| 20,000 × 16,000, Deflate, tiles, 857 MB | 8 s | 15 MB | under 0.2 s | 0.1 to 0.2 s | 1.5 GB | 0.8 GB |
+| 20,000 × 16,000, LZW, tiles, 1.1 GB | 10 s | 15 MB | under 0.2 s | 0.1 to 0.2 s | 1.1 GB | 0.7 GB |
+| 20,000 × 16,000, JPEG, tiles, 98 MB | 6 s | 15 MB | under 0.2 s | 0.1 to 0.2 s | 1.1 GB | 0.8 GB |
+| 20,000 × 16,000, LZW, strips of 32 rows, 1.1 GB | 9 s | 15 MB | 0.6 s | 0.5 s | 1.4 GB | 0.9 GB |
+| 50,000 × 40,000, LZW, tiles, 6.8 GB | 47 s | 93 MB | under 0.2 s | 0.1 to 0.2 s | 2.1 GB | 0.8 GB |
+
+Before this change the first file took 82 s and its reduced copy 152 MB.
+A file that carries its own overviews needs nothing made: it is on the map as soon as its header is read (checked with a small file only).
+A device with less memory gets fewer parallel helpers, which makes getting ready slower; how much was not measured.
 
 ## Limits and not checked
 
-- Not checked: real orthomosaics, a 5 GB file, real background tiles (the checks use stand-in tiles), a real phone, Firefox, Safari.
+- Not checked: real orthomosaics, real background tiles (the checks use stand-in tiles), a real phone, Firefox, Safari.
+- Not checked: the browser's own question before a remembered file is read again (the checks stand in for it), and a file on a network drive.
+- Small levels made here are packed as JPEG, or WebP where the picture has see-through edges (quality 0.9); they are only drawn when the screen has fewer pixels than the image. From one screen pixel per two image pixels and closer, the file's own pixels are drawn.
+- An image whose file has transparency in a separate mask (some JPEG-packed files) is drawn without the mask; a no-data colour or an alpha band is used.
+- A file in strips is slower to move around in than a tiled one, because a strip runs across the whole picture.
 - 16-bit, multispectral and index images are refused with a message. A `.tfw` file beside an image is not read.
 - An image stored as one piece (a single strip) larger than 1 GB decoded is refused.
 - ETRS89 and WGS 84 are drawn as equal; a mix shows a warning on the image.
 - Background tiles are web-mercator tiles re-projected to the map's UTM zone, so map text is slightly soft.
-- Seasons and images are reordered with Move up / Move down, not by dragging.
-- Clearing the site data in the browser removes converted images, seasons and styles.
+- Seasons are reordered with Move up / Move down, not by dragging.
+- Clearing the site data in the browser removes the list of images, what was kept for them, seasons and styles. The files themselves are never touched.
