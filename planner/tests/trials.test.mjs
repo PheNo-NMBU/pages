@@ -173,3 +173,32 @@ test('plot data: labels, kinds, places without a plot, cutting on an outline, pr
   [ws] = T.setPlots(ws, 'f1', { r1c1: { label: 'A' }, r1c2: { label: 'A' } });
   assert.match(T.trialProblems(ws, 'f1').at(-1).message, /share the label "A"/);
 });
+
+test('a copy of a trial is a new open trial at the same place; a copied field gets a free name', async () => {
+  const M = await import('../model.js');
+  const T2 = await import('../trials.js');
+  const R = await import('../trial/record.js');
+  const design = { pattern: { name: 'T', rows: 2, cols: 3, parcel_width: 2, parcel_length: 10, way_width: 1 }, rows_per_block: 1 };
+  const made = T2.newTrialField('Oats', { design, record: { ...R.makeRecord({ zone: 25832, position: [600000, 6614000] }), final: true }, data: { columns: ['V'], plots: { r1c1: { label: 'A' } } } }, new Date(2027, 0, 1), 'f1');
+  const copy = T2.copyTrialField(made.field, 'Oats copy', new Date(2027, 0, 2), 'f2');
+  assert.equal(copy.field.id, 'f2');
+  assert.equal(copy.field.trial.record.final, false, 'a copy is open');
+  assert.deepEqual(copy.shapes[0].features.map((f) => f.coords), made.shapes[0].features.map((f) => f.coords));
+  assert.equal(copy.field.trial.versions.length, 1);
+  assert.match(copy.field.trial.versions[0].what, /Copied from "Oats"/);
+  copy.field.trial.data.plots.r1c1.label = 'B';
+  assert.equal(made.field.trial.data.plots.r1c1.label, 'A', 'nothing is shared with the original');
+  let ws = M.addGroup(M.emptyWorkspace(), 'S', 'g1');
+  ws = M.addFields(ws, 'g1', [made.field]);
+  assert.equal(M.freeFieldName(ws, 'g1', 'Oats'), 'Oats copy');
+  assert.equal(M.freeFieldName(M.addFields(ws, 'g1', [copy.field]), 'g1', 'Oats'), 'Oats copy 2');
+  assert.equal(M.freeFieldName(ws, 'g1', 'Barley'), 'Barley');
+  const plain = M.copyField({ id: 'a', name: 'F', visible: false, epsg: 25832, layers: [{ name: 'F', kind: 'plots', count: 1 }] }, 'F2', 'b');
+  assert.deepEqual([plain.id, plain.name, plain.visible], ['b', 'F2', true]);
+  // the anchor: the same trial named by another corner does not move, and a design change keeps that corner
+  const rec = R.recordAtCorner(design, made.field.trial.record, 'tr');
+  const before = R.trialFromRecord(design, rec), bigger = R.trialFromRecord({ ...design, pattern: { ...design.pattern, cols: 5 } }, rec);
+  const P = await import('../trial/place.js');
+  assert.deepEqual(P.corners(before).tr.map((v) => Math.round(v * 1000)), P.corners(bigger).tr.map((v) => Math.round(v * 1000)));
+  assert.notDeepEqual(P.corners(before).bl.map((v) => Math.round(v * 1000)), P.corners(bigger).bl.map((v) => Math.round(v * 1000)));
+});

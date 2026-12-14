@@ -21,6 +21,7 @@ import { aggpsFiles, wintersteigerFiles } from '../trial/machines.js';
 import { makeZip } from '../../mgis2x/zip.js';
 import { build } from '../trial/design.js';
 
+const ANCHOR_NAMES = { bl: 'bottom left', br: 'bottom right', tr: 'top right', tl: 'top left' };
 const CORNER_NAMES = { bl: 'Bottom left (row 1, column 1)', br: 'Bottom right', tr: 'Top right', tl: 'Top left' };
 const MY_DESIGNS = 'My designs';
 const SIZE_HELP = 'One number for all, or a sequence that repeats: "8 4" alternates 8 m and 4 m; "3x1.5 6" is three of 1.5 m, then one of 6 m.';
@@ -310,7 +311,7 @@ export function setupTrials(app) {
       if (!design) return;
       if (editing) {
         const name = form.name.trim() || editing.name;
-        if (change(fieldId, (ws) => T.editTrial(name !== editing.name ? T.renameTrial(ws, fieldId, name) : ws, fieldId, { design, data: plotData || { columns: [], plots: {} } }, 'Design changed'))) { sheet.close(); toast(`"${name}" was changed. Undo brings the earlier design back.`); }
+        if (change(fieldId, (ws) => T.editTrial(name !== editing.name ? T.renameTrial(ws, fieldId, name) : ws, fieldId, { design, data: plotData || { columns: [], plots: {} } }, 'Design changed'))) { sheet.close(); toast(`"${name}" was changed and stays at its anchor corner (${ANCHOR_NAMES[editing.trial.record.corner]}). Undo brings the earlier design back.`); }
         return;
       }
       const name = form.name.trim() || design.pattern.name, zone = S().ws.zone || 25832;
@@ -756,7 +757,8 @@ export function setupTrials(app) {
     const f = S().ws.fields[fieldId], g = M.groupOfField(S().ws, fieldId), others = S().ws.groups.filter((x) => x.id !== g.id), final = f.trial.record.final;
     const key = await ask(f.name, [
       { key: 'position', label: 'Position and turning…', sub: 'Typed east, north and bearing; pivot around a corner' },
-      ...(final ? [] : [{ key: 'design', label: 'Change the design…' }]),
+      ...(final ? [] : [{ key: 'design', label: 'Change the design…', sub: 'Rows, columns, sizes, lines, plot data. The trial stays at its anchor corner' }]),
+      ...(final ? [] : [{ key: 'anchor', label: 'Anchor corner…', sub: `Now ${ANCHOR_NAMES[f.trial.record.corner]}. That corner stays put when the design changes` }]),
       { key: 'labels', label: 'Labels and kinds of plot…', sub: 'Label plots, mark border plots, take plots out, see problems' },
       { key: 'export', label: 'Export…', sub: 'GeoJSON, KML or Shapefile, with plots trimmed if you like' },
       { key: 'machine', label: 'Files for a machine…', sub: 'WINTERSTEIGER plot seeder, Trimble display' },
@@ -764,11 +766,16 @@ export function setupTrials(app) {
       { key: 'final', label: final ? 'Reopen…' : 'Mark final', sub: final ? 'It is frozen now' : 'Freezes the trial until it is reopened' },
       { key: 'zoom', label: 'Zoom to' }, { key: 'rename', label: 'Rename…' },
       ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []),
+      { key: 'copy', label: 'Copy to a season…', sub: 'Same design, place and plot data; a history of its own' },
       { key: 'remove', label: 'Move to the bin…', danger: true },
     ]);
     if (key === 'position') { app.closeLayerSheet(); positionSheet(fieldId); }
     else if (key === 'design') { app.closeLayerSheet(); openBuilder(fieldId); }
     else if (key === 'labels') { app.closeLayerSheet(); labelsSheet(fieldId); }
+    else if (key === 'anchor') {
+      const c = await ask(`Anchor corner of "${f.name}"`, CORNERS.map((k) => ({ key: k, label: CORNER_NAMES[k], sub: k === f.trial.record.corner ? 'the anchor now' : '' })));
+      if (c && c !== f.trial.record.corner && change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: recordAtCorner(f.trial.design, f.trial.record, c) }, 'Anchor corner'))) toast(`The anchor of "${f.name}" is now its ${ANCHOR_NAMES[c]} corner. The trial did not move.`);
+    }
     else if (key === 'export') exportSheet(fieldId);
     else if (key === 'machine') machineSheet(fieldId);
     else if (key === 'history') historySheet(fieldId);
@@ -776,6 +783,7 @@ export function setupTrials(app) {
     else if (key === 'zoom') { mapview.fit(mapview.fieldExtent(fieldId)); app.closeLayerSheet(); }
     else if (key === 'rename') { const name = await nameSheet('Rename trial', f.name); if (name) setWs(T.renameTrial(S().ws, fieldId, name)); }
     else if (key === 'move') { const to = await ask(`Move "${f.name}" to`, others.map((x) => ({ key: x.id, label: x.name }))); if (to) { store.set({ expanded: new Set([...S().expanded, to]) }); setWs(M.moveField(S().ws, fieldId, to), { style: true }); } }
+    else if (key === 'copy') app.copyFieldsAsk([fieldId], `Copy "${f.name}" to`, g);
     else if (key === 'remove') remove(fieldId);
   }
 

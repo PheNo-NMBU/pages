@@ -38,3 +38,26 @@ test('nearest piece of a line and snapping', () => {
   assert.deepEqual(G.snap([9.5, 0.4], targets, 1), { point: [10, 0], snapped: true });
   assert.deepEqual(G.snap([5, 5], targets, 1), { point: [5, 5], snapped: false });
 });
+
+test('guide lines in groups: listed together, switched on and off together', async () => {
+  const G = await import('../guides.js');
+  const M = await import('../model.js');
+  let ws = M.emptyWorkspace();
+  ws = G.addGuide(ws, { a: [0, 0], b: [10, 0] }, 25832, 'Edge', 'l1');
+  ws = G.addGuide(ws, { a: [0, 5], b: [10, 5] }, 25832, 'Tram', 'l2', 'North field');
+  ws = G.addGuide(ws, { a: [0, 9], b: [10, 9] }, 25832, 'Far', 'l3');
+  ws = G.setGuideGroup(ws, 'l3', ' North field ');
+  assert.deepEqual(G.guideGroups(ws).map((g) => [g.name, g.guides.map((x) => x.id), g.on]), [['North field', ['l2', 'l3'], true], ['', ['l1'], true]]);
+  assert.equal(G.visibleGuides(ws), ws.guides, 'nothing off: the same list');
+  ws = G.toggleGuideGroup(ws, 'North field');
+  assert.deepEqual(G.visibleGuides(ws).map((g) => g.id), ['l1']);
+  assert.equal(G.guideGroups(ws)[0].on, false);
+  ws = G.renameGuideGroup(ws, 'North field', 'Nord');
+  assert.deepEqual([ws.guidesOff, ws.guides[1].group], [['Nord'], 'Nord'], 'a renamed group stays off');
+  ws = G.toggleGuideGroup(ws, 'Nord', true);
+  ws = G.toggleGuideGroup(ws, '');
+  assert.deepEqual(G.visibleGuides(ws).map((g) => g.id), ['l2', 'l3']);
+  assert.equal('group' in G.setGuideGroup(ws, 'l2', '').guides[1], false);
+  assert.deepEqual(G.ungroupGuides(ws, 'Nord').guides.map((g) => g.group), [undefined, undefined, undefined]);
+  assert.deepEqual(G.removeGuideGroup(ws, 'Nord').guides.map((g) => g.id), ['l1']);
+});

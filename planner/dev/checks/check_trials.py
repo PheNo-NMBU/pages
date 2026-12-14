@@ -491,6 +491,90 @@ with server() as base, browser() as b:
         page.click(f'[data-restore="{fid}"]')
         page.wait_for_function("id => planner.mapview.debug().vectors.some(v => v.key === id + ':0' && v.n === 40)", arg=fid)
         assert page.evaluate("id => planner.store.get().ws.fields[id].trial.versions.length", fid) >= 8
+
+        print('guide line groups, copies and the anchor corner', flush=True) if TRACE else None
+        # guide lines go into a group that is switched off and on as one
+        def close_sheets():
+            while page.locator('.sheet').count():
+                page.keyboard.press('Escape')
+                page.wait_for_timeout(60)
+
+        def panel():
+            if device != 'phone':
+                return '#panel'
+            if page.locator('.sheet .panelbody').count() == 0:
+                page.click('#btn-layers')
+                page.wait_for_selector('.sheet .panelbody')
+            return '.sheet .panelbody'
+
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        close_sheets()
+        gl = guides()
+        assert len(gl) >= 2, gl
+        shown0 = page.evaluate("planner.mapview.debug().guides")
+        for k, g in enumerate(gl[:2]):
+            page.evaluate("id => { planner.guides.guideSheet(id); }", g['id'])
+            page.click('.choice[data-key="group"]')
+            if k == 0:
+                page.click('.choice[data-key="+new"]')
+                page.fill('#name-input', 'North field')
+                page.click('#name-save')
+            else:
+                page.click('.choice[data-key="=North field"]')
+            page.wait_for_function("k => planner.store.get().ws.guides[k].group === 'North field'", arg=k)
+        P = panel()
+        page.wait_for_selector(f'{P} [data-guide-group="North field"]')
+        assert '2 lines' in page.inner_text(f'{P} [data-guide-group="North field"]')
+        shot(page, f'trial-guide-groups-{device}')
+        page.click(f'{P} [data-guide-group="North field"] [data-act="lg-toggle"]')
+        page.wait_for_function("n => planner.mapview.debug().guides === n - 2", arg=shown0)
+        assert page.locator(f'{P} [data-guide="{gl[0]["id"]}"]').count() == 0, 'the lines of a hidden group are not listed'
+        assert 'hidden' in page.inner_text(f'{P} [data-guide-group="North field"]')
+        page.click(f'{P} [data-guide-group="North field"] [data-act="lg-toggle"]')
+        page.wait_for_function("n => planner.mapview.debug().guides === n", arg=shown0)
+        close_sheets()
+
+        # the anchor corner: named by another corner the trial does not move; a wider design then grows away from it
+        def ring(i):
+            return page.evaluate("([id, i]) => planner.shapes()[id][0].features.at(i).coords", [fid, i])
+        first0, last0 = ring(0), ring(-1)
+        page.evaluate("id => { planner.trials.trialMenu(id); }", fid)
+        page.click('.choice[data-key="anchor"]')
+        page.click('.choice[data-key="tr"]')
+        page.wait_for_function("id => planner.store.get().ws.fields[id].trial.record.corner === 'tr'", arg=fid)
+        assert all(abs(a - b) < 0.002 for p, q in zip(first0, ring(0)) for a, b in zip(p, q)), 'the trial stays where it is'
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        close_sheets()
+
+        # a copy in the same season gets "copy" after its name and lies on the same place; a season is copied whole
+        n_fields = len(field_ids(page))
+        page.evaluate("id => { planner.trials.trialMenu(id); }", fid)
+        page.click('.choice[data-key="copy"]')
+        page.click('.choice >> nth=0')
+        page.wait_for_function("n => Object.keys(planner.store.get().ws.fields).length === n + 1", arg=n_fields)
+        copy = page.evaluate("id => { const ws = planner.store.get().ws, f = Object.values(ws.fields).find(x => x.name === ws.fields[id].name + ' copy'); return f && { id: f.id, corner: f.trial.record.corner, versions: f.trial.versions.length, final: f.trial.record.final }; }", fid)
+        assert copy and copy['corner'] == 'tr' and copy['versions'] == 1 and not copy['final'], copy
+        assert page.evaluate("([a, b]) => JSON.stringify(planner.shapes()[a][0].features[3].coords) === JSON.stringify(planner.shapes()[b][0].features[3].coords)", [fid, copy['id']])
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        close_sheets()
+        gid = page.evaluate("planner.store.get().ws.groups[0].id")
+        n_in = page.evaluate("planner.store.get().ws.groups[0].fields.length")
+        P = panel()
+        page.click(f'{P} .prow[data-group="{gid}"] [data-act="g-menu"] >> nth=-1')
+        page.click('.choice[data-key="copy"]')
+        page.click('.choice[data-key="+new"]')
+        page.fill('#name-input', 'Season 2028')
+        page.click('#name-save')
+        page.wait_for_function("planner.store.get().ws.groups.some(g => g.name === 'Season 2028')")
+        assert page.evaluate("planner.store.get().ws.groups.find(g => g.name === 'Season 2028').fields.length") == n_in
+        page.wait_for_timeout(400)
+        close_sheets()
+        P = panel()
+        shot(page, f'trial-copied-season-{device}')
+        # the copies survive a reload
+        page.reload()
+        page.wait_for_function("window.planner && planner.store.get().ready && planner.store.get().ws.groups.some(g => g.name === 'Season 2028')")
+        assert page.evaluate("planner.store.get().ws.guides[0].group") == 'North field'
         ctx.close()
 
 finish('trials', errors)

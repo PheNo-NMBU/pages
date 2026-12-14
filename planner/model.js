@@ -16,7 +16,7 @@ let counter = 0;
 export const newId = (prefix) => `${prefix}-${Date.now().toString(36)}-${(counter++).toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
 export function emptyWorkspace() {
-  return { zone: null, background: 'topo', groups: [], fields: {}, bin: [], guides: [] };
+  return { zone: null, background: 'topo', groups: [], fields: {}, bin: [], guides: [], guidesOff: [] };
 }
 
 export function defaultStyle(color) {
@@ -103,6 +103,18 @@ export function moveField(ws, fieldId, toGroupId) {
     const without = g.fields.filter((f) => f !== fieldId);
     return { ...g, fields: g.id === toGroupId ? [...without, fieldId] : without };
   }) };
+}
+
+/** A copy of a stored field (not a trial) under a new id. The shapes are copied by the caller. */
+export function copyField(field, name = field.name, id = newId('f')) {
+  return { ...structuredClone(field), id, name, visible: true };
+}
+
+/** A name that no field of the season has yet: "Oats", "Oats copy", "Oats copy 2"... */
+export function freeFieldName(ws, groupId, name) {
+  const g = ws.groups.find((x) => x.id === groupId), taken = new Set((g?.fields || []).map((f) => ws.fields[f]?.name));
+  if (!taken.has(name)) return name;
+  for (let k = 1; ; k++) { const n = `${name} copy${k > 1 ? ` ${k}` : ''}`; if (!taken.has(n)) return n; }
 }
 
 export function removeField(ws, fieldId) {

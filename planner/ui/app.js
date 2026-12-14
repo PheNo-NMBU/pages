@@ -18,11 +18,12 @@ import { createMapView } from '../mapview.js';
 import { dbAll, dbClear, dbDelete, dbGet, dbPut } from '../db.js';
 import * as T from '../trials.js';
 import { setupGuides } from './guides.js';
+import { toggleGuideGroup, visibleGuides } from '../guides.js';
 import { colourScale, sourceName, valueOf } from '../colorby.js';
 import { setupTrials } from './trial.js';
 import { convertImage, fingerprint, hasTiles, keepStorage, listImages, openTiles, removeImage, saveImage, storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.10.0';
+export const APP_VERSION = '0.11.0';
 const BYTES_PER_PIXEL = 0.5;   // measured size of the converted copy, for the estimate shown before converting
 const DEFAULT_BACKGROUNDS = [];
 
@@ -116,9 +117,9 @@ function adoptZone(ws, epsg, firstCoord) {
   return ws;
 }
 
-async function addFieldsToGroup(items, groupName, askGroup) {
-  let ws = S().ws, groupId = null;
-  if (askGroup && ws.groups.length) {
+async function addFieldsToGroup(items, groupName, askGroup, toGroupId = null) {
+  let ws = S().ws, groupId = toGroupId;
+  if (!groupId && askGroup && ws.groups.length) {
     const key = await ask('Add to which season?', [{ key: '+new', label: `New season: ${groupName}` }, ...ws.groups.map((g) => ({ key: g.id, label: g.name, sub: `${g.fields.length} field${g.fields.length === 1 ? '' : 's'}` }))]);
     if (!key) return null;
     ws = S().ws;
@@ -287,6 +288,12 @@ function saveWorkspace() {
 // ---- drawing the panel ------------------------------------------------------------------------------------
 
 const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+// the guide lines of the groups that are switched on; the same list for the same workspace, so the map redraws only on a change
+let shownFor = [null, null, []];
+function shownGuides(ws) {
+  if (shownFor[0] !== ws.guides || shownFor[1] !== ws.guidesOff) shownFor = [ws.guides, ws.guidesOff, visibleGuides(ws)];
+  return shownFor[2];
+}
 const sw = (on, act, id, label, extra = '') => `<button class="switch" role="switch" aria-checked="${on}" data-act="${act}" data-id="${esc(id)}" ${extra} aria-label="${esc(label)}"><i></i></button>`;
 const KIND_NOUN = { plots: 'plot', ab: 'AB line', lines: 'line', points: 'point', labels: 'label' };
 
@@ -318,7 +325,7 @@ function panelHtml() {
     }
   }
   if (ws.bin?.length) out += `<div class="bgchips"><button class="btn small" data-act="bin">Bin (${ws.bin.length})</button></div>`;
-  out += guides.panelHtml();
+  out += guides.panelHtml(sw);
   out += '<div class="psec"><h3>My images</h3><button class="btn small" data-act="add-images">Add image</button></div>';
   if (!s.images.length) out += '<div class="pnote">Orthomosaics (GeoTIFF) are converted once and then stay here until you remove them.</div>';
   for (const r of s.images) {
@@ -356,7 +363,7 @@ function render() {
   if (render.bg !== (bg?.id || 'none')) { render.bg = bg?.id || 'none'; mapview.setBackground(bg || null); }
   mapview.syncImages(s.images.filter((r) => r.status !== 'missing'), tilesById);
   mapview.syncVectors(ws, shapes, s.styleVersion);
-  mapview.syncGuides(ws.guides || []);
+  mapview.syncGuides(shownGuides(ws));
 
   drawLegend();
   const html = panelHtml();
@@ -408,6 +415,8 @@ async function panelAction(e) {
   else if (act === 'bin') trials.binSheet();
   else if (act === 'new-guide') guides.draw();
   else if (act === 'l-menu') guides.guideSheet(id);
+  else if (act === 'lg-menu') guides.groupSheet(id);
+  else if (act === 'lg-toggle') setWs(toggleGuideGroup(ws, id));
   else if (act === 'f-zoom') { mapview.fit(mapview.fieldExtent(id)); closeLayerSheet(); }
   else if (act === 'i-toggle') setImage(id, { visible: s.images.find((r) => r.id === id).visible === false });
   else if (act === 'i-zoom') { mapview.fit(mapview.imageExtent(id)); closeLayerSheet(); }
@@ -429,10 +438,12 @@ async function groupMenu(id) {
   const g = S().ws.groups.find((x) => x.id === id), i = S().ws.groups.indexOf(g), n = S().ws.groups.length;
   const key = await ask(g.name, [
     { key: 'style', label: 'Colours and labels…' }, { key: 'rename', label: 'Rename…' }, { key: 'zoom', label: 'Zoom to' },
+    ...(g.fields.length ? [{ key: 'copy', label: 'Copy the season…', sub: 'All its fields and trials, into a new season or another one' }] : []),
     ...(i > 0 ? [{ key: 'up', label: 'Move up', sub: 'Seasons higher in the list are drawn on top' }] : []),
     ...(i < n - 1 ? [{ key: 'down', label: 'Move down' }] : []),
     { key: 'remove', label: 'Remove…', danger: true },
   ]);
+  if (key === 'copy') { await copyFieldsAsk([...g.fields], `Copy the fields of "${g.name}" to`, g); return; }
   if (key === 'style') styleSheet(id);
   else if (key === 'rename') { const name = await nameSheet('Rename season', g.name); if (name) setWs(M.renameGroup(S().ws, id, name)); }
   else if (key === 'zoom') { const ex = ol.extent.createEmpty(); for (const f of g.fields) { const e = mapview.fieldExtent(f); if (e) ol.extent.extend(ex, e); } if (!ol.extent.isEmpty(ex)) { mapview.fit(ex); closeLayerSheet(); } }
@@ -446,10 +457,42 @@ async function groupMenu(id) {
   }
 }
 
+/**
+ * Copy fields (trials too) into a season. to: a season id, or null for a new season named newName.
+ * A copy keeps its place on the map; in the same season it gets "copy" after its name.
+ */
+async function copyFields(ids, to, newName = '') {
+  const when = new Date();
+  let ws = S().ws;
+  if (!to) { ws = M.addGroup(ws, newName || 'New season'); to = ws.groups.at(-1).id; setWs(ws); }
+  const items = [];
+  for (const id of ids) {
+    const f = S().ws.fields[id];
+    if (!f || !shapes[id]) continue;
+    const name = M.freeFieldName({ ...S().ws, fields: { ...S().ws.fields, ...Object.fromEntries(items.map((it) => [it.field.id, it.field])) }, groups: S().ws.groups.map((g) => (g.id === to ? { ...g, fields: [...g.fields, ...items.map((it) => it.field.id)] } : g)) }, to, f.name);
+    try { items.push(f.trial ? T.copyTrialField(f, name, when) : { field: M.copyField(f, name), shapes: structuredClone(shapes[id]) }); }
+    catch (e) { toast(`${f.name}: ${e.message}`, 'bad'); }
+  }
+  if (!items.length) return null;
+  const g = await addFieldsToGroup(items, '', false, to);
+  toast(`Copied ${items.length} field${items.length === 1 ? '' : 's'} to "${g.name}".`);
+  return g;
+}
+
+/** Ask where a copy should go, then copy. */
+async function copyFieldsAsk(ids, title, fromGroup) {
+  const key = await ask(title, [...S().ws.groups.map((x) => ({ key: x.id, label: x.name, sub: x.id === fromGroup?.id ? 'the same season' : `${x.fields.length} field${x.fields.length === 1 ? '' : 's'}` })), { key: '+new', label: 'A new season…' }]);
+  if (!key) return null;
+  if (key !== '+new') return copyFields(ids, key);
+  const name = await nameSheet('Name of the new season', fromGroup ? `${fromGroup.name} copy` : 'New season');
+  return name ? copyFields(ids, null, name) : null;
+}
+
 async function fieldMenu(id) {
   const f = S().ws.fields[id], g = M.groupOfField(S().ws, id);
   const others = S().ws.groups.filter((x) => x.id !== g.id);
-  const key = await ask(f.name, [{ key: 'zoom', label: 'Zoom to' }, ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
+  const key = await ask(f.name, [{ key: 'zoom', label: 'Zoom to' }, ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' }, { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
+  if (key === 'copy') { await copyFieldsAsk([id], `Copy "${f.name}" to`, g); return; }
   if (key === 'zoom') { mapview.fit(mapview.fieldExtent(id)); closeLayerSheet(); }
   else if (key === 'move') {
     const to = await ask(`Move "${f.name}" to`, others.map((x) => ({ key: x.id, label: x.name })));
@@ -701,10 +744,10 @@ async function takeHandedOver() {
 }
 
 const guides = setupGuides({ S, setWs, mapview, toast, ask, confirmSheet, nameSheet, closeLayerSheet });
-const trials = setupTrials({ S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
+const trials = setupTrials({ S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
-window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles, trials, guides };
+window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles, trials, guides, copyFields };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

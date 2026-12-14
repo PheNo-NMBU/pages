@@ -34,6 +34,14 @@ export function newTrialField(name, trial, when = new Date(), id = newId('f')) {
   return { field: { id, name, visible: true, epsg: tr.record.zone, source: 'Trial builder', layers, trial: tr }, shapes };
 }
 
+/** A copy of a trial as a new, open trial at the same place: same design, placement and plot data, a history of its own. */
+export function copyTrialField(field, name = field.name, when = new Date(), id = newId('f')) {
+  const tr = field.trial;
+  const out = newTrialField(name, structuredClone({ design: tr.design, record: { ...tr.record, final: false }, data: tr.data, overrides: tr.overrides }), when, id);
+  out.field.trial.versions[0].what = `Copied from "${field.name}"`;
+  return out;
+}
+
 /**
  * Change a trial's design, placement or plot data. A change of design or placement is a new
  * version; a final trial refuses it. Returns [workspace, shapes] or throws TrialError / Error.
