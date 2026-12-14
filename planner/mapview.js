@@ -241,6 +241,9 @@ export function createMapView(target, cb = {}) {
 
   return {
     map, setZone, setBackground, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent,
+    /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
+    dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
+    viewCenter: () => map.getView().getCenter(),
     setLabelHalo(color) { if (color !== labelHalo) { labelHalo = color; styleCache.clear(); textCache.clear(); } },
     getZone: () => zone,
     /** For checks: what is drawn now. */

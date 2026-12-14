@@ -75,3 +75,59 @@ input[type="color"] { width: calc(var(--ctl) * 1.2); height: calc(var(--ctl) * .
 .toast span { flex: 1; }
 
 @media (max-width: 520px) { .top .logo { display: none; } }
+
+/* trial builder */
+.tag { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); font-size: .78em; font-weight: 600; color: var(--muted); vertical-align: middle; }
+.sheet.wide { max-width: min(1280px, 100%); }
+@media (min-width: 700px) { .sheet.wide { width: calc(100% - var(--gap) * 4); height: 90dvh; max-height: 90dvh; } }
+.tb { display: grid; gap: calc(var(--gap) * 1.6); grid-template-columns: minmax(0, 1fr); align-items: start; }
+.tb-designs { display: none; }
+.tb-mid { display: grid; gap: 8px; min-width: 0; }
+@media (min-width: 1000px) {
+  .sheet.wide .sheet-body { overflow: hidden; display: block; }
+  .tb { grid-template-columns: 250px minmax(0, 1fr) minmax(340px, 400px); height: 100%; }
+  .tb > * { max-height: 100%; overflow-y: auto; padding-right: 4px; }
+  .tb-designs { display: grid; gap: 6px; align-content: start; }
+  .tb-pickbtn { display: none; }
+  .tb-mid { position: sticky; top: 0; }
+}
+.tb-cat { margin-top: 8px; font-size: .8em; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.tb-card { display: flex; align-items: center; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.tb-card[aria-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.tb-pick { flex: 1; min-width: 0; text-align: left; padding: 8px 10px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; border-radius: var(--radius); min-height: var(--ctl); }
+.tb-pick:focus-visible { outline: 2px solid var(--accent); }
+.tb-card .psub { white-space: normal; }
+.tb-prev { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); min-height: 180px; }
+.trialprev { display: block; width: 100%; height: auto; max-height: 56dvh; }
+.tb-sum { font-size: .93em; }
+.tb-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: .87em; }
+.tb-key { display: inline-flex; align-items: center; gap: 5px; }
+.tb-form { display: grid; gap: var(--gap); min-width: 0; }
+.tb-sec { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.tb-sec h3 { margin: 0; font-size: 1em; }
+.tb-sec .muted { margin: 0; font-size: .87em; }
+.tb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tb-grid .wide { grid-column: 1 / -1; }
+.tb-f .lab { font-size: .87em; color: var(--muted); font-weight: 600; }
+.tb-err { color: var(--bad); font-size: .87em; }
+.textfield[aria-invalid="true"] { border-color: var(--bad); outline: 1px solid var(--bad); }
+[hidden] { display: none !important; }
+/* the drawing: its own colours, with dashes and rings so nothing is told by colour alone */
+.tp-plot { fill: color-mix(in srgb, #34d399 30%, var(--bg)); stroke: #2e9d78; stroke-width: 1; stroke-linejoin: round; }
+.tp-plot.tp-alt { fill: color-mix(in srgb, #34d399 46%, var(--bg)); }
+.tp-plot.tp-spray { fill: color-mix(in srgb, #60a5fa 30%, var(--bg)); stroke: #3b82c4; }
+.tp-plot.tp-spray.tp-alt { fill: color-mix(in srgb, #60a5fa 46%, var(--bg)); }
+.tp-plot.tp-border { stroke-dasharray: 3 2; fill: color-mix(in srgb, var(--muted) 25%, var(--bg)); }
+.tp-plot.tp-removed { fill: none; stroke-dasharray: 2 3; stroke: var(--muted); }
+.tp-guide { fill: none; stroke: #6366f1; stroke-width: 1.6; stroke-linecap: round; }
+.tp-maint { fill: none; stroke: #d97706; stroke-width: 1.4; stroke-dasharray: 5 4; }
+.tp-point { fill: #6366f1; stroke: var(--bg); stroke-width: 1.5; }
+.tp-anchor { fill: none; stroke: #db2777; stroke-width: 2.5; }
+.tp-num { fill: var(--fg); text-anchor: middle; dominant-baseline: central; font-weight: 600; font-family: system-ui, sans-serif; pointer-events: none; }
+/* a sheet that leaves the map in view (position of a trial) */
+.backdrop:has(> .sheet.side) { background: none; pointer-events: none; }
+.sheet.side { pointer-events: auto; box-shadow: 0 8px 30px var(--shade); }
+@media (min-width: 1000px) { .backdrop:has(> .sheet.side) { justify-content: flex-start; align-items: flex-end; padding: var(--gap); } .sheet.side { max-width: 460px; max-height: 70dvh; } }
+.tb-card .pname { white-space: normal; }
+.sheet.wide .sheet-foot { flex-wrap: wrap; }
+.sheet.wide .sheet-foot .btn { flex: 1 1 auto; }

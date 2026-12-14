@@ -1,0 +1,154 @@
+// Trials in the workspace. A trial is a field of a season whose shapes are not stored: the field
+// record holds its design, placement record, plot data and every earlier version, and the shapes
+// are worked out from them (trial/record.js). Pure functions; each returns a new workspace.
+
+import { newId, groupOfField } from './model.js';
+import { METHOD, makeRecord, normalizeDesign, trialFromRecord, validateRecord } from './trial/record.js';
+import { corners } from './trial/place.js';
+
+export const MAX_UNDO = 50;
+export const isTrial = (field) => !!field?.trial;
+
+/** Layer list and shapes of a trial: plots, then guidance and maintenance lines, then lane points. */
+export function trialLayers(name, trial, now = null) {
+  const t = trialFromRecord(trial.design, trial.record, { data: trial.data, overrides: trial.overrides, now });
+  const layers = [{ name, kind: 'plots', count: t.plots.length, columns: t.plotColumns }], shapes = [{ features: t.plots }];
+  if (t.lines.length) { layers.push({ name: `${name}_AB`, kind: 'ab', count: t.lines.length, columns: t.lineColumns }); shapes.push({ features: t.lines.map((f, i) => ({ ...f, lineType: t.lineTypes[i] })) }); }
+  if (t.points.length) { layers.push({ name: `${name}_AB points`, kind: 'points', count: t.points.length, columns: [] }); shapes.push({ features: t.points }); }
+  return { layers, shapes, built: t };
+}
+
+const version = (trial, what, when) => ({ at: when.toISOString(), what, design: trial.design, record: trial.record });
+
+/**
+ * A new trial field. Throws TrialError when the design or the record cannot be built.
+ * @param {{design, record, data?: object, overrides?: object}} trial
+ * @returns {{field: object, shapes: object[]}}
+ */
+export function newTrialField(name, trial, when = new Date(), id = newId('f')) {
+  const tr = { design: normalizeDesign(trial.design), record: trial.record, data: trial.data || { columns: [], plots: {} }, overrides: trial.overrides || null, versions: [], created: when.toISOString() };
+  const { layers, shapes } = trialLayers(name, tr, when);
+  tr.versions = [version(tr, 'Placed', when)];
+  return { field: { id, name, visible: true, epsg: tr.record.zone, source: 'Trial builder', layers, trial: tr }, shapes };
+}
+
+/**
+ * Change a trial's design, placement or plot data. A change of design or placement is a new
+ * version; a final trial refuses it. Returns [workspace, shapes] or throws TrialError / Error.
+ * @param {{design?, record?, data?, overrides?}} patch
+ */
+export function changeTrial(ws, fieldId, patch, what, when = new Date(), reopening = false) {
+  const field = ws.fields[fieldId];
+  if (!isTrial(field)) throw new Error('This field is not a trial.');
+  const old = field.trial, moves = patch.design !== undefined || patch.record !== undefined;
+  if (old.record.final && moves && !reopening) throw new Error('This trial is marked final. Reopen it to change it.');
+  const tr = { ...old, ...patch };
+  if (patch.design) tr.design = normalizeDesign(patch.design);
+  const { layers, shapes } = trialLayers(field.name, tr, new Date(old.created));
+  if (moves) { tr.versions = [...old.versions, version(tr, what, when)]; }
+  return [{ ...ws, fields: { ...ws.fields, [fieldId]: { ...field, layers, epsg: tr.record.zone, trial: tr } } }, shapes];
+}
+
+/** Where undo and redo stand: {undo: boolean, redo: boolean}. Undo walks back at most MAX_UNDO steps. */
+export function undoState(field) {
+  const tr = field.trial, steps = tr.undo || [];
+  return { undo: steps.length > 0, redo: (tr.redo || []).length > 0 };
+}
+
+/**
+ * A change that can be undone: like changeTrial, and remembers the state before it.
+ * Undo and redo are themselves new versions, so nothing is lost from the history.
+ */
+export function editTrial(ws, fieldId, patch, what, when = new Date()) {
+  const before = ws.fields[fieldId].trial;
+  const [next, shapes] = changeTrial(ws, fieldId, patch, what, when);
+  const tr = next.fields[fieldId].trial;
+  const undo = [...(before.undo || []), { design: before.design, record: before.record }].slice(-MAX_UNDO);
+  next.fields[fieldId] = { ...next.fields[fieldId], trial: { ...tr, undo, redo: [] } };
+  return [next, shapes];
+}
+
+function step(ws, fieldId, from, to, what, when) {
+  const before = ws.fields[fieldId].trial, stack = before[from] || [];
+  if (!stack.length) return null;
+  const target = stack.at(-1);
+  if (before.record.final) throw new Error('This trial is marked final. Reopen it to change it.');
+  const [next, shapes] = changeTrial(ws, fieldId, { design: target.design, record: { ...target.record, final: false } }, what, when);
+  const tr = next.fields[fieldId].trial;
+  next.fields[fieldId] = { ...next.fields[fieldId], trial: { ...tr, [from]: stack.slice(0, -1), [to]: [...(before[to] || []), { design: before.design, record: before.record }].slice(-MAX_UNDO) } };
+  return [next, shapes];
+}
+/** @returns [workspace, shapes] or null when there is nothing to undo */
+export const undoTrial = (ws, fieldId, when = new Date()) => step(ws, fieldId, 'undo', 'redo', 'Undo', when);
+export const redoTrial = (ws, fieldId, when = new Date()) => step(ws, fieldId, 'redo', 'undo', 'Redo', when);
+
+/** Bring an earlier version back; this adds a new version. */
+export function restoreVersion(ws, fieldId, index, when = new Date()) {
+  const v = ws.fields[fieldId].trial.versions[index];
+  if (!v) throw new Error('That version does not exist.');
+  return editTrial(ws, fieldId, { design: v.design, record: { ...v.record, final: false } }, `Restored the version of ${v.at.slice(0, 16).replace('T', ' ')}`, when);
+}
+
+/** Mark a trial final (frozen), or reopen it with a note. */
+export function setFinal(ws, fieldId, final, note = '', when = new Date()) {
+  const tr = ws.fields[fieldId].trial;
+  const record = { ...tr.record, final: !!final, note: note ? String(note).slice(0, 4000) : tr.record.note };
+  return changeTrial(ws, fieldId, { record }, final ? 'Marked final' : `Reopened${note ? `: ${note}` : ''}`, when, true);
+}
+
+/** Rename a trial: its layers are named after it. */
+export function renameTrial(ws, fieldId, name) {
+  const field = ws.fields[fieldId], n = name.trim() || field.name;
+  const layers = field.layers.map((l, i) => ({ ...l, name: i === 0 ? n : l.name.replace(field.name, n) }));
+  return { ...ws, fields: { ...ws.fields, [fieldId]: { ...field, name: n, layers } } };
+}
+
+// ---- the bin --------------------------------------------------------------------------------------------
+
+/** Move a trial to the bin: it leaves its season and the map, and keeps its history. */
+export function binTrial(ws, fieldId, when = new Date()) {
+  const field = ws.fields[fieldId], group = groupOfField(ws, fieldId);
+  if (!isTrial(field)) return ws;
+  const fields = { ...ws.fields };
+  delete fields[fieldId];
+  return { ...ws, fields, groups: ws.groups.map((g) => ({ ...g, fields: g.fields.filter((f) => f !== fieldId) })),
+    bin: [...(ws.bin || []), { field, groupId: group?.id || null, groupName: group?.name || '', at: when.toISOString() }] };
+}
+
+/** Bring a trial back from the bin, into its old season when it still exists, else the first one. Returns [workspace, shapes] */
+export function restoreTrial(ws, fieldId) {
+  const entry = (ws.bin || []).find((b) => b.field.id === fieldId);
+  if (!entry) return [ws, null];
+  const group = ws.groups.find((g) => g.id === entry.groupId) || ws.groups[0];
+  if (!group) throw new Error('Create a season first; the trial goes into it.');
+  const { shapes } = trialLayers(entry.field.name, entry.field.trial, new Date(entry.field.trial.created));
+  return [{ ...ws, bin: ws.bin.filter((b) => b !== entry), fields: { ...ws.fields, [fieldId]: entry.field },
+    groups: ws.groups.map((g) => (g.id === group.id ? { ...g, fields: [...g.fields, fieldId] } : g)) }, shapes];
+}
+
+export const emptyBin = (ws) => ({ ...ws, bin: [] });
+
+// ---- where a new trial goes -----------------------------------------------------------------------------
+
+/**
+ * A placement record that puts the middle of the trial on `center`, not turned (rows west to east).
+ * @param {number} zone EPSG of the map's UTM zone
+ */
+export function recordAtCenter(design, zone, center, ground = true) {
+  const draft = makeRecord({ zone, position: [0, 0], angle: 0, ground });
+  const t = trialFromRecord(design, { ...draft, origin_e_mm: Math.round(center[0] * 1000), origin_n_mm: Math.round(center[1] * 1000) }, { lines: false });
+  const c = corners(t);
+  return makeRecord({ zone, position: [center[0] - (c.tr[0] - c.bl[0]) / 2, center[1] - (c.tr[1] - c.bl[1]) / 2], angle: 0, ground });
+}
+
+/** Shapes of every trial in a workspace, by field id (used when the app starts or a file is opened). */
+export function allTrialShapes(ws) {
+  const out = {}, failed = [];
+  for (const [id, f] of Object.entries(ws.fields)) {
+    if (!isTrial(f)) continue;
+    try { if (validateRecord(f.trial.record).length) throw new Error(); out[id] = trialLayers(f.name, f.trial, new Date(f.trial.created)).shapes; } catch { failed.push(f.name); }
+  }
+  return { shapes: out, failed };
+}
+
+export { METHOD };

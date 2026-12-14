@@ -15,9 +15,11 @@ import { TiffError, openTiff } from '../tiff.js';
 import { ZONE_CHOICES, conversionName, datumOf, zoneFor, zoneName } from '../crs.js';
 import { createMapView } from '../mapview.js';
 import { dbAll, dbClear, dbDelete, dbGet, dbPut } from '../db.js';
+import * as T from '../trials.js';
+import { setupTrials } from './trial.js';
 import { convertImage, fingerprint, hasTiles, keepStorage, listImages, openTiles, removeImage, saveImage, storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.2.0';
 const BYTES_PER_PIXEL = 0.5;   // measured size of the converted copy, for the estimate shown before converting
 const DEFAULT_BACKGROUNDS = [];
 
@@ -118,7 +120,7 @@ async function addFieldsToGroup(items, groupName, askGroup) {
     if (key !== '+new') groupId = key;
   }
   if (!groupId) { ws = M.addGroup(ws, groupName); groupId = ws.groups.at(-1).id; }
-  for (const it of items) { shapes[it.field.id] = it.shapes; await dbPut('fields', { id: it.field.id, layers: it.shapes }); }
+  for (const it of items) { shapes[it.field.id] = it.shapes; if (!it.field.trial) await dbPut('fields', { id: it.field.id, layers: it.shapes }); }   // a trial's shapes are worked out, never stored
   ws = M.addFields(ws, groupId, items.map((it) => it.field));
   const first = items[0];
   ws = adoptZone(ws, first.field.epsg, first.shapes[0].features[0].coords[0]);
@@ -248,6 +250,14 @@ async function addImage(file, expectId = null) {
   });
 }
 
+/** Work out the shapes of every trial in a workspace; a trial that cannot be built is taken off the map and named. */
+function addTrialShapes(ws) {
+  const built = T.allTrialShapes(ws);
+  Object.assign(shapes, built.shapes);
+  for (const g of ws.groups) g.fields = g.fields.filter((f) => !ws.fields[f]?.trial || built.shapes[f]);
+  if (built.failed.length) toast(`Could not build: ${built.failed.join(', ')}. Made by a newer version of this app?`, 'warn', true);
+}
+
 // ---- workspace file ---------------------------------------------------------------------------------
 
 async function openWorkspaceText(text) {
@@ -256,6 +266,7 @@ async function openWorkspaceText(text) {
   await dbClear('fields');
   shapes = parsed.shapes;
   for (const [id, layers] of Object.entries(shapes)) await dbPut('fields', { id, layers });
+  addTrialShapes(parsed.workspace);
   store.set({ shapesVersion: S().shapesVersion + 1, expanded: new Set() });
   setWs(parsed.workspace, { style: true });
   toast(`Workspace opened: ${parsed.workspace.groups.length} season${parsed.workspace.groups.length === 1 ? '' : 's'}.`);
@@ -281,7 +292,7 @@ function fieldSub(field) {
 function panelHtml() {
   const s = S(), ws = s.ws;
   let out = `<div class="psum" id="psum">${esc(M.summary(ws, s.images))}</div>`;
-  out += '<div class="psec"><h3>Seasons</h3><button class="btn small" data-act="new-group">New season</button></div>';
+  out += '<div class="psec"><h3>Seasons</h3><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>';
   if (!ws.groups.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
   for (const g of ws.groups) {
     const open = s.expanded.has(g.id);
@@ -295,12 +306,13 @@ function panelHtml() {
         const f = ws.fields[id];
         if (!f) continue;
         out += `<div class="prow sub" data-field="${esc(id)}">${sw(f.visible, 'f-toggle', id, `Show ${f.name}`)}
-          <button class="grow" data-act="f-zoom" data-id="${esc(id)}" title="Zoom to this field"><span><div class="pname">${esc(f.name)}</div><div class="psub">${esc(fieldSub(f))}</div></span></button>
+          <button class="grow" data-act="f-zoom" data-id="${esc(id)}" title="Zoom to this field"><span><div class="pname">${esc(f.name)}${f.trial ? ` <span class="tag">${f.trial.record.final ? 'Trial, final' : 'Trial'}</span>` : ''}</div><div class="psub">${esc(fieldSub(f))}</div></span></button>
           <button class="iconbtn" data-act="f-menu" data-id="${esc(id)}" aria-label="More for ${esc(f.name)}">⋯</button></div>`;
       }
       if (!g.fields.length) out += '<div class="pnote">No fields in this season yet.</div>';
     }
   }
+  if (ws.bin?.length) out += `<div class="bgchips"><button class="btn small" data-act="bin">Bin (${ws.bin.length})</button></div>`;
   out += '<div class="psec"><h3>My images</h3><button class="btn small" data-act="add-images">Add image</button></div>';
   if (!s.images.length) out += '<div class="pnote">Orthomosaics (GeoTIFF) are converted once and then stay here until you remove them.</div>';
   for (const r of s.images) {
@@ -365,7 +377,9 @@ async function panelAction(e) {
   else if (act === 'g-expand') { const ex = new Set(s.expanded); ex.has(id) ? ex.delete(id) : ex.add(id); store.set({ expanded: ex }); }
   else if (act === 'g-style') styleSheet(id);
   else if (act === 'g-menu') groupMenu(id);
-  else if (act === 'f-menu') fieldMenu(id);
+  else if (act === 'f-menu') (ws.fields[id]?.trial ? trials.trialMenu(id) : fieldMenu(id));
+  else if (act === 'new-trial') { closeLayerSheet(); trials.openBuilder(); }
+  else if (act === 'bin') trials.binSheet();
   else if (act === 'f-zoom') { mapview.fit(mapview.fieldExtent(id)); closeLayerSheet(); }
   else if (act === 'i-toggle') setImage(id, { visible: s.images.find((r) => r.id === id).visible === false });
   else if (act === 'i-zoom') { mapview.fit(mapview.imageExtent(id)); closeLayerSheet(); }
@@ -521,12 +535,14 @@ function featureSheet(hit) {
   if (!feat) return;
   const rows = [['Field', f.name], ['Season', g?.name || ''], ['Layer', layer.name], ...Object.entries(feat.attrs || {}).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])];
   openSheet({ title: feat.label || `${layer.name} ${hit.index + 1}`, body: [h('div', { class: 'tablewrap', 'data-own-touch': true, id: 'feature-table' }, h('table', {}, rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v))))),
-    h('p', { class: 'muted' }, 'Layers from files are shown as they are; they cannot be moved or changed here.')] });
+    f.trial ? h('div', { class: 'row' }, h('button', { class: 'btn', id: 'feature-position', onclick: () => { topSheet()?.close(); trials.positionSheet(hit.fieldId); } }, 'Position of the trial…'))
+      : h('p', { class: 'muted' }, 'Layers from files are shown as they are; they cannot be moved or changed here.')] });
 }
 
 function addSheet() {
   const act = (fn) => () => { sheet.close(); fn(); };
   const sheet = openSheet({ title: 'Add to the map', body: h('div', {},
+    h('button', { class: 'choice', id: 'add-trial', onclick: act(() => trials.openBuilder()) }, h('span', {}, h('div', {}, 'New trial…'), h('div', { class: 'sub' }, 'Design a plot or spray trial and place it on the map'))),
     h('button', { class: 'choice', id: 'add-layers', onclick: act(() => $('#file-layers').click()) }, h('span', {}, h('div', {}, 'Layers or a project…'), h('div', { class: 'sub' }, 'MiniGIS project (.mgis2x), GeoJSON, KML'))),
     h('button', { class: 'choice', id: 'add-images', onclick: act(() => $('#file-images').click()) }, h('span', {}, h('div', {}, 'Orthomosaics…'), h('div', { class: 'sub' }, 'GeoTIFF, 8-bit colour. Converted once, then kept'))),
     h('button', { class: 'choice', id: 'add-workspace', onclick: act(() => $('#file-workspace').click()) }, h('span', {}, h('div', {}, 'Open a workspace file…'), h('div', { class: 'sub' }, 'Seasons, fields and styles saved from this app'))),
@@ -560,7 +576,7 @@ function settingsSheet() {
       seg('Movement', [{ key: 'full', label: 'Full' }, { key: 'device', label: 'As the device says' }, { key: 'off', label: 'Off' }], s.motion, set('motion')),
       h('p', { class: 'note', id: 'storage-note' }, `Converted images take ${fmtBytes(imgBytes)}.` + (space.quota ? ` This browser allows about ${fmtBytes(space.quota)} for all PheNo tools; ${fmtBytes(space.used)} is used.` : '')),
       h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the converted images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
-      h('p', { class: 'muted', id: 'about' }, `Field planner ${APP_VERSION}. Map view: layers, seasons and images. Placing trials comes next.`),
+      h('p', { class: 'muted', id: 'about' }, `Field planner ${APP_VERSION}. Map view with layers, seasons and images, and the trial builder.`),
     ];
     if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: 'Settings', body });
   };
@@ -610,7 +626,9 @@ async function start() {
     const saved = await dbGet('kv', 'workspace');
     if (saved?.value) ws = { ...ws, ...saved.value };
     for (const rec of await dbAll('fields')) shapes[rec.id] = rec.layers;
+    addTrialShapes(ws);
     for (const g of ws.groups) g.fields = g.fields.filter((f) => ws.fields[f] && shapes[f]);
+    await trials.load();
   } catch { toast('This browser does not let the app keep data. What you add is gone when the page closes.', 'warn', true); }
   if (!backgrounds.some((b) => b.id === ws.background)) ws.background = backgrounds.length && ws.background !== 'none' ? backgrounds[0].id : 'none';
   let images = [];
@@ -625,9 +643,10 @@ async function start() {
   if (ws.groups.length || images.length) setTimeout(() => mapview.fit(mapview.allExtent(), false), 80);
 }
 
+const trials = setupTrials({ S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, closeLayerSheet, dbGet, dbPut });
 store.subscribe(render);
 render();
-window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles };
+window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles, trials };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

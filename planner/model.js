@@ -16,7 +16,7 @@ let counter = 0;
 export const newId = (prefix) => `${prefix}-${Date.now().toString(36)}-${(counter++).toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
 export function emptyWorkspace() {
-  return { zone: null, background: 'topo', groups: [], fields: {} };
+  return { zone: null, background: 'topo', groups: [], fields: {}, bin: [] };
 }
 
 export function defaultStyle(color) {
@@ -223,8 +223,8 @@ export function summary(ws, images = []) {
 
 /** The workspace as a file: groups, styles, fields and their shapes. Images are not included. */
 export function serializeWorkspace(ws, shapesById, when = new Date()) {
-  const shapes = {};
-  for (const id of Object.keys(ws.fields)) if (shapesById[id]) shapes[id] = shapesById[id];
+  const shapes = {};   // a trial's shapes are not stored: they are worked out from its numbers
+  for (const id of Object.keys(ws.fields)) if (shapesById[id] && !ws.fields[id].trial) shapes[id] = shapesById[id];
   return JSON.stringify({ schema: WORKSPACE_SCHEMA, version: 1, saved: when.toISOString(), workspace: ws, shapes });
 }
 
@@ -236,7 +236,7 @@ export function parseWorkspace(text) {
   if (d.version !== 1) throw new Error(`This workspace file is from a newer version (${d.version}).`);
   const ws = { ...emptyWorkspace(), ...d.workspace };
   for (const g of ws.groups) {
-    g.fields = g.fields.filter((f) => ws.fields[f] && d.shapes?.[f]);
+    g.fields = g.fields.filter((f) => ws.fields[f] && (d.shapes?.[f] || ws.fields[f].trial));
     g.style = { ...defaultStyle(g.style?.color || PALETTE[0]), ...g.style };
   }
   const kept = new Set(ws.groups.flatMap((g) => g.fields));

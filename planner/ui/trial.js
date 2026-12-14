@@ -1,0 +1,356 @@
+// The trial builder and the sheets around a placed trial (position, history, bin).
+// All rules live in ../trial/*.js and ../trials.js; this file reads controls and shows results.
+
+import { $, download, h } from '../../mgis2x/ui/dom.js';
+import { chooseFrom, openSheet } from '../../mgis2x/ui/sheet.js';
+import { timeStamp } from '../../mgis2x/exporter.js';
+import { TrialError, machineWidthMismatch, parseDesigns, serializeDesigns, valuesToText } from '../trial/design.js';
+import { designFromForm, formFromDesign } from '../trial/form.js';
+import { trialSummary, trialSvg } from '../trial/preview.js';
+import { CORNERS, corners, pivot } from '../trial/place.js';
+import { MAX_PLOTS, angleOfBearing, designProblems, effectivePattern, makeRecord, normalizeDesign, recordAtCorner, trialFromRecord } from '../trial/record.js';
+import { STARTER_DESIGNS } from '../trial/starter.js';
+import * as T from '../trials.js';
+import * as M from '../model.js';
+import { zoneName } from '../crs.js';
+import { build } from '../trial/design.js';
+
+const CORNER_NAMES = { bl: 'Bottom left (row 1, column 1)', br: 'Bottom right', tr: 'Top right', tl: 'Top left' };
+const MY_DESIGNS = 'My designs';
+const SIZE_HELP = 'One number for all, or a sequence that repeats: "8 4" alternates 8 m and 4 m; "3x1.5 6" is three of 1.5 m, then one of 6 m.';
+
+/**
+ * @param app {{S, store, setWs, shapes: () => object, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, closeLayerSheet, dbGet, dbPut}}
+ */
+export function setupTrials(app) {
+  const { S, store, setWs, mapview, toast, ask, confirmSheet, nameSheet } = app;
+  let saved = [];   // the user's own designs: [{category, description, pattern, rows_per_block, block_gap, numbering}]
+
+  async function load() {
+    try { saved = (await app.dbGet('kv', 'designs'))?.value || []; } catch { saved = []; }
+  }
+  const persistDesigns = () => app.dbPut('kv', { id: 'designs', value: saved }).catch(() => toast('Could not save the design in this browser.', 'bad'));
+  const allDesigns = () => [...STARTER_DESIGNS.map((d) => ({ ...d, builtin: true })), ...saved];
+
+  /** Put a changed workspace and a trial's new shapes on the map. */
+  function commit(ws, fieldId, shapes) {
+    if (shapes) { app.shapes()[fieldId] = shapes; mapview.dropField(fieldId); }
+    store.set({ shapesVersion: S().shapesVersion + 1 });
+    setWs(ws);
+  }
+  /** Run a change of a trial; problems are shown, not thrown. Returns true when it was made. */
+  function change(fieldId, fn) {
+    try {
+      const res = fn(S().ws);
+      if (!res) return false;
+      commit(res[0], fieldId, res[1]);
+      return true;
+    } catch (e) { toast(e.message, 'bad'); return false; }
+  }
+
+  // ---- the builder ----------------------------------------------------------------------------------------
+
+  /** @param {string|null} fieldId a placed trial whose design is changed, or null for a new trial */
+  function openBuilder(fieldId = null) {
+    const editing = fieldId ? S().ws.fields[fieldId] : null;
+    let form = formFromDesign(editing ? editing.trial.design : { pattern: STARTER_DESIGNS[0].pattern });
+    if (editing) form.name = editing.name;
+    let design = null, problem = null, current = editing ? '' : STARTER_DESIGNS[0].pattern.name;
+    const els = {};
+
+    const input = (key, label, { unit = '', help = '', width = '', mode = 'decimal' } = {}) => {
+      const el = h('input', { class: 'textfield', type: 'text', inputmode: mode, value: form[key], id: `tb-${key}`, 'aria-label': label, title: help || null, autocomplete: 'off',
+        oninput: (e) => { form[key] = e.target.value; update(); } });
+      const err = h('div', { class: 'tb-err', id: `tb-${key}-err`, hidden: true });
+      els[key] = { el, err };
+      return h('label', { class: `field tb-f ${width}` }, h('span', { class: 'lab' }, unit ? `${label} (${unit})` : label), el, err);
+    };
+    const toggle = (key, label, onChange) => {
+      const b = h('button', { class: 'chip', 'aria-pressed': String(!!form[key]), id: `tb-${key}`, onclick: () => { form[key] = !form[key]; b.setAttribute('aria-pressed', String(form[key])); onChange?.(); update(); } }, label);
+      return b;
+    };
+    const segs = (label, options, get, set, id) => {
+      const wrap = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label, id });
+      const draw = () => wrap.replaceChildren(...options.map((o) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(o.key === get()), 'data-key': o.key, onclick: () => { set(o.key); draw(); update(); } }, o.label)));
+      draw();
+      return h('div', { class: 'field' }, h('div', { class: 'lab' }, label), wrap);
+    };
+    const section = (title, note, ...kids) => h('section', { class: 'tb-sec' }, h('h3', {}, title), note ? h('p', { class: 'muted' }, note) : null, ...kids);
+
+    const machineBox = h('div', { class: 'tb-grid' }), maintBox = h('div', { class: 'tb-grid' }), sprayBox = section('Spray lane', 'The lane the sprayer drives in, beside the plots.'), blockBox = h('div', { class: 'tb-grid' });
+    const fitBtn = h('button', { class: 'btn small', id: 'tb-fit', hidden: true, onclick: () => { const need = machineWidthMismatch(design.pattern); if (need !== null) { form.width = valuesToText(need); els.width.el.value = form.width; update(); } } }, 'Set the plot width to fit');
+    const machineNote = h('div', { class: 'pwarn', id: 'tb-machine-note' });
+    const preview = h('div', { class: 'tb-prev', id: 'tb-preview' }), summary = h('div', { class: 'tb-sum', id: 'tb-summary' }), message = h('div', { class: 'note bad', id: 'tb-message', hidden: true });
+    const legend = h('div', { class: 'tb-legend', id: 'tb-legend' });
+    const gallery = h('div', { class: 'tb-designs', id: 'tb-designs' });
+
+    const formEl = h('div', { class: 'tb-form' },
+      section('Trial', null, h('div', { class: 'tb-grid' }, input('name', 'Name', { mode: 'text', width: 'wide' })),
+        segs('Type', [{ key: 'plot', label: 'Plot trial' }, { key: 'spray', label: 'Spray trial' }], () => form.kind, (k) => { form.kind = k; }, 'tb-kind'),
+        h('div', { class: 'tb-grid' }, input('rows', 'Rows', { mode: 'numeric' }), input('cols', 'Columns', { mode: 'numeric' }))),
+      section('Sizes', 'Metres. One number, or a sequence that repeats, such as "8 4".',
+        h('div', { class: 'tb-grid' }, input('width', 'Plot width', { unit: 'm', help: SIZE_HELP }), input('length', 'Plot length', { unit: 'm', help: SIZE_HELP }),
+          input('way', 'Way between rows', { unit: 'm', help: SIZE_HELP }), input('base', 'Path between columns', { unit: 'm', help: SIZE_HELP }),
+          input('firstWay', 'First line offset', { unit: 'm', help: 'Optional. Width of the way below row 1; it only moves where the guidance lines start.' }))),
+      section('Blocks and numbering', 'Rows per block adds a wider gap after each block. Numbers are shown in the drawing.',
+        h('div', { class: 'tb-grid' }, input('rowsPerBlock', 'Rows per block', { mode: 'numeric' }), input('blockGap', 'Extra gap between blocks', { unit: 'm' })),
+        segs('Numbering starts', [{ key: 'bl', label: 'Bottom left' }, { key: 'br', label: 'Bottom right' }, { key: 'tl', label: 'Top left' }, { key: 'tr', label: 'Top right' }], () => form.numbering.start, (k) => { form.numbering.start = k; }, 'tb-num-start'),
+        segs('Numbers run', [{ key: 'rows', label: 'Along rows' }, { key: 'columns', label: 'Along columns' }], () => form.numbering.by, (k) => { form.numbering.by = k; }, 'tb-num-by'),
+        segs('Direction', [{ key: 'no', label: 'Always the same way' }, { key: 'yes', label: 'Back and forth' }], () => (form.numbering.serpentine ? 'yes' : 'no'), (k) => { form.numbering.serpentine = k === 'yes'; }, 'tb-num-serp'),
+        (() => {
+          const first = h('input', { class: 'textfield', type: 'text', inputmode: 'numeric', value: form.numbering.first, id: 'tb-num-first', 'aria-label': 'First number', oninput: (e) => { form.numbering.first = e.target.value; update(); } });
+          const stepEl = h('input', { class: 'textfield', type: 'text', inputmode: 'numeric', value: form.numbering.step, id: 'tb-num-step', 'aria-label': 'Step', oninput: (e) => { form.numbering.step = e.target.value; update(); } });
+          return h('div', { class: 'tb-grid' }, h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, 'First number'), first), h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, 'Step'), stepEl));
+        })()),
+      section('Machine', 'Guidance lines follow the passes of the machine.', h('div', { class: 'seg' }, toggle('machine', 'Plots follow a machine')), machineBox, machineNote, fitBtn),
+      section('Maintenance lines', 'Extra lines beside the rows and columns, for mowing or spraying the ways.', h('div', { class: 'seg' }, toggle('maint', 'Maintenance lines')), maintBox),
+      sprayBox);
+    machineBox.append(input('machineName', 'Machine name', { mode: 'text', width: 'wide' }), input('machineWidth', 'Working width', { unit: 'm' }), input('sections', 'Sections', { mode: 'numeric' }));
+    maintBox.append(input('maintDistance', 'Distance to plots', { unit: 'm' }), h('div', { class: 'seg wide' }, toggle('maintInside', 'Also where the gap is narrower')));
+    sprayBox.append(h('div', { class: 'tb-grid' }, input('runIn', 'Run-in before row 1', { unit: 'm' }), input('runOut', 'Run-out after the last row', { unit: 'm' }), input('lane', 'Lane to plots', { unit: 'm' })));
+
+    function setForm(next, name) {
+      form = next;
+      current = name;
+      for (const [key, { el }] of Object.entries(els)) el.value = form[key] ?? '';
+      for (const key of ['machine', 'maint', 'maintInside']) $(`#tb-${key}`, formEl)?.setAttribute('aria-pressed', String(!!form[key]));
+      $('#tb-num-first', formEl).value = form.numbering.first; $('#tb-num-step', formEl).value = form.numbering.step;
+      for (const id of ['tb-kind', 'tb-num-start', 'tb-num-by', 'tb-num-serp']) {
+        const value = { 'tb-kind': form.kind, 'tb-num-start': form.numbering.start, 'tb-num-by': form.numbering.by, 'tb-num-serp': form.numbering.serpentine ? 'yes' : 'no' }[id];
+        for (const b of $(`#${id}`, formEl).children) b.setAttribute('aria-checked', String(b.dataset.key === value));
+      }
+      update();
+      drawGallery();
+    }
+
+    function drawGallery() {
+      const list = allDesigns(), cats = [...new Set(list.map((d) => d.category || MY_DESIGNS))];
+      gallery.replaceChildren(...cats.flatMap((cat) => [h('div', { class: 'tb-cat' }, cat), ...list.filter((d) => (d.category || MY_DESIGNS) === cat).map((d) =>
+        h('div', { class: 'tb-card', 'aria-current': String(d.pattern.name === current) },
+          h('button', { class: 'tb-pick', 'data-design': d.pattern.name, onclick: () => setForm({ ...formFromDesign(d), name: editing ? form.name : d.pattern.name }, d.pattern.name) },
+            h('div', { class: 'pname' }, d.pattern.name), h('div', { class: 'psub' }, d.description || `${d.pattern.rows} x ${d.pattern.cols} plots`)),
+          d.builtin ? null : h('button', { class: 'iconbtn', 'aria-label': `Delete the design ${d.pattern.name}`, onclick: async () => {
+            if (!(await confirmSheet('Delete this design?', `"${d.pattern.name}" leaves your designs. Trials already placed keep theirs.`, 'Delete'))) return;
+            saved = saved.filter((x) => x !== d); persistDesigns(); drawGallery();
+          } }, '✕')))]));
+    }
+
+    function update() {
+      for (const { el, err } of Object.values(els)) { el.removeAttribute('aria-invalid'); err.hidden = true; }
+      machineBox.hidden = !form.machine; maintBox.hidden = !form.maint; sprayBox.hidden = form.kind !== 'spray';
+      design = null; problem = null;
+      let built = null;
+      try {
+        const d = designFromForm(form);
+        const problems = designProblems(d);
+        if (problems.length) throw new TrialError(problems.join(' '));
+        const p = effectivePattern(d);
+        if (p.rows * p.cols > MAX_PLOTS) throw new TrialError(`A trial can have at most ${MAX_PLOTS.toLocaleString('en-GB')} plots.`);
+        built = trialFromRecord(d, makeRecord({ zone: 25832, position: [500000, 6600000], ground: false }));
+        design = d;
+      } catch (e) {
+        problem = e.message;
+        if (e.field && els[e.field]) { els[e.field].el.setAttribute('aria-invalid', 'true'); els[e.field].err.textContent = e.message; els[e.field].err.hidden = false; }
+      }
+      message.hidden = !problem; message.textContent = problem || '';
+      const need = design ? machineWidthMismatch(design.pattern) : null;
+      machineNote.textContent = need === null ? '' : `The plot width does not fit the machine: ${valuesToText(design.pattern.machine_pattern.working_width)} m in ${design.pattern.machine_pattern.section_count} section(s) needs ${valuesToText(need)} m plots.`;
+      fitBtn.hidden = need === null;
+      if (built) {
+        preview.innerHTML = trialSvg(built, { anchor: 'bl' });
+        summary.textContent = trialSummary(built);
+        const maint = built.lineTypes.some((k) => k.startsWith('maintenance'));
+        legend.replaceChildren(...[['tp-plot' + (built.spray ? ' tp-spray' : ''), 'Plots'], built.lines.length ? ['tp-guide', 'Guidance lines'] : null, maint ? ['tp-maint', 'Maintenance lines'] : null, built.points.length ? ['tp-point', 'Lane points'] : null, ['tp-anchor', 'Row 1, column 1']]
+          .filter(Boolean).map(([cls, label]) => h('span', { class: 'tb-key' }, h('span', { html: `<svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true">${cls.startsWith('tp-plot') ? `<rect class="${cls}" x="2" y="1" width="18" height="12"/>` : cls === 'tp-point' ? '<circle class="tp-point" cx="11" cy="7" r="3.5"/>' : cls === 'tp-anchor' ? '<circle class="tp-anchor" cx="11" cy="7" r="5"/>' : `<line class="${cls}" x1="1" y1="7" x2="21" y2="7"/>`}</svg>` }), label)));
+      }
+      for (const b of [placeBtn, saveBtn]) b.disabled = !design;
+    }
+
+    async function saveDesign() {
+      if (!design) return;
+      const name = await nameSheet('Save this design as', form.name || design.pattern.name);
+      if (!name) return;
+      const cats = [...new Set(saved.map((d) => d.category || MY_DESIGNS))];
+      let category = MY_DESIGNS;
+      if (cats.length) {
+        const key = await ask('Category', [...new Set([MY_DESIGNS, ...cats])].map((c) => ({ key: c, label: c })).concat([{ key: '+new', label: 'New category…' }]));
+        if (!key) return;
+        category = key === '+new' ? (await nameSheet('New category', '')) || MY_DESIGNS : key;
+      } else {
+        category = (await nameSheet('Category', MY_DESIGNS)) || MY_DESIGNS;
+      }
+      const entry = { ...design, pattern: { ...design.pattern, name }, category, description: '' };
+      saved = [...saved.filter((d) => d.pattern.name !== name), entry];
+      persistDesigns();
+      current = name;
+      drawGallery();
+      toast(`Saved the design "${name}".`);
+    }
+
+    async function place() {
+      if (!design) return;
+      if (editing) {
+        const name = form.name.trim() || editing.name;
+        if (change(fieldId, (ws) => T.editTrial(name !== editing.name ? T.renameTrial(ws, fieldId, name) : ws, fieldId, { design }, 'Design changed'))) { sheet.close(); toast(`"${name}" was changed. Undo brings the earlier design back.`); }
+        return;
+      }
+      const name = form.name.trim() || design.pattern.name, zone = S().ws.zone || 25832;
+      let made;
+      try { made = T.newTrialField(name, { design, record: T.recordAtCenter(design, zone, mapview.viewCenter()) }); } catch (e) { toast(e.message, 'bad'); return; }
+      sheet.close();
+      const g = await app.addFieldsToGroup([made], `Season ${new Date().getFullYear()}`, true);
+      if (!g) return;
+      toast(`"${name}" is on the map in "${g.name}", in the middle of the view. Open its menu to set its position.`);
+      positionSheet(made.field.id);
+    }
+
+    const fileIn = h('input', { type: 'file', accept: '.json', hidden: true, id: 'tb-file', onchange: async (e) => {
+      const file = e.target.files[0]; e.target.value = '';
+      if (!file) return;
+      try {
+        const got = parseDesigns(await file.text());
+        saved = [...saved.filter((d) => !got.some((x) => x.pattern.name === d.pattern.name)), ...got.map((d) => ({ ...normalizeDesign(d), category: d.category || MY_DESIGNS, description: d.description }))];
+        persistDesigns(); drawGallery();
+        toast(`${got.length} design${got.length === 1 ? '' : 's'} read from ${file.name}.`);
+      } catch (ex) { toast(`${file.name}: ${ex.message}`, 'bad'); }
+    } });
+    const placeBtn = h('button', { class: 'btn primary', id: 'tb-place', onclick: place }, editing ? 'Apply to the trial' : 'Place on the map');
+    const saveBtn = h('button', { class: 'btn', id: 'tb-save', onclick: saveDesign }, 'Save design…');
+    const moreBtn = h('button', { class: 'btn', id: 'tb-more', onclick: async () => {
+      const key = await ask('Design files', [{ key: 'open', label: 'Read designs from a file…', sub: 'A trial design file from this app or from MGIS2X Manager' },
+        ...(saved.length ? [{ key: 'save', label: 'Save my designs as a file', sub: `${saved.length} design${saved.length === 1 ? '' : 's'}` }] : [])]);
+      if (key === 'open') fileIn.click();
+      else if (key === 'save') download(`trial-designs_${timeStamp(new Date())}.json`, serializeDesigns(saved), 'application/json');
+    } }, 'Design files…');
+    const pickBtn = h('button', { class: 'btn tb-pickbtn', id: 'tb-pick', onclick: () => chooseFrom({ title: 'Designs', options: allDesigns().map((d) => ({ key: d.pattern.name, label: d.pattern.name, sub: `${d.category || MY_DESIGNS}. ${d.description || ''}` })), value: current,
+      onPick: (key) => { const d = allDesigns().find((x) => x.pattern.name === key); if (d) setForm({ ...formFromDesign(d), name: editing ? form.name : d.pattern.name }, key); } }) }, 'Start from a design…');
+
+    const sheet = openSheet({ title: editing ? `Design of ${editing.name}` : 'New trial',
+      body: h('div', { class: 'tb' }, gallery, h('div', { class: 'tb-mid' }, pickBtn, preview, legend, summary, message), formEl, fileIn),
+      foot: [moreBtn, saveBtn, placeBtn] });
+    sheet.el.classList.add('wide');
+    drawGallery();
+    update();
+    return sheet;
+  }
+
+  // ---- position -------------------------------------------------------------------------------------------
+
+  function positionSheet(fieldId) {
+    let sheet = null, corner = S().ws.fields[fieldId]?.trial.record.corner || 'bl';
+    const draw = () => {
+      const f = S().ws.fields[fieldId];
+      if (!f) { sheet?.close(); return; }
+      const tr = f.trial, rec = corner === tr.record.corner ? tr.record : recordAtCorner(tr.design, tr.record, corner), final = tr.record.final;
+      const apply = (patch, what) => { if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: { ...rec, ...patch } }, what))) draw(); };
+      const field = (id, label, value, parse, what) => {
+        const err = h('div', { class: 'tb-err', hidden: true });
+        const el = h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', value, id, 'aria-label': label, disabled: final, onchange: (e) => {
+          const t = e.target.value.trim().replace(',', '.');
+          if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(t)) { err.textContent = 'Type a number.'; err.hidden = false; el.setAttribute('aria-invalid', 'true'); return; }
+          apply(parse(Number(t)), what);
+        } });
+        return h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), el, err);
+      };
+      const turn = (by) => h('button', { class: 'btn', 'data-turn': by, disabled: final, onclick: () => {
+        const t = trialFromRecord(tr.design, rec, { lines: false }), turned = pivot(t, corner, -by);     // a bearing grows clockwise
+        apply(makeRecord({ zone: rec.zone, corner, position: corners(turned)[corner], angle: angleOfBearing(rec.bearing_udeg / 1e6) - by, ground: rec.ground, note: rec.note }), `Turned ${by > 0 ? '+' : ''}${by}° around the ${corner} corner`);
+      } }, `${by > 0 ? '+' : '−'}${Math.abs(by)}°`);
+      const st = T.undoState(f);
+      const body = [
+        final ? h('p', { class: 'note warn', id: 'pos-final' }, 'This trial is marked final and does not move. Reopen it to change it.') : null,
+        h('div', { class: 'field' }, h('div', { class: 'lab' }, 'The numbers below are for this corner; turning pivots around it'),
+          h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Corner', id: 'pos-corner' }, CORNERS.map((c) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(c === corner), 'data-key': c, onclick: () => { corner = c; draw(); } }, CORNER_NAMES[c])))),
+        h('div', { class: 'tb-grid' },
+          field('pos-e', 'East (m)', (rec.origin_e_mm / 1000).toFixed(3), (v) => ({ origin_e_mm: Math.round(v * 1000) }), 'Moved'),
+          field('pos-n', 'North (m)', (rec.origin_n_mm / 1000).toFixed(3), (v) => ({ origin_n_mm: Math.round(v * 1000) }), 'Moved'),
+          field('pos-bearing', 'Bearing of the rows (°, clockwise from north)', (rec.bearing_udeg / 1e6).toFixed(6), (v) => ({ bearing_udeg: ((Math.round(v * 1e6) % 360000000) + 360000000) % 360000000 }), 'Turned')),
+        h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Turn around this corner'), h('div', { class: 'seg', id: 'pos-turn' }, [-90, -10, -1, -0.1, 0.1, 1, 10, 90].map(turn))),
+        h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Typed sizes are'),
+          h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Typed sizes are', id: 'pos-ground' }, [{ key: true, label: 'Metres on the ground' }, { key: false, label: 'Metres in the map grid (as MiniGIS)' }].map((o) =>
+            h('button', { class: 'chip', role: 'radio', 'aria-checked': String(o.key === rec.ground), disabled: final, onclick: () => apply({ ground: o.key }, o.key ? 'Sizes set to ground metres' : 'Sizes set to grid metres') }, o.label)))),
+        h('p', { class: 'muted', id: 'pos-info' }, `${zoneName(rec.zone)} (EPSG ${rec.zone}). ${tr.versions.length} version${tr.versions.length === 1 ? '' : 's'} kept.`),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn', id: 'pos-undo', disabled: !st.undo || final, onclick: () => { if (change(fieldId, (ws) => T.undoTrial(ws, fieldId))) draw(); } }, 'Undo'),
+          h('button', { class: 'btn', id: 'pos-redo', disabled: !st.redo || final, onclick: () => { if (change(fieldId, (ws) => T.redoTrial(ws, fieldId))) draw(); } }, 'Redo'),
+          h('button', { class: 'btn', id: 'pos-zoom', onclick: () => { mapview.fit(mapview.fieldExtent(fieldId)); } }, 'Zoom to')),
+      ].filter(Boolean);
+      if (sheet) sheet.body.replaceChildren(...body); else { sheet = openSheet({ title: `Position of ${f.name}`, body }); sheet.el.classList.add('side'); }
+    };
+    draw();
+    return sheet;
+  }
+
+  // ---- history, final, bin ----------------------------------------------------------------------------------
+
+  function historySheet(fieldId) {
+    let sheet = null;
+    const draw = () => {
+      const f = S().ws.fields[fieldId];
+      if (!f) { sheet?.close(); return; }
+      const vs = f.trial.versions, last = vs.length - 1;
+      const body = h('div', { id: 'history-list' }, vs.map((v, i) => ({ v, i })).reverse().map(({ v, i }) => h('button', { class: 'choice', 'data-version': i, disabled: i === last || f.trial.record.final, onclick: async () => {
+        if (!(await confirmSheet('Bring this version back?', `The trial goes back to how it was on ${new Date(v.at).toLocaleString()}. That becomes a new version; nothing is lost.`, 'Restore'))) return;
+        if (change(fieldId, (ws) => T.restoreVersion(ws, fieldId, i))) draw();
+      } }, h('span', {}, h('div', {}, `${v.what}${i === last ? ' (now)' : ''}`), h('div', { class: 'sub' }, `${new Date(v.at).toLocaleString()} · east ${(v.record.origin_e_mm / 1000).toFixed(3)}, north ${(v.record.origin_n_mm / 1000).toFixed(3)}, bearing ${(v.record.bearing_udeg / 1e6).toFixed(3)}°`)))));
+      if (sheet) sheet.body.replaceChildren(body); else sheet = openSheet({ title: `History of ${f.name}`, body });
+    };
+    draw();
+  }
+
+  async function toggleFinal(fieldId) {
+    const f = S().ws.fields[fieldId];
+    if (!f.trial.record.final) { if (change(fieldId, (ws) => T.setFinal(ws, fieldId, true))) toast(`"${f.name}" is marked final and no longer moves.`); return; }
+    const note = await nameSheet('Reopen: why?', '', 'Reopen');
+    if (note && change(fieldId, (ws) => T.setFinal(ws, fieldId, false, note))) toast(`"${f.name}" is open again.`);
+  }
+
+  async function remove(fieldId) {
+    const f = S().ws.fields[fieldId];
+    if (!(await confirmSheet('Move this trial to the bin?', `"${f.name}" leaves the map. It stays in the bin with its history and can be brought back.`, 'Move to the bin'))) return;
+    delete app.shapes()[fieldId];
+    mapview.dropField(fieldId);
+    setWs(T.binTrial(S().ws, fieldId));
+  }
+
+  function binSheet() {
+    let sheet = null;
+    const draw = () => {
+      const bin = S().ws.bin || [];
+      const body = bin.length ? h('div', { id: 'bin-list' }, bin.map((b) => h('div', { class: 'prow' }, h('span', { class: 'grow' }, h('span', {}, h('div', { class: 'pname' }, b.field.name), h('div', { class: 'psub' }, `From ${b.groupName || 'a removed season'}, ${new Date(b.at).toLocaleDateString()}`))),
+        h('button', { class: 'btn small', 'data-restore': b.field.id, onclick: () => {
+          try { const [ws, shapes] = T.restoreTrial(S().ws, b.field.id); commit(ws, b.field.id, shapes); draw(); toast(`"${b.field.name}" is back on the map.`); } catch (e) { toast(e.message, 'bad'); }
+        } }, 'Restore'))),
+      h('div', { class: 'row', style: 'margin-top: var(--gap)' }, h('button', { class: 'btn', id: 'bin-empty', onclick: async () => {
+        if (await confirmSheet('Empty the bin?', `${bin.length} trial${bin.length === 1 ? '' : 's'} and their history are deleted for good.`, 'Empty the bin')) { setWs(T.emptyBin(S().ws)); draw(); }
+      } }, 'Empty the bin')))
+        : h('p', { class: 'muted' }, 'The bin is empty. A trial you remove comes here and can be brought back.');
+      if (sheet) sheet.body.replaceChildren(body); else sheet = openSheet({ title: 'Bin', body });
+    };
+    draw();
+  }
+
+  /** The menu of a placed trial (from the layer list). */
+  async function trialMenu(fieldId) {
+    const f = S().ws.fields[fieldId], g = M.groupOfField(S().ws, fieldId), others = S().ws.groups.filter((x) => x.id !== g.id), final = f.trial.record.final;
+    const key = await ask(f.name, [
+      { key: 'position', label: 'Position and turning…', sub: 'Typed east, north and bearing; pivot around a corner' },
+      ...(final ? [] : [{ key: 'design', label: 'Change the design…' }]),
+      { key: 'history', label: 'History…', sub: `${f.trial.versions.length} version${f.trial.versions.length === 1 ? '' : 's'}` },
+      { key: 'final', label: final ? 'Reopen…' : 'Mark final', sub: final ? 'It is frozen now' : 'Freezes the trial until it is reopened' },
+      { key: 'zoom', label: 'Zoom to' }, { key: 'rename', label: 'Rename…' },
+      ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []),
+      { key: 'remove', label: 'Move to the bin…', danger: true },
+    ]);
+    if (key === 'position') { app.closeLayerSheet(); positionSheet(fieldId); }
+    else if (key === 'design') { app.closeLayerSheet(); openBuilder(fieldId); }
+    else if (key === 'history') historySheet(fieldId);
+    else if (key === 'final') toggleFinal(fieldId);
+    else if (key === 'zoom') { mapview.fit(mapview.fieldExtent(fieldId)); app.closeLayerSheet(); }
+    else if (key === 'rename') { const name = await nameSheet('Rename trial', f.name); if (name) setWs(T.renameTrial(S().ws, fieldId, name)); }
+    else if (key === 'move') { const to = await ask(`Move "${f.name}" to`, others.map((x) => ({ key: x.id, label: x.name }))); if (to) { store.set({ expanded: new Set([...S().expanded, to]) }); setWs(M.moveField(S().ws, fieldId, to), { style: true }); } }
+    else if (key === 'remove') remove(fieldId);
+  }
+
+  return { load, openBuilder, positionSheet, historySheet, binSheet, trialMenu, designs: () => saved, build };
+}
