@@ -19,7 +19,7 @@ import * as T from '../trials.js';
 import { setupTrials } from './trial.js';
 import { convertImage, fingerprint, hasTiles, keepStorage, listImages, openTiles, removeImage, saveImage, storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.3.0';
+export const APP_VERSION = '0.4.0';
 const BYTES_PER_PIXEL = 0.5;   // measured size of the converted copy, for the estimate shown before converting
 const DEFAULT_BACKGROUNDS = [];
 
@@ -33,7 +33,8 @@ const tilesById = new Map();      // image id -> opened converted copy
 let layerSheet = null;
 const wide = () => matchMedia('(min-width: 1000px)').matches;
 
-const mapview = createMapView($('#map'), { onTap: (hit) => { if (hit) featureSheet(hit); } });
+const mapview = createMapView($('#map'), { onTap: (hit) => { if (hit) featureSheet(hit); },
+  onFrameEdit: (c) => trials.frame.edit(c), onFramePivot: (c) => trials.frame.pivot(c), onFrameDrag: (c) => trials.frame.live(c) });
 
 // ---- small helpers ---------------------------------------------------------------------
 

@@ -1,6 +1,6 @@
 // Network first with a short limit, then the saved copy. Map background tiles come from other
 // sites and are not handled here.
-const CACHE = 'planner-v3';
+const CACHE = 'planner-v4';
 const FILES = ['./', 'index.html', 'planner.css', 'manifest.json', 'config.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'vendor/ol.js', 'vendor/ol.css', 'tiff.js', 'pyramid.js', 'convert.worker.js', 'imagestore.js', 'db.js', 'model.js', 'importers.js', 'crs.js', 'mapview.js', 'trials.js', 'ui/app.js', 'ui/trial.js', 'trial/form.js', 'trial/import.js', 'trial/preview.js', 'trial/design.js', 'trial/place.js', 'trial/record.js', 'trial/starter.js',
   '../mgis2x/styles.css', '../mgis2x/pbwire.js', '../mgis2x/reader.js', '../mgis2x/utm.js', '../mgis2x/groups.js', '../mgis2x/sample.js', '../mgis2x/exporter.js',

@@ -122,3 +122,18 @@ test('a new trial is centred on the map view', () => {
   assert.ok(Math.abs((c.bl[0] + c.tr[0]) / 2 - 600000) < 0.001 && Math.abs((c.bl[1] + c.tr[1]) / 2 - 6614000) < 0.001);
   assert.equal(r.bearing_udeg, 90000000);
 });
+
+test('nudges moments apart are one version and one undo; a later one is a new step', () => {
+  let { ws } = workspace();
+  const sec = (s) => new Date(Date.UTC(2026, 4, 1, 9, 0, s));
+  for (let i = 1; i <= 4; i++) [ws] = T.editTrial(ws, 'f1', { record: record({ position: [600000 + i, 6614000] }) }, 'Nudged', sec(i), true);
+  let tr = ws.fields.f1.trial;
+  assert.deepEqual(tr.versions.map((v) => v.what), ['Placed', 'Nudged']);
+  assert.equal(tr.versions.at(-1).record.origin_e_mm, 600004000);
+  assert.equal(tr.undo.length, 1);
+  [ws] = T.editTrial(ws, 'f1', { record: record({ position: [600009, 6614000] }) }, 'Nudged', sec(30), true);
+  assert.equal(ws.fields.f1.trial.versions.length, 3);
+  [ws] = T.undoTrial(ws, 'f1', sec(31));
+  [ws] = T.undoTrial(ws, 'f1', sec(32));
+  assert.equal(ws.fields.f1.trial.record.origin_e_mm, 600000000);
+});

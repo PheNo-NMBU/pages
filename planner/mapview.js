@@ -36,8 +36,97 @@ export function createMapView(target, cb = {}) {
       if (r < rank) { rank = r; hit = { fieldId: ref.fieldId, layer: ref.n, index: f.get('i') }; }
       return false;
     }, { hitTolerance: 6 });
+    if (frame && frameHit(e.pixel, 12)) return;     // a tap on the trial being moved is not a question about a plot
     cb.onTap?.(hit);
   });
+
+  // ---- the frame of the trial being moved: drag inside to move, drag a corner to turn around the pivot ----
+  let frame = null, drag = null;     // frame: {corners: {bl, br, tr, tl}, pivot}; drag: {mode, corner, start, pixel, moved}
+  const FRAME_ORDER = ['bl', 'br', 'tr', 'tl'];
+  const frameSource = new ol.source.Vector();
+  const cssColor = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+  const frameLayer = new ol.layer.Vector({ source: frameSource, zIndex: 9000, updateWhileInteracting: true, updateWhileAnimating: true, style: (f) => {
+    const accent = cssColor('--accent', '#0f766e');
+    if (f.get('corner') === undefined) return new ol.style.Style({ stroke: new ol.style.Stroke({ color: accent, width: 2.5, lineDash: [8, 6] }), fill: new ol.style.Fill({ color: 'rgba(255,255,255,0.12)' }) });
+    const pivot = f.get('pivot');
+    return new ol.style.Style({ image: new ol.style.Circle({ radius: pivot ? 10 : 8, fill: new ol.style.Fill({ color: pivot ? '#db2777' : '#ffffff' }), stroke: new ol.style.Stroke({ color: pivot ? '#ffffff' : accent, width: 3 }) }) });
+  } });
+  map.addLayer(frameLayer);
+  function drawFrame(c) {
+    frameSource.clear();
+    if (!c) return;
+    frameSource.addFeature(new ol.Feature(new ol.geom.Polygon([[...FRAME_ORDER.map((k) => c[k]), c.bl]])));
+    for (const k of FRAME_ORDER) { const f = new ol.Feature(new ol.geom.Point(c[k])); f.set('corner', k, true); f.set('pivot', k === frame.pivot, true); frameSource.addFeature(f); }
+  }
+  /** What of the frame is under a pixel: a corner key, 'inside', or null. */
+  function frameHit(pixel, reach) {
+    if (!frame) return null;
+    let best = null, d = reach;
+    for (const k of FRAME_ORDER) { const p = map.getPixelFromCoordinate(frame.corners[k]); if (!p) continue; const dist = Math.hypot(p[0] - pixel[0], p[1] - pixel[1]); if (dist <= d) { d = dist; best = k; } }
+    if (best) return best;
+    const [x, y] = map.getCoordinateFromPixel(pixel), ring = FRAME_ORDER.map((k) => frame.corners[k]);
+    let inside = false;
+    for (let i = 0, j = 3; i < 4; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside; }
+    return inside ? 'inside' : null;
+  }
+  /** The change a drag stands for so far: {kind: 'move', dx, dy} in metres of the map, or {kind: 'turn', by} degrees clockwise. */
+  function dragChange(coordinate) {
+    if (drag.mode === 'move') return { kind: 'move', dx: coordinate[0] - drag.start[0], dy: coordinate[1] - drag.start[1] };
+    const o = frame.corners[frame.pivot], a0 = Math.atan2(drag.start[1] - o[1], drag.start[0] - o[0]), a1 = Math.atan2(coordinate[1] - o[1], coordinate[0] - o[0]);
+    let by = ((a0 - a1) * 180) / Math.PI;
+    by = ((by + 540) % 360) - 180;
+    return { kind: 'turn', by };
+  }
+  function movedCorners(change) {
+    const c = {}, o = frame.corners[frame.pivot], a = change.kind === 'turn' ? (-change.by * Math.PI) / 180 : 0, cos = Math.cos(a), sin = Math.sin(a);
+    for (const k of FRAME_ORDER) {
+      const [x, y] = frame.corners[k];
+      c[k] = change.kind === 'move' ? [x + change.dx, y + change.dy] : [o[0] + (x - o[0]) * cos - (y - o[1]) * sin, o[1] + (x - o[0]) * sin + (y - o[1]) * cos];
+    }
+    return c;
+  }
+  map.addInteraction(new ol.interaction.Pointer({
+    handleDownEvent(e) {
+      const touch = e.originalEvent?.pointerType === 'touch', hit = frame && !frame.locked ? frameHit(e.pixel, touch ? 26 : 14) : null;
+      if (!hit) return false;
+      drag = { mode: hit === 'inside' || hit === frame.pivot ? 'move' : 'turn', corner: hit === 'inside' ? null : hit, start: e.coordinate, pixel: e.pixel, moved: false, last: null };
+      return true;
+    },
+    handleDragEvent(e) {
+      if (!drag) return;
+      if (!drag.moved && Math.hypot(e.pixel[0] - drag.pixel[0], e.pixel[1] - drag.pixel[1]) < 5) return;
+      drag.moved = true;
+      drag.last = dragChange(e.coordinate);
+      drawFrame(movedCorners(drag.last));
+      cb.onFrameDrag?.(drag.last);
+    },
+    handleUpEvent() {
+      const d = drag;
+      drag = null;
+      if (!d) return false;
+      if (d.moved && d.last) cb.onFrameEdit?.(d.last);
+      else if (d.corner) cb.onFramePivot?.(d.corner);
+      return false;
+    },
+  }));
+  map.on('pointermove', (e) => {
+    if (!frame || frame.locked || e.dragging) return;
+    const hit = frameHit(e.pixel, 14);
+    map.getTargetElement().style.cursor = !hit ? '' : hit === 'inside' || hit === frame.pivot ? 'move' : 'grab';
+  });
+  /** Show (or with null, take away) the frame of the trial being moved. Corners are in the map's zone. */
+  function setFrame(next) {
+    frame = next; drag = null;
+    drawFrame(frame ? frame.corners : null);
+    if (!frame) map.getTargetElement().style.cursor = '';
+  }
+  /** Give up the drag under way; the frame goes back to where the trial is. Returns true when there was one. */
+  function cancelDrag() {
+    if (!drag) return false;
+    drag = null;
+    drawFrame(frame.corners);
+    return true;
+  }
 
   function setZone(epsg) {
     if (epsg === zone || !ensureProjection(epsg)) return;
@@ -233,14 +322,15 @@ export function createMapView(target, cb = {}) {
     for (const id of imageLayers.keys()) if (imageLayers.get(id).getVisible()) ol.extent.extend(ex, imageExtent(id));
     return ol.extent.isEmpty(ex) ? null : ex;
   }
-  function fit(extent, animate = true) {
+  /** @param {number[]} cover pixels of the map hidden under a sheet: [top, right, bottom, left] */
+  function fit(extent, animate = true, cover = [0, 0, 0, 0]) {
     if (!extent) return;
     const size = map.getSize() || [800, 600], pad = Math.round(Math.min(size[0], size[1]) * 0.08);
-    map.getView().fit(extent, { padding: [pad, pad, pad, pad], duration: animate ? 350 : 0, maxZoom: 28 });
+    map.getView().fit(extent, { padding: cover.map((c) => c + pad), duration: animate ? 350 : 0, maxZoom: 28 });
   }
 
   return {
-    map, setZone, setBackground, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent,
+    map, setZone, setBackground, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag,
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
@@ -248,7 +338,7 @@ export function createMapView(target, cb = {}) {
     getZone: () => zone,
     /** For checks: what is drawn now. */
     debug: () => ({
-      zone, background: background.getVisible(),
+      zone, background: background.getVisible(), frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag } : null,
       images: [...imageLayers].map(([id, l]) => ({ id, visible: l.getVisible(), opacity: l.getOpacity(), z: l.getZIndex() })),
       vectors: [...vectorLayers].map(([key, v]) => ({ key, kind: v.kind, visible: v.layer.getVisible(), z: v.layer.getZIndex(), n: v.layer.getSource().getFeatures().length })),
     }),

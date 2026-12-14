@@ -7,6 +7,7 @@ import { METHOD, makeRecord, normalizeDesign, trialFromRecord, validateRecord } 
 import { corners } from './trial/place.js';
 
 export const MAX_UNDO = 50;
+export const MERGE_MS = 3000;
 export const isTrial = (field) => !!field?.trial;
 
 /** Layer list and shapes of a trial: plots, then guidance and maintenance lines, then lane points. */
@@ -59,11 +60,17 @@ export function undoState(field) {
 /**
  * A change that can be undone: like changeTrial, and remembers the state before it.
  * Undo and redo are themselves new versions, so nothing is lost from the history.
+ * @param {boolean} merge fold this change into the one before it when that was the same kind and moments ago
  */
-export function editTrial(ws, fieldId, patch, what, when = new Date()) {
+export function editTrial(ws, fieldId, patch, what, when = new Date(), merge = false) {
   const before = ws.fields[fieldId].trial;
   const [next, shapes] = changeTrial(ws, fieldId, patch, what, when);
-  const tr = next.fields[fieldId].trial;
+  const tr = next.fields[fieldId].trial, last = before.versions.at(-1);
+  // small steps in a row (nudges with the keys) count as one change: one version, one undo
+  if (merge && last && last.what === what && when - new Date(last.at) < MERGE_MS && (before.undo || []).length) {
+    next.fields[fieldId] = { ...next.fields[fieldId], trial: { ...tr, versions: [...before.versions.slice(0, -1), tr.versions.at(-1)], undo: before.undo, redo: [] } };
+    return [next, shapes];
+  }
   const undo = [...(before.undo || []), { design: before.design, record: before.record }].slice(-MAX_UNDO);
   next.fields[fieldId] = { ...next.fields[fieldId], trial: { ...tr, undo, redo: [] } };
   return [next, shapes];

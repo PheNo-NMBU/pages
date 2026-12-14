@@ -120,6 +120,65 @@ with server() as base, browser() as b:
         assert len(versions) == 5 and versions[-1] == 'Undo', versions
         page.click('.sheet [aria-label="Close"]')
 
+        print('on the map: drag inside the frame to move, a corner to turn, keys to nudge', flush=True) if TRACE else None
+        # on the map: drag inside the frame to move, a corner to turn, keys to nudge
+        page.evaluate("id => { planner.trials.positionSheet(id); }", fid)
+        page.wait_for_function("planner.mapview.debug().frame")
+        page.wait_for_timeout(700)      # the trial is brought into the part of the map the sheet leaves free
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+
+        def px(corner=None):
+            return page.evaluate("""k => { const m = planner.mapview.map, f = planner.mapview.debug().frame.corners, r = m.getTargetElement().getBoundingClientRect();
+                const c = k ? f[k] : [(f.bl[0] + f.tr[0]) / 2, (f.bl[1] + f.tr[1]) / 2], p = m.getPixelFromCoordinate(c); return [p[0] + r.left, p[1] + r.top, m.getView().getResolution()]; }""", corner)
+
+        def drag(start, dx, dy, release=True):
+            page.mouse.move(start[0], start[1])
+            page.mouse.down()
+            for i in range(1, 6):
+                page.mouse.move(start[0] + dx * i / 5, start[1] + dy * i / 5)
+            if release:
+                page.mouse.up()
+
+        if True:
+            m0 = record(page, fid)
+            c = px()
+            drag(c, 40, -20, release=False)
+            assert 'Moving' in page.inner_text('#pos-live')
+            page.keyboard.press('Escape')
+            page.mouse.up()
+            assert record(page, fid) == m0 and page.is_visible('#pos-e'), 'Escape gives up the drag and keeps the sheet'
+            drag(px(), 40, -20)
+            page.wait_for_function("([id, e]) => planner.store.get().ws.fields[id].trial.record.origin_e_mm !== e", arg=[fid, m0['origin_e_mm']])
+            m1 = record(page, fid)
+            assert abs((m1['origin_e_mm'] - m0['origin_e_mm']) / 1000 - 40 * c[2]) < c[2] * 1.5 and abs((m1['origin_n_mm'] - m0['origin_n_mm']) / 1000 - 20 * c[2]) < c[2] * 1.5, (m0, m1, c)
+            assert m1['bearing_udeg'] == m0['bearing_udeg']
+            # tap a corner: it becomes the pivot; drag another corner: the trial turns and the pivot stays
+            p = px('br')
+            page.mouse.click(p[0], p[1])
+            page.wait_for_function("planner.mapview.debug().frame.pivot === 'br'")
+            pivot_before = page.evaluate("planner.mapview.debug().frame.corners.br")
+            drag(px('tl'), 30, 30)
+            page.wait_for_function("([id, b]) => planner.store.get().ws.fields[id].trial.record.bearing_udeg !== b", arg=[fid, m1['bearing_udeg']])
+            pivot_after = page.evaluate("planner.mapview.debug().frame.corners.br")
+            assert abs(pivot_before[0] - pivot_after[0]) < 0.002 and abs(pivot_before[1] - pivot_after[1]) < 0.002, 'the pivot corner does not move'
+            page.wait_for_timeout(300)
+            shot(page, f'trial-frame-{device}')
+            page.click('#pos-revert')
+            assert record(page, fid)['origin_e_mm'] == m0['origin_e_mm'] and record(page, fid)['bearing_udeg'] == m0['bearing_udeg']
+        k0 = record(page, fid)
+        n0 = page.evaluate("id => planner.store.get().ws.fields[id].trial.versions.length", fid)
+        page.locator('.sheet.side').focus()
+        for key in ['ArrowRight', 'ArrowRight', 'Shift+ArrowUp', 'Alt+ArrowLeft', 'Period', 'Period', 'Alt+Comma']:
+            page.keyboard.press(key)
+        k1 = record(page, fid)
+        assert k1['origin_e_mm'] - k0['origin_e_mm'] == 1900 and k1['origin_n_mm'] - k0['origin_n_mm'] == 10000, (k0, k1)
+        assert (k1['bearing_udeg'] - k0['bearing_udeg']) % 360000000 == 1900000
+        assert page.evaluate("id => planner.store.get().ws.fields[id].trial.versions.length", fid) == n0 + 1, 'nudges in a row are one version'
+        page.click('#pos-undo')
+        assert record(page, fid)['origin_e_mm'] == k0['origin_e_mm']
+        page.click('.sheet [aria-label="Close"]')
+        assert page.evaluate("planner.mapview.debug().frame") is None
+
         print('final: frozen until reopened with a note', flush=True) if TRACE else None
         # final: frozen until reopened with a note
         page.evaluate("id => { planner.trials.trialMenu(id); }", fid)

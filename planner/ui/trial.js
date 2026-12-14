@@ -2,13 +2,13 @@
 // All rules live in ../trial/*.js and ../trials.js; this file reads controls and shows results.
 
 import { $, download, h } from '../../mgis2x/ui/dom.js';
-import { chooseFrom, openSheet } from '../../mgis2x/ui/sheet.js';
+import { chooseFrom, openSheet, topSheet } from '../../mgis2x/ui/sheet.js';
 import { timeStamp } from '../../mgis2x/exporter.js';
 import { TrialError, machineWidthMismatch, parseDesigns, serializeDesigns, valuesToText } from '../trial/design.js';
 import { designFromForm, formFromDesign } from '../trial/form.js';
 import { trialSummary, trialSvg } from '../trial/preview.js';
-import { CORNERS, corners, pivot } from '../trial/place.js';
-import { MAX_PLOTS, angleOfBearing, designProblems, effectivePattern, makeRecord, normalizeDesign, recordAtCorner, trialFromRecord } from '../trial/record.js';
+import { CORNERS, corners } from '../trial/place.js';
+import { MAX_PLOTS, designProblems, effectivePattern, makeRecord, normalizeDesign, recordAtCorner, trialFromRecord } from '../trial/record.js';
 import { STARTER_DESIGNS } from '../trial/starter.js';
 import { LAYOUTS, OWN_DEFAULT, readPlotData, sizesText } from '../trial/import.js';
 import * as T from '../trials.js';
@@ -352,13 +352,66 @@ export function setupTrials(app) {
 
   // ---- position -------------------------------------------------------------------------------------------
 
+  let active = null;     // the open position sheet: {moveBy, turnBy, setCorner, live, close}
+
   function positionSheet(fieldId) {
+    active?.close();
     let sheet = null, corner = S().ws.fields[fieldId]?.trial.record.corner || 'bl';
-    const draw = () => {
+    const opened = S().ws.fields[fieldId]?.trial.record;
+    const state = () => {
       const f = S().ws.fields[fieldId];
-      if (!f) { sheet?.close(); return; }
-      const tr = f.trial, rec = corner === tr.record.corner ? tr.record : recordAtCorner(tr.design, tr.record, corner), final = tr.record.final;
-      const apply = (patch, what) => { if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: { ...rec, ...patch } }, what))) draw(); };
+      if (!f) return null;
+      const tr = f.trial, rec = corner === tr.record.corner ? tr.record : recordAtCorner(tr.design, tr.record, corner);
+      return { f, tr, rec, final: tr.record.final };
+    };
+    const apply = (patch, what, merge = false) => {
+      const st = state();
+      if (!st || st.final) return;
+      if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: { ...st.rec, ...patch } }, what, new Date(), merge))) draw();
+    };
+    const moveBy = (dx, dy, what = 'Moved', merge = false) => { const st = state(); if (st) apply({ origin_e_mm: st.rec.origin_e_mm + Math.round(dx * 1000), origin_n_mm: st.rec.origin_n_mm + Math.round(dy * 1000) }, what, merge); };
+    /** Turn clockwise by degrees around the chosen corner, which stays where it is. */
+    const turnBy = (by, what = `Turned ${by > 0 ? '+' : ''}${Math.round(by * 1000) / 1000}° around the ${corner} corner`, merge = false) => {
+      const st = state();
+      if (st) apply({ bearing_udeg: (((st.rec.bearing_udeg + Math.round(by * 1e6)) % 360000000) + 360000000) % 360000000 }, what, merge);
+    };
+    const live = h('p', { class: 'note', id: 'pos-live', hidden: true });
+    /** How much of the map this sheet hides: [top, right, bottom, left] in pixels. */
+    function cover() {
+      const m = mapview.map.getTargetElement().getBoundingClientRect(), r = sheet.el.getBoundingClientRect();
+      if (r.width >= m.width * 0.8) return [0, 0, Math.max(0, m.bottom - Math.max(r.top, m.top)), 0];        // across the bottom, as on a phone
+      return [0, 0, 0, Math.max(0, r.right - m.left)];
+    }
+    const zoomTo = (animate = true) => mapview.fit(mapview.fieldExtent(fieldId), animate, cover());
+    /** Bring the trial into the part of the map this sheet leaves free, when a corner is hidden or off the map. */
+    function bringIntoView() {
+      const f = mapview.debug().frame;
+      if (!f) return;
+      const m = mapview.map.getTargetElement().getBoundingClientRect(), [, , bottom, left] = cover();
+      const hidden = Object.values(f.corners).some((c) => { const p = mapview.map.getPixelFromCoordinate(c); return !p || p[0] < left + 12 || p[0] > m.width - 12 || p[1] < 12 || p[1] > m.height - bottom - 12; });
+      if (hidden) zoomTo();
+    }
+    function showFrame(st) {
+      if (!st || st.rec.zone !== mapview.getZone()) { mapview.setFrame(null); return; }
+      try { mapview.setFrame({ corners: corners(trialFromRecord(st.tr.design, st.tr.record, { lines: false })), pivot: corner, locked: st.final }); } catch { mapview.setFrame(null); }
+    }
+    const onKey = (e) => {
+      if (e.target.closest?.('input, textarea, select, [contenteditable]') || e.metaKey) return;
+      if (e.key === 'Escape') { if (mapview.cancelDrag()) { e.preventDefault(); e.stopPropagation(); live.hidden = true; } return; }
+      const st = state();
+      if (!st || st.final || topSheet() !== sheet) return;
+      const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+      const turn = e.key === '[' || e.code === 'Comma' ? -1 : e.key === ']' || e.code === 'Period' ? 1 : 0;
+      if (!arrow && !turn) return;
+      if (e.ctrlKey && !(e.key === '[' || e.key === ']')) return;       // AltGr, which some keyboards need for a bracket, reads as Ctrl+Alt
+      const step = e.shiftKey ? 10 : e.altKey && !e.ctrlKey ? 0.1 : 1;
+      e.preventDefault(); e.stopPropagation();
+      if (arrow) moveBy(arrow[0] * step, arrow[1] * step, 'Nudged', true); else turnBy(turn * step, 'Nudged', true);
+    };
+    const draw = () => {
+      const st = state();
+      if (!st) { sheet?.close(); return; }
+      const { f, tr, rec, final } = st;
       const field = (id, label, value, parse, what) => {
         const err = h('div', { class: 'tb-err', hidden: true });
         const el = h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', value, id, 'aria-label': label, disabled: final, onchange: (e) => {
@@ -368,13 +421,16 @@ export function setupTrials(app) {
         } });
         return h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), el, err);
       };
-      const turn = (by) => h('button', { class: 'btn', 'data-turn': by, disabled: final, onclick: () => {
-        const t = trialFromRecord(tr.design, rec, { lines: false }), turned = pivot(t, corner, -by);     // a bearing grows clockwise
-        apply(makeRecord({ zone: rec.zone, corner, position: corners(turned)[corner], angle: angleOfBearing(rec.bearing_udeg / 1e6) - by, ground: rec.ground, note: rec.note }), `Turned ${by > 0 ? '+' : ''}${by}° around the ${corner} corner`);
-      } }, `${by > 0 ? '+' : '−'}${Math.abs(by)}°`);
-      const st = T.undoState(f);
+      const turn = (by) => h('button', { class: 'btn', 'data-turn': by, disabled: final, onclick: () => turnBy(by) }, `${by > 0 ? '+' : '−'}${Math.abs(by)}°`);
+      const undo = T.undoState(f), same = JSON.stringify(tr.record) === JSON.stringify(opened);
+      const onMap = rec.zone === mapview.getZone();
+      live.hidden = true;
       const body = [
         final ? h('p', { class: 'note warn', id: 'pos-final' }, 'This trial is marked final and does not move. Reopen it to change it.') : null,
+        final ? null : h('p', { class: 'muted', id: 'pos-help' }, onMap
+          ? 'On the map: drag inside the frame to move the trial, drag a corner to turn it around the marked corner, tap a corner to make it the marked one. Keys: arrows move 1 m, comma and full stop turn 1°; with Alt 0.1, with Shift 10. Escape gives up a drag.'
+          : 'This trial is in another coordinate zone than the map, so it moves by typed numbers only.'),
+        live,
         h('div', { class: 'field' }, h('div', { class: 'lab' }, 'The numbers below are for this corner; turning pivots around it'),
           h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Corner', id: 'pos-corner' }, CORNERS.map((c) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(c === corner), 'data-key': c, onclick: () => { corner = c; draw(); } }, CORNER_NAMES[c])))),
         h('div', { class: 'tb-grid' },
@@ -387,13 +443,26 @@ export function setupTrials(app) {
             h('button', { class: 'chip', role: 'radio', 'aria-checked': String(o.key === rec.ground), disabled: final, onclick: () => apply({ ground: o.key }, o.key ? 'Sizes set to ground metres' : 'Sizes set to grid metres') }, o.label)))),
         h('p', { class: 'muted', id: 'pos-info' }, `${zoneName(rec.zone)} (EPSG ${rec.zone}). ${tr.versions.length} version${tr.versions.length === 1 ? '' : 's'} kept.`),
         h('div', { class: 'row' },
-          h('button', { class: 'btn', id: 'pos-undo', disabled: !st.undo || final, onclick: () => { if (change(fieldId, (ws) => T.undoTrial(ws, fieldId))) draw(); } }, 'Undo'),
-          h('button', { class: 'btn', id: 'pos-redo', disabled: !st.redo || final, onclick: () => { if (change(fieldId, (ws) => T.redoTrial(ws, fieldId))) draw(); } }, 'Redo'),
-          h('button', { class: 'btn', id: 'pos-zoom', onclick: () => { mapview.fit(mapview.fieldExtent(fieldId)); } }, 'Zoom to')),
+          h('button', { class: 'btn', id: 'pos-undo', disabled: !undo.undo || final, onclick: () => { if (change(fieldId, (ws) => T.undoTrial(ws, fieldId))) draw(); } }, 'Undo'),
+          h('button', { class: 'btn', id: 'pos-redo', disabled: !undo.redo || final, onclick: () => { if (change(fieldId, (ws) => T.redoTrial(ws, fieldId))) draw(); } }, 'Redo'),
+          h('button', { class: 'btn', id: 'pos-revert', disabled: same || final, title: 'Back to where the trial was when this sheet opened', onclick: () => { if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: { ...opened, final: false } }, 'Back to the position before'))) { corner = opened.corner; draw(); } } }, 'Cancel changes'),
+          h('button', { class: 'btn', id: 'pos-zoom', onclick: () => zoomTo() }, 'Zoom to')),
       ].filter(Boolean);
-      if (sheet) sheet.body.replaceChildren(...body); else { sheet = openSheet({ title: `Position of ${f.name}`, body }); sheet.el.classList.add('side'); }
+      if (sheet) sheet.body.replaceChildren(...body);
+      else {
+        sheet = openSheet({ title: `Position of ${f.name}`, body, onClose: () => { document.removeEventListener('keydown', onKey, true); mapview.setFrame(null); if (active === me) active = null; } });
+        sheet.el.classList.add('side');
+        document.addEventListener('keydown', onKey, true);
+      }
+      showFrame(state());
     };
+    const me = { close: () => sheet?.close(),
+      edit: (c) => { live.hidden = true; if (c.kind === 'move') moveBy(c.dx, c.dy); else turnBy(c.by); },
+      pivot: (c) => { corner = c; draw(); },
+      live: (c) => { live.hidden = false; live.textContent = c.kind === 'move' ? `Moving ${Math.abs(c.dx).toFixed(2)} m ${c.dx < 0 ? 'west' : 'east'}, ${Math.abs(c.dy).toFixed(2)} m ${c.dy < 0 ? 'south' : 'north'}` : `Turning ${Math.abs(c.by).toFixed(1)}° ${c.by < 0 ? 'anticlockwise' : 'clockwise'}`; } };
+    active = me;
     draw();
+    if (sheet) bringIntoView();
     return sheet;
   }
 
@@ -468,5 +537,8 @@ export function setupTrials(app) {
     else if (key === 'remove') remove(fieldId);
   }
 
-  return { load, openBuilder, positionSheet, historySheet, binSheet, trialMenu, designs: () => saved, build };
+  /** The map reports what was done to the frame of the trial being moved. */
+  const frame = { edit: (c) => active?.edit(c), pivot: (c) => active?.pivot(c), live: (c) => active?.live(c) };
+
+  return { load, openBuilder, positionSheet, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
 }

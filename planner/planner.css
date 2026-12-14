@@ -139,3 +139,4 @@ input[type="color"] { width: calc(var(--ctl) * 1.2); height: calc(var(--ctl) * .
 .tb-area { width: 100%; padding: 8px 12px; min-height: 9em; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .87em; white-space: pre; overflow: auto; resize: vertical; }
 select.textfield { appearance: auto; }
 .textfield:disabled { opacity: .55; }
+@media (max-width: 999px) { .sheet.side { max-height: 46dvh; } }
