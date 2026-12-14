@@ -31,7 +31,17 @@ with server() as base, browser() as b:
         page.wait_for_selector('#tb-preview svg')
         assert page.locator('#tb-preview polygon').count() == 50, 'default design: 50 plots'
         assert '50 plots' in page.inner_text('#tb-summary')
+        page.wait_for_timeout(400)
         shot(page, f'trial-builder-{device}')
+        # the drawing fills its box, and zooms
+        boxh = page.evaluate("document.querySelector('#tb-preview').getBoundingClientRect().height")
+        svgh = page.evaluate("document.querySelector('#tb-preview svg').getBoundingClientRect().height")
+        assert abs(boxh - svgh) < 4 and (not wide or boxh > DEVICES[device]['viewport']['height'] * 0.45), (boxh, svgh)
+        assert page.is_disabled('#tb-zoom-fit')
+        page.click('#tb-zoom-in')
+        assert page.get_attribute('#tb-preview', 'data-zoom') == '1.50'
+        page.click('#tb-zoom-fit')
+        assert page.get_attribute('#tb-preview', 'data-zoom') == '1.00'
 
         print('pick a starter design', flush=True) if TRACE else None
         # pick a starter design
@@ -139,6 +149,53 @@ with server() as base, browser() as b:
         page.wait_for_function("window.planner && planner.store.get().ready")
         page.wait_for_function("id => planner.mapview.debug().vectors.some(v => v.key === id + ':0' && v.n === 40)", arg=fid)
         assert page.evaluate("planner.trials.designs().length") == 1
+
+        print('plot data: pasted cells set rows and columns; a seeder file brings its sizes', flush=True) if TRACE else None
+        # plot data: pasted cells set rows and columns; a seeder file brings its sizes
+        page.evaluate("() => { planner.trials.openBuilder(); }")
+        page.wait_for_selector('#tb-preview svg')
+        page.click('#tb-data-open')
+        page.click('#data-use')
+        assert page.is_visible('#data-err'), 'empty text is explained'
+        page.fill('#data-text', 'Odin\tThor\tFrigg\nBalder\t\tLoke')
+        page.click('#data-use')
+        page.wait_for_function("document.querySelectorAll('#tb-preview polygon').length === 6")
+        assert page.input_value('#tb-rows') == '2' and page.input_value('#tb-cols') == '3' and page.is_disabled('#tb-rows')
+        assert page.locator('#tb-preview .tp-removed').count() == 1
+        assert '5 plots' in page.inner_text('#tb-summary') and '5 plots from pasted text' in page.inner_text('#tb-data-status')
+        assert 'Balder' in page.inner_text('#tb-preview')
+        page.click('#tb-data-open')
+        page.select_option('#data-layout', 'piaf')
+        rows = ['a;b;c;Variety;row;col;w;l;way'] + [f'x;y;z;V{r}{c};{r};{c};{3 if c == 2 else 1.5};{8 if r == 1 else 6};2' for r in (1, 2, 3) for c in (1, 2, 3, 4)]
+        page.set_input_files('#data-file', {'name': 'plan.csv', 'mimeType': 'text/csv', 'buffer': '\n'.join(rows).encode('cp1252')})
+        page.wait_for_function("document.querySelector('#data-text').value.length > 50")
+        page.wait_for_timeout(400)
+        shot(page, f'trial-data-sheet-{device}')
+        page.click('#data-use')
+        page.wait_for_function("document.querySelectorAll('#tb-preview polygon').length === 12")
+        status = page.inner_text('#tb-data-status')
+        assert '12 plots from plan.csv' in status and 'plot widths, plot lengths and ways come from the file' in status, status
+        assert page.is_disabled('#tb-width') and page.is_disabled('#tb-length') and page.is_disabled('#tb-way')
+        assert '7.5 x 24 m' in page.inner_text('#tb-summary'), page.inner_text('#tb-summary')
+        page.locator('#tb-data-status').scroll_into_view_if_needed()
+        shot(page, f'trial-data-{device}')
+        page.fill('#tb-name', 'Seeder plan')
+        page.click('#tb-place')
+        page.click('.choice:not([data-key="+new"])')      # into the season that is there
+        page.wait_for_function("Object.values(planner.store.get().ws.fields).filter(f => f.trial).length === 2")
+        fid2 = [f for f in field_ids(page) if f != fid][0]
+        page.wait_for_selector('#pos-e')
+        tr2 = page.evaluate("id => planner.store.get().ws.fields[id].trial", fid2)
+        assert tr2['design']['sizes']['parcel_widths'] == [1.5, 3, 1.5, 1.5] and tr2['data']['rows'] == 3
+        f6 = page.evaluate("id => planner.shapes()[id][0].features[5]", fid2)
+        assert f6['attrs']['Variety'] == 'V22' and abs(f6['attrs']['AREA'] - 18) < 0.2, f6['attrs']
+        page.click('.sheet [aria-label="Close"]')
+        # the data stays when the design is opened again, and can be taken off
+        page.evaluate("id => { planner.trials.openBuilder(id); }", fid2)
+        assert '12 plots from plan.csv' in page.inner_text('#tb-data-status') and page.is_disabled('#tb-cols')
+        page.click('#tb-data-remove')
+        assert page.is_enabled('#tb-cols') and page.is_enabled('#tb-width')
+        page.click('.sheet [aria-label="Close"]')
 
         print('bin and back', flush=True) if TRACE else None
         # bin and back

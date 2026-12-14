@@ -12,7 +12,8 @@ export const isTrial = (field) => !!field?.trial;
 /** Layer list and shapes of a trial: plots, then guidance and maintenance lines, then lane points. */
 export function trialLayers(name, trial, now = null) {
   const t = trialFromRecord(trial.design, trial.record, { data: trial.data, overrides: trial.overrides, now });
-  const layers = [{ name, kind: 'plots', count: t.plots.length, columns: t.plotColumns }], shapes = [{ features: t.plots }];
+  const plots = t.plots.filter((f) => !f.removed);      // a place without a plot is not drawn
+  const layers = [{ name, kind: 'plots', count: plots.length, columns: t.plotColumns }], shapes = [{ features: plots }];
   if (t.lines.length) { layers.push({ name: `${name}_AB`, kind: 'ab', count: t.lines.length, columns: t.lineColumns }); shapes.push({ features: t.lines.map((f, i) => ({ ...f, lineType: t.lineTypes[i] })) }); }
   if (t.points.length) { layers.push({ name: `${name}_AB points`, kind: 'points', count: t.points.length, columns: [] }); shapes.push({ features: t.points }); }
   return { layers, shapes, built: t };

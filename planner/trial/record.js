@@ -12,7 +12,7 @@
 //               factor at the origin); false: metres in the map grid, which is what MiniGIS does
 
 import { epsgInfo, utmScaleFactor, utmToLonLat } from '../../mgis2x/utm.js';
-import { TrialError, build, expandValues, normalizePattern, validate } from './design.js';
+import { TrialError, build, dimensions, expandValues, normalizePattern, validate } from './design.js';
 import { CORNERS, corners, norm, place } from './place.js';
 
 export const METHOD = 'trial/1';
@@ -24,7 +24,20 @@ const UDEG = 1e6, FULL = 360 * UDEG;
 
 // ---- design: the pattern plus blocks and numbering ------------------------------------------------------
 
-/** A complete design: {pattern, rows_per_block, block_gap, numbering}. Bad values fall back to defaults. */
+const SIZE_LISTS = ['parcel_widths', 'base_widths', 'parcel_lengths', 'way_widths'];
+
+/** Size lists read from a file, or null: widths and paths per column, lengths and ways per row, metres. */
+export function normalizeSizes(sizes) {
+  if (!sizes || typeof sizes !== 'object') return null;
+  const out = {};
+  for (const key of SIZE_LISTS) out[key] = Array.isArray(sizes[key]) && sizes[key].length && sizes[key].every((v) => Number.isFinite(Number(v))) ? sizes[key].map(Number) : null;
+  return SIZE_LISTS.some((k) => out[k]) ? out : null;
+}
+
+/**
+ * A complete design: {pattern, rows_per_block, block_gap, numbering, sizes}. Bad values fall back to
+ * defaults. `sizes` is null unless plot data brought its own sizes; those then win over the typed ones.
+ */
 export function normalizeDesign(d = {}) {
   const n = { ...DEFAULT_NUMBERING, ...(d.numbering || {}) };
   const int = (v, def) => (Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : def);
@@ -36,6 +49,7 @@ export function normalizeDesign(d = {}) {
       start: START_CORNERS.includes(n.start) ? n.start : 'bl', by: n.by === 'columns' ? 'columns' : 'rows',
       serpentine: !!n.serpentine, first: int(n.first, 1), step: int(n.step, 1) || 1,
     },
+    sizes: normalizeSizes(d.sizes),
   };
 }
 
@@ -128,7 +142,7 @@ export function trialFromRecord(design, record, opts = {}) {
   if (problems.length) throw new TrialError(problems.join(' '));
   const p = effectivePattern(d);
   if (p.rows * p.cols > MAX_PLOTS) throw new TrialError(`A trial can have at most ${MAX_PLOTS.toLocaleString('en')} plots; this one has ${(p.rows * p.cols).toLocaleString('en')}.`);
-  let t = build(p, [0, 0], opts.overrides || {}, { lines: opts.lines !== false, now: opts.now || null });
+  let t = build(p, [0, 0], opts.overrides || d.sizes || {}, { lines: opts.lines !== false, now: opts.now || null });
   const k = scaleOf(record);
   if (k !== 1) {
     const s = (feats) => feats.map((f) => ({ ...f, coords: f.coords.map(([x, y]) => [x * k, y * k]) }));
@@ -277,4 +291,14 @@ export function problemsOf(t, ctx = {}) {
 }
 
 /** Problems of a design that stop it from being built, as messages. */
-export const designProblems = (design) => { const d = normalizeDesign(design); return validate(effectivePattern(d)); };
+export function designProblems(design) {
+  const d = normalizeDesign(design), p = effectivePattern(d), out = validate(p);
+  if (d.sizes && !out.length) {
+    try {
+      dimensions(p, d.sizes);
+      if ([d.sizes.parcel_widths, d.sizes.parcel_lengths].some((l) => l && l.some((v) => !(v > 0)))) out.push('The plot data gives a plot width or length that is not above zero.');
+      if ([d.sizes.base_widths, d.sizes.way_widths].some((l) => l && l.some((v) => v < 0))) out.push('The plot data gives a way or path below zero.');
+    } catch (e) { out.push(`The sizes from the plot data do not fit: ${e.message}`); }
+  }
+  return out;
+}

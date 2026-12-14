@@ -2,14 +2,14 @@
 
 Field layers and the user's own orthomosaics on one map, grouped by season. Runs in the browser; files are read on the device.
 
-Built so far: the map view, the trial builder, and placing a trial by typed position and by turning around a corner. Not built yet: dragging on the map, drawing and snapping to lines, plot data import, Label and Export modes.
+Built so far: the map view, the trial builder, and placing a trial by typed position and by turning around a corner. Not built yet: dragging on the map, drawing and snapping to lines, Label and Export modes.
 
 ## What it does
 
 - **Layers:** MiniGIS projects (`.mgis2x`), GeoJSON and KML. A project becomes one season; its plots are grouped with their AB lines.
 - **Seasons:** one switch per season, per layer type (plots, lines, AB lines, points, labels) and per field. Create, rename, reorder, remove; move fields between seasons.
 - **Style per season:** one colour or separate colours for plots, lines and points; fill on or off with opacity; widths, point shape, label text and size.
-- **Trials:** *New trial* opens the builder: starter designs and your own, a live drawing with plot numbers, rows and columns, sizes as one number or a repeating sequence (`8 4`), blocks, numbering rule, machine, maintenance lines, spray lane. *Place on the map* puts it in a season as a field. Its menu has position (east, north, bearing, for any corner; turn around that corner), change of design, history with every version, undo and redo, final mark, and a bin. A trial is stored as numbers (method `trial/1`); its plots are worked out from them.
+- **Trials:** *New trial* opens the builder: starter designs and your own, a live drawing with plot numbers, rows and columns, sizes as one number or a repeating sequence (`8 4`), blocks, numbering rule, machine, maintenance lines, spray lane. The drawing fills its box and zooms and pans (wheel, pinch, drag, or the buttons). *Plot data* takes cells pasted from a spreadsheet, a table with `row` and `column` in its header (a plan saved as CSV, a FielDHub field book), a Schlingmann, Haldrup, piaf or WINTERSTEIGER file, or a layout of your own; it sets the rows and columns, labels the plots, leaves out places without a plot, and uses the sizes the file gives. *Place on the map* puts it in a season as a field. Its menu has position (east, north, bearing, for any corner; turn around that corner), change of design, history with every version, undo and redo, final mark, and a bin. A trial is stored as numbers (method `trial/1`); its plots are worked out from them.
 - **Orthomosaics:** 8-bit GeoTIFF or BigTIFF (grey, RGB, RGBA; none, LZW, Deflate, PackBits, JPEG; strips or tiles). Converted once in a background worker into a tile pyramid kept in the browser. The same file is recognised and shown at once next time. An entry stays until removed. The original is only read.
 - **Background:** Kartverket topographic or greyscale, OpenStreetMap, or none (`config.json`). With none, nothing is requested from the internet.
 - **Workspace file:** seasons, fields and styles as one JSON file, to keep or to move to another device. Images are not in it.
@@ -33,6 +33,7 @@ It cannot run from a file on disk: converted images need the browser's private s
 | `trial/design.js` | A trial design to plots, guidance lines, maintenance lines and spray lane; sizes as text; design files. Same rules as MGIS2X Manager's experiment builder |
 | `trial/place.js` | Place by a corner, pivot on a corner, align to one or two lines |
 | `trial/record.js` | A stored trial: design with blocks and numbering, the placement record in whole millimetres and micro-degrees (method `trial/1`), ground or grid metres, plot data, inset, problems shown |
+| `trial/import.js` | Plot data from pasted cells or a delimited file, in the layouts MiniGIS reads plus a found-by-header table |
 | `trial/form.js`, `trial/preview.js` | The builder's form to a design and back; the drawing (SVG) and the summary line |
 | `trials.js` | Trials in the workspace: versions, undo, final mark, bin (pure) |
 | `ui/trial.js` | Builder, position, history and bin sheets |

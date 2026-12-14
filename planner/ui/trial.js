@@ -10,6 +10,7 @@ import { trialSummary, trialSvg } from '../trial/preview.js';
 import { CORNERS, corners, pivot } from '../trial/place.js';
 import { MAX_PLOTS, angleOfBearing, designProblems, effectivePattern, makeRecord, normalizeDesign, recordAtCorner, trialFromRecord } from '../trial/record.js';
 import { STARTER_DESIGNS } from '../trial/starter.js';
+import { LAYOUTS, OWN_DEFAULT, readPlotData, sizesText } from '../trial/import.js';
 import * as T from '../trials.js';
 import * as M from '../model.js';
 import { zoneName } from '../crs.js';
@@ -57,6 +58,8 @@ export function setupTrials(app) {
     if (editing) form.name = editing.name;
     let design = null, problem = null, current = editing ? '' : STARTER_DESIGNS[0].pattern.name;
     const els = {};
+    // plot data: {columns, plots, rows, cols, source, layout} or null; sizes: lists a file gave, or null
+    let plotData = editing && Object.keys(editing.trial.data?.plots || {}).length ? editing.trial.data : null, sizes = editing ? editing.trial.design.sizes : null;
 
     const input = (key, label, { unit = '', help = '', width = '', mode = 'decimal' } = {}) => {
       const el = h('input', { class: 'textfield', type: 'text', inputmode: mode, value: form[key], id: `tb-${key}`, 'aria-label': label, title: help || null, autocomplete: 'off',
@@ -80,9 +83,68 @@ export function setupTrials(app) {
     const machineBox = h('div', { class: 'tb-grid' }), maintBox = h('div', { class: 'tb-grid' }), sprayBox = section('Spray lane', 'The lane the sprayer drives in, beside the plots.'), blockBox = h('div', { class: 'tb-grid' });
     const fitBtn = h('button', { class: 'btn small', id: 'tb-fit', hidden: true, onclick: () => { const need = machineWidthMismatch(design.pattern); if (need !== null) { form.width = valuesToText(need); els.width.el.value = form.width; update(); } } }, 'Set the plot width to fit');
     const machineNote = h('div', { class: 'pwarn', id: 'tb-machine-note' });
-    const preview = h('div', { class: 'tb-prev', id: 'tb-preview' }), summary = h('div', { class: 'tb-sum', id: 'tb-summary' }), message = h('div', { class: 'note bad', id: 'tb-message', hidden: true });
+    const drawing = h('div', { class: 'tb-draw', id: 'tb-drawing' }), preview = h('div', { class: 'tb-prev', id: 'tb-preview' }, drawing), summary = h('div', { class: 'tb-sum', id: 'tb-summary' }), message = h('div', { class: 'note bad', id: 'tb-message', hidden: true });
     const legend = h('div', { class: 'tb-legend', id: 'tb-legend' });
     const gallery = h('div', { class: 'tb-designs', id: 'tb-designs' });
+
+    const dataStatus = h('div', { class: 'tb-sum', id: 'tb-data-status' });
+    const dataBtn = h('button', { class: 'btn', id: 'tb-data-open', onclick: () => dataSheet() }, 'Add plot data…');
+    const dataOff = h('button', { class: 'btn', id: 'tb-data-remove', hidden: true, onclick: () => { plotData = null; sizes = null; lock(); update(); } }, 'Remove the plot data');
+
+    /** Plot data fixes the number of rows and columns, and the sizes its file gave. */
+    function lock() {
+      const fixed = !!plotData?.rows;
+      if (fixed) { form.rows = String(plotData.rows); form.cols = String(plotData.cols); els.rows.el.value = form.rows; els.cols.el.value = form.cols; }
+      els.rows.el.disabled = els.cols.el.disabled = fixed;
+      els.width.el.disabled = els.base.el.disabled = !!sizes?.parcel_widths;
+      els.length.el.disabled = !!sizes?.parcel_lengths;
+      els.way.el.disabled = els.blockGap.el.disabled = !!sizes?.way_widths;
+      dataOff.hidden = !plotData;
+      dataBtn.textContent = plotData ? 'Replace the plot data…' : 'Add plot data…';
+      if (!plotData) { dataStatus.textContent = 'No plot data. Plots get their number as label.'; return; }
+      const all = Object.values(plotData.plots), n = all.filter((d) => !d.removed).length, gone = all.length - n, from = sizesText(sizes);
+      dataStatus.textContent = [`${n} plot${n === 1 ? '' : 's'} from ${plotData.source || 'plot data'}`, fixed ? `${plotData.rows} rows x ${plotData.cols} columns, set by the data` : null,
+        gone ? `${gone} place${gone === 1 ? '' : 's'} without a plot` : null, plotData.columns?.length ? `attributes: ${plotData.columns.join(', ')}` : null,
+        from ? `${from} come from the file` : null].filter(Boolean).join(' · ');
+    }
+
+    function dataSheet() {
+      let key = 'auto', own = { ...OWN_DEFAULT }, source = 'pasted text';
+      const area = h('textarea', { class: 'textfield tb-area', id: 'data-text', rows: 8, 'aria-label': 'Plot data', spellcheck: 'false', placeholder: 'Paste cells copied from a spreadsheet, or the lines of a file' });
+      const help = h('p', { class: 'muted', id: 'data-help' }), err = h('div', { class: 'note bad', id: 'data-err', hidden: true });
+      const pick = (id, label, options, value, set) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label),
+        h('select', { class: 'textfield', id, onchange: (e) => { set(e.target.value); draw(); } }, options.map(([k, text]) => h('option', { value: k, selected: k === value }, text))));
+      const col = (k, label) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', id: `data-own-${k}`, value: own[k], autocomplete: 'off', oninput: (e) => { own[k] = e.target.value; } }));
+      const headBtn = h('button', { class: 'chip', id: 'data-own-header', 'aria-pressed': 'true', onclick: () => { own.header = !own.header; headBtn.setAttribute('aria-pressed', String(own.header)); } }, 'First line is a header');
+      const ownBox = h('div', { id: 'data-own', hidden: true }, h('p', { class: 'muted' }, 'For each column type its header name, or its position counted from 1. Row and column are needed; leave the rest empty when the file does not have it.'),
+        h('div', { class: 'tb-grid' }, pick('data-own-sep', 'Separator', [['semicolon', 'Semicolon'], ['comma', 'Comma'], ['tab', 'Tab'], ['space', 'Space']], own.separator, (v) => { own.separator = v; }),
+          h('div', { class: 'seg' }, headBtn), col('row', 'Row number'), col('col', 'Column number'), col('label', 'Plot label'),
+          pick('data-own-unit', 'Sizes are in', Object.keys({ m: 1, cm: 1, dm: 1, mm: 1 }).map((u) => [u, u]), own.unit, (v) => { own.unit = v; }),
+          col('width', 'Plot width'), col('length', 'Plot length'), col('way', 'Way between rows'), col('base', 'Path between columns')));
+      const draw = () => { help.textContent = LAYOUTS.find((l) => l.key === key).help; ownBox.hidden = key !== 'own'; };
+      const fileIn = h('input', { type: 'file', accept: '.csv,.txt,.tsv,.dat,text/*', hidden: true, id: 'data-file', onchange: async (e) => {
+        const file = e.target.files[0]; e.target.value = '';
+        if (!file) return;
+        const bytes = await file.arrayBuffer();
+        try { area.value = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { area.value = new TextDecoder('windows-1252').decode(bytes); }   // old seeder programs write Windows text
+        source = file.name; err.hidden = true;
+      } });
+      const use = () => {
+        try {
+          const d = readPlotData(area.value, key, own);
+          plotData = { columns: d.columns, plots: d.plots, rows: d.rows, cols: d.cols, source, layout: d.layout };
+          sizes = d.sizes;
+          lock(); update(); s.close();
+          toast(`${d.count} plot${d.count === 1 ? '' : 's'} read: ${d.rows} rows x ${d.cols} columns.`);
+        } catch (e) { err.textContent = e.message; err.hidden = false; }
+      };
+      const s = openSheet({ title: 'Plot data', body: [
+        pick('data-layout', 'Layout', LAYOUTS.map((l) => [l.key, l.name]), key, (v) => { key = v; }), help, ownBox, area, err, fileIn,
+        h('p', { class: 'muted' }, 'Row 1 is the bottom row and column 1 the left column. In copied cells the top line is the far end of the field.') ],
+      foot: [h('button', { class: 'btn', id: 'data-choose', onclick: () => fileIn.click() }, 'Choose a file…'), h('button', { class: 'btn primary', id: 'data-use', onclick: use }, 'Use this data')] });
+      draw();
+      return s;
+    }
 
     const formEl = h('div', { class: 'tb-form' },
       section('Trial', null, h('div', { class: 'tb-grid' }, input('name', 'Name', { mode: 'text', width: 'wide' })),
@@ -104,13 +166,63 @@ export function setupTrials(app) {
         })()),
       section('Machine', 'Guidance lines follow the passes of the machine.', h('div', { class: 'seg' }, toggle('machine', 'Plots follow a machine')), machineBox, machineNote, fitBtn),
       section('Maintenance lines', 'Extra lines beside the rows and columns, for mowing or spraying the ways.', h('div', { class: 'seg' }, toggle('maint', 'Maintenance lines')), maintBox),
-      sprayBox);
+      sprayBox,
+      section('Plot data', 'Optional. Labels and attributes for the plots, from a spreadsheet or a seeder file.', dataStatus,
+        h('div', { class: 'row' }, dataBtn, dataOff)));
     machineBox.append(input('machineName', 'Machine name', { mode: 'text', width: 'wide' }), input('machineWidth', 'Working width', { unit: 'm' }), input('sections', 'Sections', { mode: 'numeric' }));
     maintBox.append(input('maintDistance', 'Distance to plots', { unit: 'm' }), h('div', { class: 'seg wide' }, toggle('maintInside', 'Also where the gap is narrower')));
     sprayBox.append(h('div', { class: 'tb-grid' }, input('runIn', 'Run-in before row 1', { unit: 'm' }), input('runOut', 'Run-out after the last row', { unit: 'm' }), input('lane', 'Lane to plots', { unit: 'm' })));
 
+    // ---- the drawing: fills its box, and zooms and pans ----
+    let lastBuilt = null, box = [600, 440];
+    const view = { k: 1, x: 0, y: 0 };      // zoom factor and the top-left corner shown, in drawing units
+    function showView() {
+      const [w, hh] = box;
+      view.k = Math.min(40, Math.max(1, view.k));
+      view.x = Math.min(w - w / view.k, Math.max(0, view.x)); view.y = Math.min(hh - hh / view.k, Math.max(0, view.y));
+      $('svg', drawing)?.setAttribute('viewBox', `${view.x.toFixed(2)} ${view.y.toFixed(2)} ${(w / view.k).toFixed(2)} ${(hh / view.k).toFixed(2)}`);
+      preview.style.touchAction = view.k > 1 ? 'none' : 'pan-y';
+      preview.classList.toggle('zoomed', view.k > 1);
+      fitView.disabled = view.k === 1;
+      preview.dataset.zoom = view.k.toFixed(2);
+    }
+    function redraw() {
+      if (!lastBuilt) return;
+      const r = drawing.getBoundingClientRect();
+      box = [Math.max(240, Math.round(r.width) || 600), Math.max(180, Math.round(r.height) || 440)];
+      drawing.innerHTML = trialSvg(lastBuilt, { anchor: 'bl', width: box[0], height: box[1] });
+      showView();
+    }
+    /** Zoom by a factor, keeping the point at (px, py) of the box where it is. */
+    function zoomBy(f, px = box[0] / 2, py = box[1] / 2) {
+      const k = Math.min(40, Math.max(1, view.k * f)), ux = view.x + px / view.k, uy = view.y + py / view.k;
+      view.k = k; view.x = ux - px / k; view.y = uy - py / k;
+      showView();
+    }
+    const fitView = h('button', { class: 'btn small', id: 'tb-zoom-fit', 'aria-label': 'Show the whole trial', onclick: () => { view.k = 1; view.x = 0; view.y = 0; showView(); } }, 'Fit');
+    preview.append(h('div', { class: 'tb-zoom' }, h('button', { class: 'btn small', id: 'tb-zoom-in', 'aria-label': 'Zoom in', onclick: () => zoomBy(1.5) }, '+'),
+      h('button', { class: 'btn small', id: 'tb-zoom-out', 'aria-label': 'Zoom out', onclick: () => zoomBy(1 / 1.5) }, '−'), fitView));
+    const fingers = new Map();
+    const at = (e) => { const r = drawing.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    drawing.addEventListener('wheel', (e) => { e.preventDefault(); zoomBy(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), ...at(e)); }, { passive: false });
+    drawing.addEventListener('pointerdown', (e) => { fingers.set(e.pointerId, at(e)); if (view.k > 1 || fingers.size > 1) drawing.setPointerCapture(e.pointerId); });
+    drawing.addEventListener('pointermove', (e) => {
+      const was = fingers.get(e.pointerId);
+      if (!was) return;
+      const now = at(e);
+      if (fingers.size === 1) { view.x -= (now[0] - was[0]) / view.k; view.y -= (now[1] - was[1]) / view.k; fingers.set(e.pointerId, now); showView(); return; }
+      const other = [...fingers.entries()].find(([id]) => id !== e.pointerId)[1];
+      const d0 = Math.hypot(was[0] - other[0], was[1] - other[1]), d1 = Math.hypot(now[0] - other[0], now[1] - other[1]);
+      fingers.set(e.pointerId, now);
+      if (d0 > 0 && d1 > 0) zoomBy(d1 / d0, (now[0] + other[0]) / 2, (now[1] + other[1]) / 2);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) drawing.addEventListener(type, (e) => fingers.delete(e.pointerId));
+    drawing.addEventListener('dblclick', (e) => zoomBy(2, ...at(e)));
+    const watcher = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { const r = drawing.getBoundingClientRect(); if (Math.abs(r.width - box[0]) > 2 || Math.abs(r.height - box[1]) > 2) redraw(); }) : null;
+
     function setForm(next, name) {
       form = next;
+      view.k = 1;
       current = name;
       for (const [key, { el }] of Object.entries(els)) el.value = form[key] ?? '';
       for (const key of ['machine', 'maint', 'maintInside']) $(`#tb-${key}`, formEl)?.setAttribute('aria-pressed', String(!!form[key]));
@@ -119,6 +231,7 @@ export function setupTrials(app) {
         const value = { 'tb-kind': form.kind, 'tb-num-start': form.numbering.start, 'tb-num-by': form.numbering.by, 'tb-num-serp': form.numbering.serpentine ? 'yes' : 'no' }[id];
         for (const b of $(`#${id}`, formEl).children) b.setAttribute('aria-checked', String(b.dataset.key === value));
       }
+      lock();
       update();
       drawGallery();
     }
@@ -141,12 +254,12 @@ export function setupTrials(app) {
       design = null; problem = null;
       let built = null;
       try {
-        const d = designFromForm(form);
+        const d = { ...designFromForm(form), sizes };
         const problems = designProblems(d);
         if (problems.length) throw new TrialError(problems.join(' '));
         const p = effectivePattern(d);
         if (p.rows * p.cols > MAX_PLOTS) throw new TrialError(`A trial can have at most ${MAX_PLOTS.toLocaleString('en-GB')} plots.`);
-        built = trialFromRecord(d, makeRecord({ zone: 25832, position: [500000, 6600000], ground: false }));
+        built = trialFromRecord(d, makeRecord({ zone: 25832, position: [500000, 6600000], ground: false }), { data: plotData });
         design = d;
       } catch (e) {
         problem = e.message;
@@ -157,7 +270,8 @@ export function setupTrials(app) {
       machineNote.textContent = need === null ? '' : `The plot width does not fit the machine: ${valuesToText(design.pattern.machine_pattern.working_width)} m in ${design.pattern.machine_pattern.section_count} section(s) needs ${valuesToText(need)} m plots.`;
       fitBtn.hidden = need === null;
       if (built) {
-        preview.innerHTML = trialSvg(built, { anchor: 'bl' });
+        lastBuilt = built;
+        redraw();
         summary.textContent = trialSummary(built);
         const maint = built.lineTypes.some((k) => k.startsWith('maintenance'));
         legend.replaceChildren(...[['tp-plot' + (built.spray ? ' tp-spray' : ''), 'Plots'], built.lines.length ? ['tp-guide', 'Guidance lines'] : null, maint ? ['tp-maint', 'Maintenance lines'] : null, built.points.length ? ['tp-point', 'Lane points'] : null, ['tp-anchor', 'Row 1, column 1']]
@@ -179,7 +293,7 @@ export function setupTrials(app) {
       } else {
         category = (await nameSheet('Category', MY_DESIGNS)) || MY_DESIGNS;
       }
-      const entry = { ...design, pattern: { ...design.pattern, name }, category, description: '' };
+      const entry = { ...design, sizes: null, pattern: { ...design.pattern, name }, category, description: '' };
       saved = [...saved.filter((d) => d.pattern.name !== name), entry];
       persistDesigns();
       current = name;
@@ -191,12 +305,12 @@ export function setupTrials(app) {
       if (!design) return;
       if (editing) {
         const name = form.name.trim() || editing.name;
-        if (change(fieldId, (ws) => T.editTrial(name !== editing.name ? T.renameTrial(ws, fieldId, name) : ws, fieldId, { design }, 'Design changed'))) { sheet.close(); toast(`"${name}" was changed. Undo brings the earlier design back.`); }
+        if (change(fieldId, (ws) => T.editTrial(name !== editing.name ? T.renameTrial(ws, fieldId, name) : ws, fieldId, { design, data: plotData || { columns: [], plots: {} } }, 'Design changed'))) { sheet.close(); toast(`"${name}" was changed. Undo brings the earlier design back.`); }
         return;
       }
       const name = form.name.trim() || design.pattern.name, zone = S().ws.zone || 25832;
       let made;
-      try { made = T.newTrialField(name, { design, record: T.recordAtCenter(design, zone, mapview.viewCenter()) }); } catch (e) { toast(e.message, 'bad'); return; }
+      try { made = T.newTrialField(name, { design, data: plotData, record: T.recordAtCenter(design, zone, mapview.viewCenter()) }); } catch (e) { toast(e.message, 'bad'); return; }
       sheet.close();
       const g = await app.addFieldsToGroup([made], `Season ${new Date().getFullYear()}`, true);
       if (!g) return;
@@ -229,7 +343,9 @@ export function setupTrials(app) {
       body: h('div', { class: 'tb' }, gallery, h('div', { class: 'tb-mid' }, pickBtn, preview, legend, summary, message), formEl, fileIn),
       foot: [moreBtn, saveBtn, placeBtn] });
     sheet.el.classList.add('wide');
+    watcher?.observe(drawing);
     drawGallery();
+    lock();
     update();
     return sheet;
   }

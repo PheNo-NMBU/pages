@@ -89,7 +89,8 @@ input[type="color"] { width: calc(var(--ctl) * 1.2); height: calc(var(--ctl) * .
   .tb > * { max-height: 100%; overflow-y: auto; padding-right: 4px; }
   .tb-designs { display: grid; gap: 6px; align-content: start; }
   .tb-pickbtn { display: none; }
-  .tb-mid { position: sticky; top: 0; }
+  .tb > .tb-mid { height: 100%; overflow: hidden; display: flex; flex-direction: column; padding-right: 0; }
+  .tb-mid .tb-prev { flex: 1 1 auto; height: auto; min-height: 0; }
 }
 .tb-cat { margin-top: 8px; font-size: .8em; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .tb-card { display: flex; align-items: center; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
@@ -97,8 +98,12 @@ input[type="color"] { width: calc(var(--ctl) * 1.2); height: calc(var(--ctl) * .
 .tb-pick { flex: 1; min-width: 0; text-align: left; padding: 8px 10px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; border-radius: var(--radius); min-height: var(--ctl); }
 .tb-pick:focus-visible { outline: 2px solid var(--accent); }
 .tb-card .psub { white-space: normal; }
-.tb-prev { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); min-height: 180px; }
-.trialprev { display: block; width: 100%; height: auto; max-height: 56dvh; }
+.tb-prev { position: relative; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); min-height: 180px; height: min(52dvh, 440px); overflow: hidden; touch-action: pan-y; }
+.tb-prev.zoomed .tb-draw { cursor: grab; }
+.tb-draw { position: absolute; inset: 0; }
+.trialprev { display: block; width: 100%; height: 100%; }
+.tb-zoom { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; }
+.tb-zoom .btn { min-width: var(--ctl); background: var(--panel); }
 .tb-sum { font-size: .93em; }
 .tb-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: .87em; }
 .tb-key { display: inline-flex; align-items: center; gap: 5px; }
@@ -131,3 +136,6 @@ input[type="color"] { width: calc(var(--ctl) * 1.2); height: calc(var(--ctl) * .
 .tb-card .pname { white-space: normal; }
 .sheet.wide .sheet-foot { flex-wrap: wrap; }
 .sheet.wide .sheet-foot .btn { flex: 1 1 auto; }
+.tb-area { width: 100%; padding: 8px 12px; min-height: 9em; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .87em; white-space: pre; overflow: auto; resize: vertical; }
+select.textfield { appearance: auto; }
+.textfield:disabled { opacity: .55; }
