@@ -610,98 +610,11 @@ export function setupTrials(app) {
     return true;
   }
 
-  // ---- export ---------------------------------------------------------------------------------------------
+  // ---- export: the export page (ui/export.js), opened for one trial -------------------------------------------
 
-  let exportChoice = { formats: ['geojson_utm'], inset: { left: '0', right: '0', top: '0', bottom: '0' }, frame: false, lines: false };     // kept for the next export
-  function exportSheet(fieldId) {
-    const f = S().ws.fields[fieldId];
-    if (!f) return null;
-    let t;
-    try { t = trialFromRecord(f.trial.design, f.trial.record, { data: f.trial.data }); } catch (e) { toast(e.message, 'bad'); return null; }
-    const o = exportChoice, summary = h('p', { class: 'note', id: 'ex-summary' }), err = h('div', { class: 'tb-err', id: 'ex-err', hidden: true });
-    const inset = () => Object.fromEntries(Object.entries(o.inset).map(([k, v]) => { const n = Number(String(v).trim().replace(',', '.') || 0); if (!Number.isFinite(n)) throw new TrialError('An inset is a number of metres, such as 0.25.'); return [k, n]; }));
-    const go = h('button', { class: 'btn primary', id: 'ex-go', onclick: () => {
-      try {
-        const g = M.groupOfField(S().ws, fieldId), now = new Date();
-        const out = buildTrialExport(t, { id: fieldId, name: f.name }, { formats: o.formats, design: f.trial.design, inset: inset(), frame: o.frame, lines: o.lines, colour: g?.style.color, now });
-        const file = packExport(out.files, f.name, now);
-        download(file.name, file.bytes, file.type);
-        sheet.close();
-        toast([`Saved ${file.name}: ${out.summary}.`, ...out.notes].join(' '), out.notes.length ? 'warn' : '');
-      } catch (e) { err.textContent = e.message; err.hidden = false; }
-    } }, 'Save the files');
-    const update = () => {
-      err.hidden = true;
-      try { summary.textContent = `${exportPlots(t, inset()).summary}.`; go.disabled = !o.formats.length; if (!o.formats.length) { err.textContent = 'Choose at least one kind of file.'; err.hidden = false; } }
-      catch (e) { summary.textContent = ''; err.textContent = e.message; err.hidden = false; go.disabled = true; }
-    };
-    const chip = (id, label, on, flip) => { const b = h('button', { class: 'chip', id, 'aria-pressed': String(on()), onclick: () => { flip(); b.setAttribute('aria-pressed', String(on())); update(); } }, label); return b; };
-    const side = (k, label) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', id: `ex-${k}`, value: o.inset[k], autocomplete: 'off', oninput: (e) => { o.inset[k] = e.target.value; update(); } }));
-    const sheet = openSheet({ title: `Export ${f.name}`, body: [
-      h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Kinds of file'), h('div', { id: 'ex-formats' }, FORMATS.map((fm) => h('div', { class: 'ex-format' },
-        chip(`ex-${fm.key}`, fm.name, () => o.formats.includes(fm.key), () => { o.formats = o.formats.includes(fm.key) ? o.formats.filter((k) => k !== fm.key) : [...o.formats, fm.key]; }), h('span', { class: 'muted' }, fm.help))))),
-      h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Trim each plot (m), for example to keep clear of the edges; a minus sign grows it'),
-        h('div', { class: 'tb-grid' }, side('left', 'Left'), side('right', 'Right'), side('bottom', 'Bottom (towards row 1)'), side('top', 'Top'))),
-      summary, err,
-      h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Also'), h('div', { class: 'seg' }, chip('ex-frame', 'The frame around the trial', () => o.frame, () => { o.frame = !o.frame; }), chip('ex-lines', 'Guidance lines', () => o.lines, () => { o.lines = !o.lines; }))),
-      h('p', { class: 'muted' }, 'Several files are saved together as one zip. Every plot carries its id, number, row, column, block, kind, label and the columns of your plot data. The trial on the map is not changed.') ],
-    foot: [go] });
-    update();
-    return sheet;
-  }
-
-  // ---- files for field machines ----------------------------------------------------------------------------
-
-  let machineChoice = { kind: 'wintersteiger', season: false, client: '', farm: '', field: '', practice: 'Sowing', tmx: false, outlines: false, swaths: false, firstPoint: false, boundary: false };
-  function machineSheet(fieldId) {
-    const f = S().ws.fields[fieldId];
-    if (!f) return null;
-    const built = (x) => trialFromRecord(x.trial.design, x.trial.record, { data: x.trial.data });
-    let t;
-    try { t = built(f); } catch (e) { toast(e.message, 'bad'); return null; }
-    const o = machineChoice, g = M.groupOfField(S().ws, fieldId), mates = (g?.fields || []).map((id) => S().ws.fields[id]).filter((x) => x?.trial);
-    const hasMachine = !!(t.pattern.use_machine_pattern && t.pattern.machine_pattern);
-    if (!hasMachine) o.tmx = false;
-    const err = h('div', { class: 'tb-err', id: 'mc-err', hidden: true }), box = h('div', { id: 'mc-options' });
-    const chip = (id, label, key, disabled = false) => { const b = h('button', { class: 'chip', id, disabled, 'aria-pressed': String(!!o[key]), onclick: () => { o[key] = !o[key]; b.setAttribute('aria-pressed', String(o[key])); } }, label); return b; };
-    const input = (id, label, key, placeholder) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', id, value: o[key], placeholder, autocomplete: 'off', oninput: (e) => { o[key] = e.target.value; } }));
-    const kinds = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Machine', id: 'mc-kind' });
-    const draw = () => {
-      kinds.replaceChildren(...[['wintersteiger', 'WINTERSTEIGER plot seeder'], ['trimble', 'Trimble display (AgGPS)']].map(([k, text]) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(o.kind === k), 'data-key': k, onclick: () => { o.kind = k; draw(); } }, text)));
-      err.hidden = true;
-      box.replaceChildren(...(o.kind === 'wintersteiger' ? [
-        h('p', { class: 'muted' }, 'One zip with the plots in longitude and latitude and the columns ROW, COL, NAME and your plot data. Put it in a folder named WINTERSTEIGER on the memory stick.'),
-        mates.length > 1 ? h('div', { class: 'seg' }, chip('mc-season', `All ${mates.length} trials of ${g.name} in one file`, 'season')) : null,
-      ] : [
-        h('p', { class: 'muted' }, 'A zip holding the AgGPS folder. Unzip it onto the memory stick so that AgGPS is at the top.'),
-        h('div', { class: 'tb-grid' }, input('mc-client', 'Client', 'client', 'Client'), input('mc-farm', 'Farm', 'farm', 'Farm'), input('mc-field', 'Field', 'field', f.name), input('mc-practice', 'Work', 'practice', 'Sowing')),
-        h('div', { class: 'seg' }, chip('mc-tmx', 'For a TMX-2050: one area per machine pass', 'tmx', !hasMachine), chip('mc-outlines', 'Plot outlines as lines', 'outlines'), chip('mc-swaths', 'Guidance lines also as swaths', 'swaths'),
-          chip('mc-point', 'A point in the first plot', 'firstPoint'), chip('mc-boundary', 'The trial\'s frame as the field boundary', 'boundary')),
-        hasMachine ? null : h('p', { class: 'muted' }, 'The TMX-2050 layout needs a machine in the design (working width and sections).'),
-      ]).filter(Boolean));
-    };
-    const go = () => {
-      try {
-        const now = new Date();
-        if (o.kind === 'wintersteiger') {
-          const list = o.season && mates.length > 1 ? mates.map((x) => ({ t: built(x), name: x.name })) : [{ t, name: f.name }];
-          const out = wintersteigerFiles(list, now);
-          download(out.zipName, makeZip(out.files, now), 'application/zip');
-          toast(`Saved ${out.zipName}: ${out.plots} plots.`);
-        } else {
-          const out = aggpsFiles(t, { name: f.name }, o, now), name = `AgGPS_${out.folder.split('/').at(-1)}_${timeStamp(now)}.zip`;
-          download(name, makeZip(out.files, now), 'application/zip');
-          toast([`Saved ${name}. The field is in ${out.folder}.`, ...out.notes].join(' '), out.notes.length ? 'warn' : '');
-        }
-        sheet.close();
-      } catch (e) { err.textContent = e.message; err.hidden = false; }
-    };
-    const sheet = openSheet({ title: `${f.name} for a machine`, body: [kinds, box, err,
-      h('p', { class: 'note warn', id: 'mc-note' }, 'These files are laid out as MiniGIS writes them, but they have not been tried on a machine yet. Try one on the machine before the season depends on it.')],
-    foot: [h('button', { class: 'btn primary', id: 'mc-go', onclick: go }, 'Save the zip')] });
-    draw();
-    return sheet;
-  }
+  const exportFor = (fieldId, tab) => { const g = M.groupOfField(S().ws, fieldId); return g ? app.exportPage(g.id, { fields: [fieldId], tab }) : null; };
+  const exportSheet = (fieldId) => exportFor(fieldId, 'files');
+  const machineSheet = (fieldId) => exportFor(fieldId, 'machine');
 
   // ---- history, final, bin ----------------------------------------------------------------------------------
 
@@ -760,7 +673,7 @@ export function setupTrials(app) {
       ...(final ? [] : [{ key: 'design', label: 'Change the design…', sub: 'Rows, columns, sizes, lines, plot data. The trial stays at its anchor corner' }]),
       ...(final ? [] : [{ key: 'anchor', label: 'Anchor corner…', sub: `Now ${ANCHOR_NAMES[f.trial.record.corner]}. That corner stays put when the design changes` }]),
       { key: 'labels', label: 'Labels and kinds of plot…', sub: 'Label plots, mark border plots, take plots out, see problems' },
-      { key: 'export', label: 'Export…', sub: 'GeoJSON, KML or Shapefile, with plots trimmed if you like' },
+      { key: 'export', label: 'Export…', sub: 'GeoJSON, KML or Shapefile, with a map of what is written; boundaries if you like' },
       { key: 'machine', label: 'Files for a machine…', sub: 'WINTERSTEIGER plot seeder, Trimble display' },
       { key: 'history', label: 'History…', sub: `${f.trial.versions.length} version${f.trial.versions.length === 1 ? '' : 's'}` },
       { key: 'final', label: final ? 'Reopen…' : 'Mark final', sub: final ? 'It is frozen now' : 'Freezes the trial until it is reopened' },

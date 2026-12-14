@@ -151,3 +151,28 @@ select.textfield { appearance: auto; }
 .ex-format .chip { flex: none; }
 .ex-format .muted { font-size: .87em; }
 @media (max-width: 699px) { .ex-format { flex-direction: column; align-items: flex-start; gap: 2px; } }
+
+/* the export page: a map of what is written beside the choices */
+.xp { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--gap); height: 100%; min-height: 0; }
+.xp-view { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.xp-map { position: relative; flex: 1 1 auto; min-height: 220px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; touch-action: none; }
+.xp-fit { position: absolute; right: 8px; top: 8px; z-index: 2; }
+.xp-opts { overflow-y: auto; min-height: 0; padding-right: 4px; display: flex; flex-direction: column; gap: 10px; }
+.xp-fields { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); max-height: 30dvh; overflow-y: auto; margin-bottom: 6px; }
+.xp-field { display: flex; align-items: center; gap: 10px; min-height: var(--ctl); padding: 0 10px; border-top: 1px solid var(--line); cursor: pointer; }
+.xp-field:first-child { border-top: 0; }
+.xp-field input { width: 1.25em; height: 1.25em; flex: none; }
+.xp-notes { margin: 0; padding-left: 1.2em; font-size: .87em; color: var(--muted); max-height: 5.5em; overflow-y: auto; }
+.xp-notes:empty { display: none; }
+.xp-key { display: flex; gap: 14px; font-size: .87em; color: var(--muted); }
+.xp-key span { display: inline-flex; align-items: center; gap: 6px; }
+.xp-key i { display: inline-block; width: 18px; height: 10px; border-radius: 2px; }
+.xp-key .k-plot { background: rgba(37,125,224,.28); border: 1.2px solid #1b5fb0; }
+.xp-key .k-line { height: 0; border-top: 2px solid #6a4ce2; border-radius: 0; }
+.xp-key .k-bound { height: 0; border-top: 3px dashed #d97706; border-radius: 0; }
+.sheet.xp-sheet .sheet-body { overflow: hidden; display: block; }
+@media (max-width: 699px) {
+  .sheet.xp-sheet { height: 94dvh; max-height: 94dvh; }
+  .xp { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 46%) minmax(0, 1fr); }
+  .xp-map { min-height: 120px; }
+}

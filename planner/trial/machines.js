@@ -96,7 +96,7 @@ const perimeter = (c) => c.reduce((a, p, i) => { const q = c[(i + 1) % c.length]
  * The AgGPS folder of one placed trial, as files with their paths (a path ending in "/" is an empty folder).
  * @param {{name: string}} trial
  * @param {{client?: string, farm?: string, field?: string, practice?: string, tmx?: boolean, outlines?: boolean,
- *          swaths?: boolean, firstPoint?: boolean, boundary?: boolean}} o
+ *          swaths?: boolean, firstPoint?: boolean, boundary?: boolean, boundaries?: {name: string, coords: number[][]}[]}} o
  *        tmx: for a TMX-2050 (machine passes; needs a machine in the design); outlines: plot outlines as
  *        line features; swaths: also Swaths.shp; firstPoint: a point in the first plot; boundary: the
  *        trial's frame as Boundary.shp
@@ -120,7 +120,10 @@ export function aggpsFiles(t, trial, o = {}, now = new Date()) {
   files.push({ name: `${folder}/${plainName(o.practice, 'Sowing')}/`, bytes: new Uint8Array(0) });
 
   const areaFields = (first) => [TEXT('DATE'), TEXT('TIME'), ...(first ? [TEXT('VERSION')] : []), INT('ID'), TEXT('NAME'), NUM('AREA'), ...(first ? [] : [TEXT('VERSION')]), NUM('PERIMETER'), INT('SWATHSIN'), NUM('DIST1'), NUM('DIST2')];
-  if (o.boundary) {
+  if (o.boundaries?.length) {
+    // the boundaries of whole fields (any number), given in the trial's zone
+    add('Boundary', writeShapefile('polygon', o.boundaries.map((b) => ll(closed(b.coords))), areaFields(true), o.boundaries.map((b) => [date, time, '', 0, noDots(b.name), Math.round(polygonArea(b.coords) / 100) / 100, perimeter(b.coords), 0, 0, 0]), now));
+  } else if (o.boundary) {
     add('Boundary', writeShapefile('polygon', [ll(closed(frame))], areaFields(true), [[date, time, '', 0, noDots(trial.name), Math.round(polygonArea(frame) / 100) / 100, perimeter(frame), 0, 0, 0]], now));
   }
   // plots: in a spray trial every plot has the same code; otherwise every second column has the second code, so neighbours differ

@@ -339,6 +339,8 @@ with server() as base, browser() as b:
         page.evaluate("id => { planner.trials.exportSheet(id); }", fid)
         page.wait_for_selector('#ex-summary')
         assert '48 plots' in page.inner_text('#ex-summary') and 'none collapse' in page.inner_text('#ex-summary')
+        assert page.get_attribute('#xp-map', 'data-plots') == '48' and page.get_attribute('#xp-map', 'data-bounds') == '0', 'the map shows what is written'
+        page.wait_for_function("document.querySelector('#xp-map canvas') && document.querySelector('#xp-map canvas').width > 100")
         page.fill('#ex-left', '0,25')
         page.fill('#ex-right', '0.25')
         page.wait_for_function("document.querySelector('#ex-summary').textContent.includes('2 different sizes')")
@@ -390,7 +392,8 @@ with server() as base, browser() as b:
         page.fill('#mc-client', 'NMBU')
         page.fill('#mc-farm', 'Vollebekk')
         page.click('#mc-outlines')
-        page.click('#mc-boundary')
+        page.click('#xp-bounds [data-key="selected"]')
+        assert page.get_attribute('#xp-map', 'data-bounds') == '1' and int(page.get_attribute('#xp-map', 'data-lines')) > 0
         page.wait_for_timeout(200)
         shot(page, f'trial-machine-{device}')
         with page.expect_download() as dl:
@@ -402,6 +405,46 @@ with server() as base, browser() as b:
         assert all(ag + n in names for n in ('AreaFeature.shp', 'AreaFeature.dbf', 'LineFeature.shx', 'Boundary.shp')), names
         assert any(n.endswith('N.pos') for n in names) and z.testzip() is None
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+
+        print('the export page for a season: ticked fields, boundaries of the season, the map follows', flush=True) if TRACE else None
+        # the export page for a season: ticked fields, boundaries of the season, the map follows
+        page.evaluate("() => { planner.exporter.open(planner.store.get().ws.groups[0].id, { tab: 'files' }); }")
+        page.wait_for_selector('#xp-fields')
+        n_all = page.locator('#xp-fields input').count()
+        assert n_all >= 1 and page.locator('#xp-fields input:checked').count() == n_all, 'a season starts with every field ticked'
+        if page.get_attribute('#ex-mgis2x', 'aria-pressed') == 'true':
+            page.click('#ex-mgis2x')
+        for k in ('kml', 'shp', 'frame'):
+            if page.get_attribute(f'#ex-{k}', 'aria-pressed') == 'true':
+                page.click(f'#ex-{k}')
+        page.click('#xp-bounds [data-key="season"]')
+        page.wait_for_function("n => document.querySelector('#xp-map').dataset.bounds === String(n)", arg=n_all)
+        page.wait_for_timeout(300)
+        shot(page, f'trial-export-page-{device}')
+        box = page.locator('#xp-map').bounding_box()
+        assert box['height'] >= 110 and box['width'] >= 200, box
+        # zoom with the wheel and drag: the map is a real one
+        scale0 = page.evaluate("document.querySelector('#xp-map .ol-scale-line-inner').textContent")
+        page.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+        page.mouse.wheel(0, -600)
+        page.wait_for_function("r => document.querySelector('#xp-map .ol-scale-line-inner').textContent !== r", arg=scale0)
+        page.click('#xp-none')
+        assert page.is_visible('#ex-err') and 'Tick at least one field' in page.inner_text('#ex-err') and page.is_disabled('#ex-go')
+        page.click('#xp-all')
+        with page.expect_download() as dl:
+            page.click('#ex-go')
+        if n_all > 1:
+            z = zipfile.ZipFile(dl.value.path())
+            assert any('_boundaries_' in n for n in z.namelist()) and any('/' in n for n in z.namelist()), z.namelist()
+        else:
+            assert dl.value.suggested_filename.endswith('.zip')
+            z = zipfile.ZipFile(dl.value.path())
+            bj = json.loads(z.read(next(n for n in z.namelist() if '_boundaries_' in n)).decode('utf-8'))
+            assert len(bj['features']) == 1 and bj['features'][0]['properties']['category'] == 'boundary'
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        page.evaluate("() => { planner.exporter.open(planner.store.get().ws.groups[0].id, { tab: 'files' }); }")
+        page.click('#xp-bounds [data-key="none"]')
+        page.click('.sheet [aria-label="Close"]')
 
         print('final: frozen until reopened with a note', flush=True) if TRACE else None
         # final: frozen until reopened with a note

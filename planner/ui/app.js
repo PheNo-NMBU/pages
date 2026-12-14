@@ -21,9 +21,10 @@ import { setupGuides } from './guides.js';
 import { toggleGuideGroup, visibleGuides } from '../guides.js';
 import { colourScale, sourceName, valueOf } from '../colorby.js';
 import { setupTrials } from './trial.js';
+import { setupExport } from './export.js';
 import { convertImage, fingerprint, hasTiles, keepStorage, listImages, openTiles, removeImage, saveImage, storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.11.0';
+export const APP_VERSION = '0.12.0';
 const BYTES_PER_PIXEL = 0.5;   // measured size of the converted copy, for the estimate shown before converting
 const DEFAULT_BACKGROUNDS = [];
 
@@ -438,11 +439,13 @@ async function groupMenu(id) {
   const g = S().ws.groups.find((x) => x.id === id), i = S().ws.groups.indexOf(g), n = S().ws.groups.length;
   const key = await ask(g.name, [
     { key: 'style', label: 'Colours and labels…' }, { key: 'rename', label: 'Rename…' }, { key: 'zoom', label: 'Zoom to' },
+    ...(g.fields.length ? [{ key: 'export', label: 'Export…', sub: 'Files or a package for a machine, for all or some of its fields, with boundaries if you like' }] : []),
     ...(g.fields.length ? [{ key: 'copy', label: 'Copy the season…', sub: 'All its fields and trials, into a new season or another one' }] : []),
     ...(i > 0 ? [{ key: 'up', label: 'Move up', sub: 'Seasons higher in the list are drawn on top' }] : []),
     ...(i < n - 1 ? [{ key: 'down', label: 'Move down' }] : []),
     { key: 'remove', label: 'Remove…', danger: true },
   ]);
+  if (key === 'export') { closeLayerSheet(); exporter.open(id); return; }
   if (key === 'copy') { await copyFieldsAsk([...g.fields], `Copy the fields of "${g.name}" to`, g); return; }
   if (key === 'style') styleSheet(id);
   else if (key === 'rename') { const name = await nameSheet('Rename season', g.name); if (name) setWs(M.renameGroup(S().ws, id, name)); }
@@ -744,10 +747,11 @@ async function takeHandedOver() {
 }
 
 const guides = setupGuides({ S, setWs, mapview, toast, ask, confirmSheet, nameSheet, closeLayerSheet });
-const trials = setupTrials({ S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
+const exporter = setupExport({ S, toast, shapes: () => shapes });
+const trials = setupTrials({ exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
-window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles, trials, guides, copyFields };
+window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles, trials, guides, copyFields, exporter };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
