@@ -13,3 +13,9 @@ Each tool lives in its own folder and uses only relative links, so it also runs 
 - Workflow actions must be pinned to a full commit id (organisation rule); keep the version as a comment.
 - Never commit real project files, real data or personal names. Samples and tests use invented names.
 - Each tool has unit tests and browser checks; both run on every push (`.github/workflows/`).
+
+## Queued
+
+- **Field plot planner** with a map view (vector layers on and off, the user's own orthomosaics as base layers).
+  Not started. First step when it starts: send the stack, what is kept and dropped from the source specs,
+  what does not fit, and a draft spec for the map view; then wait for the go.
