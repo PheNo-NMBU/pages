@@ -2,7 +2,7 @@
 // sites and are not handled here.
 const CACHE = 'planner-v1';
 const FILES = ['./', 'index.html', 'planner.css', 'manifest.json', 'config.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
-  'vendor/ol.js', 'vendor/ol.css', 'tiff.js', 'pyramid.js', 'convert.worker.js', 'imagestore.js', 'db.js', 'model.js', 'importers.js', 'crs.js', 'mapview.js', 'ui/app.js',
+  'vendor/ol.js', 'vendor/ol.css', 'tiff.js', 'pyramid.js', 'convert.worker.js', 'imagestore.js', 'db.js', 'model.js', 'importers.js', 'crs.js', 'mapview.js', 'ui/app.js', 'trial/design.js', 'trial/place.js', 'trial/starter.js',
   '../mgis2x/styles.css', '../mgis2x/pbwire.js', '../mgis2x/reader.js', '../mgis2x/utm.js', '../mgis2x/groups.js', '../mgis2x/sample.js', '../mgis2x/exporter.js',
   '../mgis2x/kml.js', '../mgis2x/outline.js', '../mgis2x/ui/store.js', '../mgis2x/ui/dom.js', '../mgis2x/ui/sheet.js', '../mgis2x/ui/gestures.js'];
 const LIMIT_MS = 3000;

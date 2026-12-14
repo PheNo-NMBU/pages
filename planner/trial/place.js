@@ -1,0 +1,121 @@
+// Putting a built trial on the map. Pure. Same rules as MGIS2X Manager's ops/experiment_place.py.
+//
+// Angles are degrees counter-clockwise; at 0 the rows run west to east and row numbers grow
+// northwards. Corners are named as seen before turning: bl (row 1, column 1), br, tr, tl.
+// Coordinates are the map's projected system (metres), so shapes keep their size.
+
+import { TrialError } from './design.js';
+
+export const CORNERS = ['bl', 'br', 'tr', 'tl'];
+/** Edge -> [corner it starts at, corner it ends at], counter-clockwise. */
+export const EDGES = { bottom: ['bl', 'br'], right: ['br', 'tr'], top: ['tr', 'tl'], left: ['tl', 'bl'] };
+const EDGE_ANGLE = { bottom: 0, right: 90, top: 180, left: 270 };
+const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI;
+
+const mapShapes = (t, fn) => {
+  const moved = (feats) => feats.map((f) => ({ ...f, coords: f.coords.map(fn) }));
+  return { ...t, plots: moved(t.plots), lines: moved(t.lines), points: moved(t.points), origin: fn(t.origin) };
+};
+
+/** A copy turned counter-clockwise by `by` degrees around `pivot` (default: the trial's origin). */
+export function rotate(t, by, pivot = t.origin) {
+  const [px, py] = pivot, ca = Math.cos(rad(by)), sa = Math.sin(rad(by));
+  const out = mapShapes(t, ([x, y]) => [px + (x - px) * ca - (y - py) * sa, py + (x - px) * sa + (y - py) * ca]);
+  out.angle = t.angle + by;
+  return out;
+}
+
+export const translate = (t, dx, dy) => mapShapes(t, ([x, y]) => [x + dx, y + dy]);
+
+/** Map positions of the four corners of the plot grid: {bl, br, tr, tl} */
+export function corners(t) {
+  const [w, h] = t.size, ca = Math.cos(rad(t.angle)), sa = Math.sin(rad(t.angle)), [ox, oy] = t.origin;
+  const at = (x, y) => [ox + x * ca - y * sa, oy + x * sa + y * ca];
+  return { bl: at(0, 0), br: at(w, 0), tr: at(w, h), tl: at(0, h) };
+}
+
+const checkCorner = (c) => { if (!CORNERS.includes(c)) throw new TrialError(`Unknown corner "${c}".`); };
+
+/** The trial with `corner` at `position`, turned to `angle` (not added to an earlier angle). */
+export function place(t, position, angle = 0, corner = 'bl') {
+  checkCorner(corner);
+  const turned = rotate(t, angle - t.angle);
+  const [cx, cy] = corners(turned)[corner];
+  const out = translate(turned, position[0] - cx, position[1] - cy);
+  out.angle = angle;
+  return out;
+}
+
+/** Turn a placed trial by `by` degrees around one of its corners. */
+export function pivot(t, corner, by) {
+  checkCorner(corner);
+  return rotate(t, by, corners(t)[corner]);
+}
+
+/** Where a placed trial is, as numbers: enough to make it again from its design. */
+export const placementOf = (t, corner = 'bl') => ({ corner, position: corners(t)[corner], angle: norm(t.angle) });
+
+/** Direction from a to b in degrees counter-clockwise from east. */
+export function bearing(a, b) {
+  if (a[0] === b[0] && a[1] === b[1]) throw new TrialError('The line has no length.');
+  return deg(Math.atan2(b[1] - a[1], b[0] - a[0]));
+}
+
+/** The point on the endless line through a and b nearest to `point`. */
+export function project(point, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], d2 = dx * dx + dy * dy;
+  if (d2 === 0) throw new TrialError('The line has no length.');
+  const k = ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / d2;
+  return [a[0] + k * dx, a[1] + k * dy];
+}
+
+/** Angle in (-180, 180]. */
+export function norm(angle) {
+  let a = angle % 360;
+  if (a > 180) a -= 360; else if (a <= -180) a += 360;
+  return a;
+}
+
+/**
+ * Lay one edge of the grid along a drawn line (two points; direction first to second).
+ * `flip` reverses the line, which puts the grid on its other side. The edge's start corner goes
+ * to the point on the line nearest to `start` (default: the line's first point), moved `offset`
+ * metres sideways into the grid's side.
+ * @returns {{trial, corner: string, position: number[], angle: number, skew: number}}
+ */
+export function alignToLine(t, line, { edge = 'bottom', start = null, offset = 0, flip = false } = {}) {
+  if (!EDGES[edge]) throw new TrialError(`Unknown edge "${edge}".`);
+  const [a, b] = flip ? [line[1], line[0]] : [line[0], line[1]];
+  const direction = bearing(a, b), angle = norm(direction - EDGE_ANGLE[edge]), corner = EDGES[edge][0];
+  let [px, py] = project(start || a, a, b);
+  if (offset) { const n = rad(direction + 90); px += offset * Math.cos(n); py += offset * Math.sin(n); }
+  return { trial: place(t, [px, py], angle, corner), corner, position: [px, py], angle, skew: 0 };
+}
+
+/** Where two endless lines cross. */
+export function intersection([[x1, y1], [x2, y2]], [[x3, y3], [x4, y4]]) {
+  const den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+  if (Math.abs(den) < 1e-12) throw new TrialError('The two lines are parallel; they never meet.');
+  const k = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den;
+  return [x1 + k * (x2 - x1), y1 + k * (y2 - y1)];
+}
+
+/**
+ * Put a corner where two lines meet, with the rows along line1. The grid is laid into the quarter
+ * that holds `toward` (default: the far ends of both lines). When the lines are not at a right
+ * angle the grid follows line1 and `skew` says how many degrees line2 is off.
+ */
+export function alignToTwoLines(t, line1, line2, toward = null) {
+  const cross = intersection(line1, line2);
+  const away = (line) => bearing(cross, line.reduce((far, p) => (Math.hypot(p[0] - cross[0], p[1] - cross[1]) > Math.hypot(far[0] - cross[0], far[1] - cross[1]) ? p : far)));
+  let d1 = away(line1), d2 = away(line2);
+  if (toward) {
+    const want = bearing(cross, toward);
+    for (const c1 of [d1, d1 + 180]) for (const c2 of [d2, d2 + 180]) {
+      const span = norm(c2 - c1), rel = norm(want - c1);
+      if ((span > 0 && rel >= 0 && rel <= span) || (span < 0 && rel >= span && rel <= 0)) { d1 = c1; d2 = c2; }
+    }
+  }
+  const turn = norm(d2 - d1), angle = norm(d1), corner = turn >= 0 ? 'bl' : 'tl';
+  return { trial: place(t, cross, angle, corner), corner, position: cross, angle, skew: Math.abs(Math.abs(turn) - 90) };
+}

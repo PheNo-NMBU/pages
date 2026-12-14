@@ -2,7 +2,7 @@
 
 Field layers and the user's own orthomosaics on one map, grouped by season. Runs in the browser; files are read on the device.
 
-Built so far: the map view. Not built yet: placing trials (Place, Label, Export).
+Built so far: the map view, and the calculation core for trials (`trial/`: a design to plots and lines, and placing it). Not built yet: the trial builder panel and the Place, Label and Export modes.
 
 ## What it does
 
@@ -29,11 +29,14 @@ It cannot run from a file on disk: converted images need the browser's private s
 | `imagestore.js`, `db.js` | Image catalogue, converted tiles, saved workspace |
 | `model.js` | Seasons, fields, styles, workspace file (pure) |
 | `importers.js` | GeoJSON and KML to plain features |
+| `trial/design.js` | A trial design to plots, guidance lines, maintenance lines and spray lane; sizes as text; design files. Same rules as MGIS2X Manager's experiment builder |
+| `trial/place.js` | Place by a corner, pivot on a corner, align to one or two lines |
+| `trial/starter.js` | Starter designs, written from MGIS2X Manager |
 | `crs.js`, `mapview.js` | Coordinate systems and the map (OpenLayers) |
 | `ui/app.js`, `planner.css` | The page |
 | `vendor/` | OpenLayers 10.10.0 full build, unchanged, with its licence |
 | `../mgis2x/` | Shared: project reader, UTM code, field grouping, sheets, store, base styles |
-| `tests/`, `tests/fixtures/` | Unit tests and small test images (`dev/make-fixtures.py` writes them) |
+| `tests/`, `tests/fixtures/` | Unit tests and small test images (`dev/make-fixtures.py` writes them). `fixtures/trial-cases.json` is written by MGIS2X Manager's Python code and is the fixed table both versions must match |
 | `dev/checks/` | Browser checks at phone, tablet and desktop size |
 | `dev/bench.html` | Times a conversion of a file you pick |
 
