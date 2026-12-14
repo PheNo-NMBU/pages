@@ -19,12 +19,13 @@ import { dbAll, dbClear, dbDelete, dbGet, dbPut } from '../db.js';
 import * as T from '../trials.js';
 import { setupGuides } from './guides.js';
 import { toggleGuideGroup, visibleGuides } from '../guides.js';
+import { TractorError, addTractorLines, readZip, tractorLines } from '../tractor.js';
 import { colourScale, sourceName, valueOf } from '../colorby.js';
 import { setupTrials } from './trial.js';
 import { setupExport } from './export.js';
 import { convertImage, fingerprint, hasTiles, keepStorage, listImages, openTiles, removeImage, saveImage, storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.12.0';
+export const APP_VERSION = '0.13.0';
 const BYTES_PER_PIXEL = 0.5;   // measured size of the converted copy, for the estimate shown before converting
 const DEFAULT_BACKGROUNDS = [];
 
@@ -177,6 +178,27 @@ async function importLayerFiles(files) {
     } catch (ex) {
       toast(`${name}: ${ex instanceof ProjectError || ex instanceof ImportError ? ex.message : `could not be read (${ex.message})`}`, 'bad');
     }
+  }
+}
+
+/** AB lines of a tractor display (a zip of the AgGPS folder, or loose Swaths / LineFeature files) become a group of guide lines. */
+async function importTractorFiles(files) {
+  try {
+    const all = [];
+    for (const file of files) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (/\.zip$/i.test(file.name)) all.push(...await readZip(bytes)); else all.push({ name: file.webkitRelativePath || file.name, bytes });
+    }
+    const out = addTractorLines(S().ws, tractorLines(all), (files[0]?.name || '').replace(/\.[^.]+$/, ''));
+    let ws = out.ws;
+    for (const g of out.groups) ws = toggleGuideGroup(ws, g, true);
+    setWs(ws);
+    const xs = ws.guides.filter((g) => out.groups.includes(g.group)).flatMap((g) => [g.a, g.b]);
+    setTimeout(() => mapview.fit([Math.min(...xs.map((c) => c[0])), Math.min(...xs.map((c) => c[1])), Math.max(...xs.map((c) => c[0])), Math.max(...xs.map((c) => c[1]))]), 60);
+    toast(`Added ${out.added} line${out.added === 1 ? '' : 's'} from the tractor as ${out.groups.length === 1 ? `the group "${out.groups[0]}"` : `${out.groups.length} groups`}. In a trial's position sheet, "Along one line" lays it on one of them.`
+      + (out.curved ? ` ${out.curved} curved line${out.curved === 1 ? ' is' : 's are'} shown straight, from first to last point.` : ''), out.curved ? 'warn' : '');
+  } catch (ex) {
+    toast(ex instanceof TractorError ? ex.message : `The tractor files could not be read (${ex.message}).`, 'bad');
   }
 }
 
@@ -633,6 +655,7 @@ function addSheet() {
   const sheet = openSheet({ title: 'Add to the map', body: h('div', {},
     h('button', { class: 'choice', id: 'add-trial', onclick: act(() => trials.openBuilder()) }, h('span', {}, h('div', {}, 'New trial…'), h('div', { class: 'sub' }, 'Design a plot or spray trial and place it on the map'))),
     h('button', { class: 'choice', id: 'add-guide', onclick: act(() => guides.draw()) }, h('span', {}, h('div', {}, 'Guide line…'), h('div', { class: 'sub' }, 'Draw a line on the map to lay trials along'))),
+    h('button', { class: 'choice', id: 'add-tractor', onclick: act(() => $('#file-tractor').click()) }, h('span', {}, h('div', {}, 'Lines from the tractor…'), h('div', { class: 'sub' }, 'The AB lines of a Trimble display: a zip of its AgGPS folder, or the Swaths files of one field. They become a group of guide lines.'))),
     h('button', { class: 'choice', id: 'add-layers', onclick: act(() => $('#file-layers').click()) }, h('span', {}, h('div', {}, 'Layers or a project…'), h('div', { class: 'sub' }, 'MiniGIS project (.mgis2x), GeoJSON, KML'))),
     h('button', { class: 'choice', id: 'add-images', onclick: act(() => $('#file-images').click()) }, h('span', {}, h('div', {}, 'Orthomosaics…'), h('div', { class: 'sub' }, 'GeoTIFF, 8-bit colour. Converted once, then kept'))),
     h('button', { class: 'choice', id: 'add-workspace', onclick: act(() => $('#file-workspace').click()) }, h('span', {}, h('div', {}, 'Open a workspace file…'), h('div', { class: 'sub' }, 'Seasons, fields and styles saved from this app'))),
@@ -684,6 +707,7 @@ $('#btn-layers').addEventListener('click', openLayerSheet);
 $('#btn-settings').addEventListener('click', settingsSheet);
 $('#btn-fit').addEventListener('click', () => mapview.fit(mapview.allExtent()));
 $('#file-layers').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; importLayerFiles(f); });
+$('#file-tractor').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; importTractorFiles(f); });
 $('#file-workspace').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = '';
   if (f) { try { await openWorkspaceText(await f.text()); } catch (ex) { toast(`${f.name}: ${ex.message}`, 'bad'); } }
@@ -751,7 +775,7 @@ const exporter = setupExport({ S, toast, shapes: () => shapes });
 const trials = setupTrials({ exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
-window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles, trials, guides, copyFields, exporter };
+window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles, trials, guides, copyFields, exporter, importTractorFiles };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

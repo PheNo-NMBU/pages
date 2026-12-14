@@ -406,6 +406,24 @@ with server() as base, browser() as b:
         assert any(n.endswith('N.pos') for n in names) and z.testzip() is None
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
 
+        print('lines from the tractor: the AgGPS zip comes back as a group of guide lines', flush=True) if TRACE else None
+        # lines from the tractor: the package saved above, packed again with compression, comes back as a group of guide lines
+        import io
+        packed = io.BytesIO()
+        with zipfile.ZipFile(packed, 'w', zipfile.ZIP_DEFLATED) as zz:
+            for n in names:
+                if not n.endswith('/'):
+                    zz.writestr(n, z.read(n))
+        g_before = len(guides())
+        page.set_input_files('#file-tractor', {'name': 'stick.zip', 'mimeType': 'application/zip', 'buffer': packed.getvalue()})
+        page.wait_for_function("n => planner.store.get().ws.guides.length > n", arg=g_before)
+        tl = [g for g in guides() if g.get('group') == 'Tractor: Oats 2027']
+        own = page.evaluate("id => planner.shapes()[id][1].features.map(f => f.coords)", fid)
+        assert len(tl) >= len(own) and all(min(math.hypot(g['a'][0] - c[0][0], g['a'][1] - c[0][1]) for c in own) < 0.02 for g in tl[:len(own)]), 'the lines lie where the trial\'s own lines are'
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        page.evaluate("() => { const s = planner.store, G = s.get().ws.guides.filter(g => g.group !== 'Tractor: Oats 2027'); s.set({ ws: { ...s.get().ws, guides: G } }); }")
+        page.wait_for_function("n => planner.store.get().ws.guides.length === n", arg=g_before)
+
         print('the export page for a season: ticked fields, boundaries of the season, the map follows', flush=True) if TRACE else None
         # the export page for a season: ticked fields, boundaries of the season, the map follows
         page.evaluate("() => { planner.exporter.open(planner.store.get().ws.groups[0].id, { tab: 'files' }); }")
