@@ -5,6 +5,7 @@ import math
 import sys
 import zipfile
 
+DEBUG = "window.planner.mapview.debug()"
 from common import DEVICES, SHOTS, browser, finish, open_page, server, shot, stand_in_tiles
 
 errors = []
@@ -519,6 +520,31 @@ with server() as base, browser() as b:
         kept = page.evaluate("id => Object.values(planner.store.get().ws.fields[id].trial.data.plots).filter(d => d.attrs && d.attrs.GREEN_PCT !== undefined).length", fid)
         assert kept == len(info['plots']), (kept, len(info['plots']))
         page.click('.sheet [aria-label="Close"]')
+
+        print('setting out with GPS: the way to a corner, and what the accuracy is good for', flush=True) if TRACE else None
+        # setting out with GPS: the way to a corner, and what the accuracy is good for
+        spot = page.evaluate("""async id => { const { transformer } = await import('./crs.js'); const s = planner.store.get(), f = s.ws.fields[id];
+          const all = planner.shapes()[id][0].features.flatMap(q => q.coords), x = Math.min(...all.map(c => c[0])), y = Math.min(...all.map(c => c[1]));
+          return transformer(f.trial.record.zone, 4326)([x - 12, y - 9]); }""", fid)
+        ctx.grant_permissions(['geolocation'])
+        ctx.set_geolocation({'longitude': spot[0], 'latitude': spot[1], 'accuracy': 4.6})
+        page.evaluate("id => { planner.trials.stakeOut(id); }", fid)
+        page.wait_for_function("/to go, towards/.test(document.querySelector('#stake-dist')?.textContent || '')")
+        assert 'RTK' in page.inner_text('#stake-acc') and page.get_attribute('#stake-acc', 'data-level') == 'bad'
+        assert 'north' in page.inner_text('#stake-way') or 'south' in page.inner_text('#stake-way')
+        assert sorted(page.evaluate(f"{DEBUG}.here")) == ['accuracy', 'here', 'target', 'way']
+        page.click('#stake-target')
+        page.click('.sheet .choice >> text=The nearest plot corner')
+        page.wait_for_function("/^Corner of plot/.test(document.querySelector('#stake-name')?.textContent || '')")
+        page.wait_for_timeout(400)
+        shot(page, f'trial-stake-out-{device}')
+        near = page.evaluate("""async id => { const { transformer } = await import('./crs.js'); const f = planner.store.get().ws.fields[id];
+          const c = planner.shapes()[id][0].features[0].coords[0]; return transformer(f.trial.record.zone, 4326)([c[0] + 0.01, c[1]]); }""", fid)
+        ctx.set_geolocation({'longitude': near[0], 'latitude': near[1], 'accuracy': 0.02})
+        page.wait_for_function("document.querySelector('#stake-dist')?.dataset.there === '1'")
+        assert page.get_attribute('#stake-acc', 'data-level') == 'ok'
+        page.click('#stake-stop')
+        assert page.locator('#stake').count() == 0 and page.evaluate(f"{DEBUG}.here") == []
 
         print('fill the field: the largest grid inside the outline, undone again', flush=True) if TRACE else None
         # fill the field: the largest grid inside the outline, undone again
