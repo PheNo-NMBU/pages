@@ -108,7 +108,8 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100
 
 .selbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(var(--gap), env(safe-area-inset-bottom)); width: min(calc(100% - var(--gap) * 2), 720px);
   display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: calc(var(--radius) * 1.4); background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 30px var(--shade); z-index: 5; }
-.selbar span { padding-left: 6px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.selbar span { padding-left: 6px; font-weight: 600; font-size: .9em; line-height: 1.2; overflow-wrap: anywhere; }
+.selbar .btn { padding: 0 calc(var(--ctl) * .26); flex: none; }
 
 /* sheets: bottom sheet on narrow screens, centred dialog on wide ones */
 .backdrop { position: fixed; inset: 0; background: var(--shade); display: flex; align-items: flex-end; justify-content: center; z-index: 10; animation: fade var(--t); }

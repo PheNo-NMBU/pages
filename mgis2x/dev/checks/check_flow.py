@@ -34,7 +34,17 @@ with server() as url, browser() as b:
         assert page.is_visible('#sel-export') and page.inner_text('#sel-export') == 'Export all 11'
         assert page.evaluate("(() => { const r = document.querySelector('#sel-export').getBoundingClientRect(); return r.bottom <= innerHeight && r.top >= 0 && r.right <= innerWidth; })()"), 'export button off screen'
         assert page.is_hidden('#sel-clear')
-        assert page.evaluate("(() => { const e = document.querySelector('#sel-count'); return e.scrollWidth <= e.clientWidth + 1; })()"), 'bar text cut off'
+        # the bar fits at every size step and with wider letters than this PC's font, ticked or not
+        BAR_FITS = """(() => { const b = document.querySelector('#selbar'), r = b.getBoundingClientRect();
+            return r.left >= 0 && r.right <= innerWidth && b.scrollWidth <= b.clientWidth + 1
+              && [...b.children].every(e => e.hidden || (e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= r.right)); })()"""
+        for size, spacing in (('', '0'), ('large', '0'), ('', '0.06em')):
+            page.evaluate(f"document.documentElement.dataset.size = '{size}'; document.body.style.letterSpacing = '{spacing}'")
+            assert page.evaluate(BAR_FITS), f'bar does not fit ({size or "auto"}, spacing {spacing})'
+            page.click('#list .lrow[data-layer="1"] .check')
+            assert page.evaluate(BAR_FITS), f'bar does not fit when ticked ({size or "auto"}, spacing {spacing})'
+            page.click('#sel-clear')
+        page.evaluate("delete document.documentElement.dataset.size; document.body.style.letterSpacing = ''")
         page.click('#chips [data-type="polygon"]')
         page.wait_for_function("document.querySelector('#sel-export').textContent === 'Export all 4'")
         page.click('#sel-export')
