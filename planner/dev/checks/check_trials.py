@@ -464,6 +464,21 @@ with server() as base, browser() as b:
         page.click('#xp-bounds [data-key="none"]')
         page.click('.sheet [aria-label="Close"]')
 
+        print('does it suit the machine: widths, ways and headlands', flush=True) if TRACE else None
+        # does it suit the machine: widths, ways and headlands
+        page.evaluate("id => { planner.trials.fitSheet(id); }", fid)
+        page.wait_for_selector('#fit-list li')
+        page.fill('#fit-width', '0,75')
+        page.fill('#fit-lift', '50')
+        page.fill('#fit-turning', '6')
+        page.wait_for_function("document.querySelectorAll('#fit-list li').length >= 3")
+        levels = page.locator('#fit-list li').evaluate_all("els => els.map(e => e.dataset.level)")
+        assert 'warn' in levels and 'info' in levels, levels
+        assert 'needs 50.00 m to lift and lower' in page.inner_text('#fit-list') and 'Mark a field outline' in page.inner_text('#fit-list')
+        page.wait_for_timeout(500)
+        shot(page, f'trial-machine-fit-{device}')
+        page.click('.sheet [aria-label="Close"]')
+
         print('final: frozen until reopened with a note', flush=True) if TRACE else None
         # final: frozen until reopened with a note
         page.evaluate("id => { planner.trials.trialMenu(id); }", fid)

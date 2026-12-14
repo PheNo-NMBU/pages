@@ -1,8 +1,8 @@
 // Network first with a short limit, then the saved copy. Map background tiles come from other
 // sites and are not handled here.
-const CACHE = 'planner-v13';
+const CACHE = 'planner-v14';
 const FILES = ['./', 'index.html', 'planner.css', 'manifest.json', 'config.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
-  'vendor/ol.js', 'vendor/ol.css', 'tiff.js', 'pyramid.js', 'convert.worker.js', 'imagestore.js', 'db.js', 'model.js', 'importers.js', 'crs.js', 'mapview.js', 'trials.js', 'guides.js', 'colorby.js', 'ui/guides.js', 'ui/app.js', 'ui/trial.js', 'ui/export.js', 'seasonexport.js', 'tractor.js', 'layers.js', 'satellite.js', 'trial/form.js', 'trial/import.js', 'trial/export.js', 'trial/machines.js', 'trial/preview.js', 'trial/design.js', 'trial/place.js', 'trial/record.js', 'trial/starter.js',
+  'vendor/ol.js', 'vendor/ol.css', 'tiff.js', 'pyramid.js', 'convert.worker.js', 'imagestore.js', 'db.js', 'model.js', 'importers.js', 'crs.js', 'mapview.js', 'trials.js', 'guides.js', 'colorby.js', 'ui/guides.js', 'ui/app.js', 'ui/trial.js', 'ui/export.js', 'seasonexport.js', 'tractor.js', 'layers.js', 'satellite.js', 'machinefit.js', 'trial/form.js', 'trial/import.js', 'trial/export.js', 'trial/machines.js', 'trial/preview.js', 'trial/design.js', 'trial/place.js', 'trial/record.js', 'trial/starter.js',
   '../mgis2x/styles.css', '../mgis2x/pbwire.js', '../mgis2x/reader.js', '../mgis2x/utm.js', '../mgis2x/groups.js', '../mgis2x/sample.js', '../mgis2x/exporter.js',
   '../mgis2x/kml.js', '../mgis2x/zip.js', '../mgis2x/handoff.js', '../mgis2x/outline.js', '../mgis2x/ui/store.js', '../mgis2x/ui/dom.js', '../mgis2x/ui/sheet.js', '../mgis2x/ui/gestures.js'];
 const LIMIT_MS = 3000;

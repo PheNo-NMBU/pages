@@ -188,3 +188,10 @@ select.textfield { appearance: auto; }
 .pbulk .grow { flex: 1 1 auto; color: var(--muted); }
 .ptick { width: 1.3em; height: 1.3em; flex: none; margin: 0 8px 0 4px; }
 .pcats .chip[aria-pressed="true"] .n { color: inherit; opacity: .85; }
+
+/* does the trial suit the machine */
+.fit-list { list-style: none; margin: 10px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fit-list li { padding: 8px 10px; border-radius: var(--radius); border: 1px solid var(--line); border-left-width: 5px; }
+.fit-list .fit-ok { border-left-color: #008a17; }
+.fit-list .fit-warn { border-left-color: #d97706; }
+.fit-list .fit-info { border-left-color: var(--muted); color: var(--muted); }

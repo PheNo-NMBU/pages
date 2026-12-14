@@ -12,6 +12,7 @@ import { MAX_PLOTS, designProblems, effectivePattern, makeRecord, normalizeDesig
 import { STARTER_DESIGNS } from '../trial/starter.js';
 import { LAYOUTS, OWN_DEFAULT, readPlotData, sizesText } from '../trial/import.js';
 import * as T from '../trials.js';
+import { machineFit } from '../machinefit.js';
 import * as M from '../model.js';
 import { setFieldCategory } from '../layers.js';
 import { transformer, zoneName } from '../crs.js';
@@ -617,6 +618,27 @@ export function setupTrials(app) {
   const exportSheet = (fieldId) => exportFor(fieldId, 'files');
   const machineSheet = (fieldId) => exportFor(fieldId, 'machine');
 
+  // ---- does the trial suit the machine --------------------------------------------------------------------------
+
+  let fitChoice = null;      // kept for the next trial: the same machine is usually checked again
+  function fitSheet(fieldId) {
+    const f = S().ws.fields[fieldId];
+    if (!f) return null;
+    let t;
+    try { t = trialFromRecord(f.trial.design, f.trial.record, { data: f.trial.data }); } catch (e) { toast(e.message, 'bad'); return null; }
+    const own = f.trial.design.pattern.use_machine_pattern ? f.trial.design.pattern.machine_pattern : null;
+    const o = fitChoice || (fitChoice = { working_width: own ? String(own.working_width) : '', sections: own ? String(own.section_count) : '', lift: '', turning: '' });
+    const list = h('ul', { class: 'fit-list', id: 'fit-list' });
+    const draw = () => list.replaceChildren(...machineFit(t, o, outlineIn(f.trial.record.zone)).map((x) => h('li', { class: `fit-${x.level}`, 'data-level': x.level }, h('b', {}, x.level === 'ok' ? 'Fits. ' : x.level === 'warn' ? 'Check. ' : ''), x.text)));
+    const input = (id, label, k, placeholder) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', id, value: o[k], placeholder, autocomplete: 'off', oninput: (e) => { o[k] = e.target.value; draw(); } }));
+    const sheet = openSheet({ title: `Does ${f.name} suit the machine?`, body: [
+      h('div', { class: 'tb-grid' }, input('fit-width', 'Working width (m)', 'working_width', '1.5'), input('fit-sections', 'Sections', 'sections', '1'),
+        input('fit-lift', 'Distance to lift and lower (m)', 'lift', '2'), input('fit-turning', 'Turning radius (m)', 'turning', '6')),
+      list, h('p', { class: 'muted' }, 'Measured on the trial as it lies on the map. This is advice: nothing here stops you. Headlands are measured along the plots, from the middle of the trial to the field outline.')] });
+    draw();
+    return sheet;
+  }
+
   // ---- history, final, bin ----------------------------------------------------------------------------------
 
   function historySheet(fieldId) {
@@ -676,6 +698,7 @@ export function setupTrials(app) {
       { key: 'labels', label: 'Labels and kinds of plot…', sub: 'Label plots, mark border plots, take plots out, see problems' },
       { key: 'export', label: 'Export…', sub: 'GeoJSON, KML or Shapefile, with a map of what is written; boundaries if you like' },
       { key: 'machine', label: 'Files for a machine…', sub: 'WINTERSTEIGER plot seeder, Trimble display' },
+      { key: 'fit', label: 'Does it suit the machine?…', sub: 'Plot widths, ways between rows and headlands against the machine' },
       { key: 'history', label: 'History…', sub: `${f.trial.versions.length} version${f.trial.versions.length === 1 ? '' : 's'}` },
       { key: 'final', label: final ? 'Reopen…' : 'Mark final', sub: final ? 'It is frozen now' : 'Freezes the trial until it is reopened' },
       { key: 'zoom', label: 'Zoom to' }, { key: 'rename', label: 'Rename…' },
@@ -693,6 +716,7 @@ export function setupTrials(app) {
     }
     else if (key === 'export') exportSheet(fieldId);
     else if (key === 'machine') machineSheet(fieldId);
+    else if (key === 'fit') fitSheet(fieldId);
     else if (key === 'history') historySheet(fieldId);
     else if (key === 'final') toggleFinal(fieldId);
     else if (key === 'zoom') { mapview.fit(mapview.fieldExtent(fieldId)); app.closeLayerSheet(); }
@@ -706,5 +730,5 @@ export function setupTrials(app) {
   /** The map reports what was done to the frame of the trial being moved. */
   const frame = { edit: (c) => active?.edit(c), pivot: (c) => active?.pivot(c), live: (c) => active?.live(c) };
 
-  return { load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
+  return { fitSheet, load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
 }
