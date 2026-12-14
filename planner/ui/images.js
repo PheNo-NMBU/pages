@@ -127,7 +127,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     if (!toMake.length) {       // the file carries its own small levels: nothing to make, nothing to wait for
       const done = await prepareImage(file, id).promise;
       await finish(done);
-      toast(`${file.name} is on the map at full resolution, read straight from your file.${laterHint(handle)}`, handle ? '' : 'warn');
+      toast(`${file.name} is on the map at full resolution, read straight from your file.${laterHint(handle)}`);
       return;
     }
 
@@ -156,7 +156,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
         finished = true;
         await finish(done);
         sheet.close();
-        toast(`${file.name} is on the map at full resolution. Small levels made in ${fmtTime(done.ms)} (${fmtBytes(done.bytes)}).${laterHint(handle)}`, handle ? '' : 'warn');
+        toast(`${file.name} is on the map at full resolution. Small levels made in ${fmtTime(done.ms)} (${fmtBytes(done.bytes)}).${laterHint(handle)}`);
       }).catch((ex) => {
         finished = true;
         if (ex.name === 'Cancelled') { sheet.close(); toast(`${file.name}: cancelled. Nothing was kept.`, 'warn'); return; }

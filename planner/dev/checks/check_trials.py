@@ -5,7 +5,7 @@ import math
 import sys
 import zipfile
 
-from common import DEVICES, browser, finish, open_page, server, shot, stand_in_tiles
+from common import DEVICES, SHOTS, browser, finish, open_page, server, shot, stand_in_tiles
 
 errors = []
 TRACE = '-v' in sys.argv
@@ -477,6 +477,47 @@ with server() as base, browser() as b:
         assert 'needs 50.00 m to lift and lower' in page.inner_text('#fit-list') and 'Mark a field outline' in page.inner_text('#fit-list')
         page.wait_for_timeout(500)
         shot(page, f'trial-machine-fit-{device}')
+        page.click('.sheet [aria-label="Close"]')
+
+        print('after sowing: a drone picture against the plan', flush=True) if TRACE else None
+        # after sowing: a picture with the plots sown 0.3 m further along than the plan and one plot left bare
+        # (the plots of this trial touch side by side, so only a shift along them can show)
+        from PIL import Image, ImageDraw
+        info = page.evaluate("""id => { const s = planner.store.get(), f = s.ws.fields[id];
+          return { zone: f.trial.record.zone, plots: planner.shapes()[id][0].features.filter(p => !p.removed).map(p => ({ id: p.id, coords: p.coords })) }; }""", fid)
+        xs = [c[0] for q in info['plots'] for c in q['coords']]; ys = [c[1] for q in info['plots'] for c in q['coords']]
+        res, e0, n1 = 0.05, math.floor(min(xs)) - 3, math.ceil(max(ys)) + 3
+        w, hgt = int((max(xs) + 3 - e0) / res), int((n1 - (min(ys) - 3)) / res)
+        img = Image.new('RGB', (w, hgt), (120, 95, 80)); dr = ImageDraw.Draw(img)
+        bare = info['plots'][len(info['plots']) // 2]['id']
+        c0 = info['plots'][0]['coords']; ln = math.hypot(c0[0][0] - c0[3][0], c0[0][1] - c0[3][1])
+        de, dn = 0.3 * (c0[0][0] - c0[3][0]) / ln, 0.3 * (c0[0][1] - c0[3][1]) / ln
+        for q in info['plots']:
+            if q['id'] != bare:
+                dr.polygon([((c[0] + de - e0) / res, (n1 - c[1] - dn) / res) for c in q['coords']], fill=(60, 140, 50))
+        tif = os.path.join(SHOTS, 'sown.tif')
+        img.save(tif, compression='tiff_lzw', tiffinfo={33550: (res, res, 0.0), 33922: (0.0, 0.0, 0.0, float(e0), float(n1), 0.0),
+                                                           34735: (1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, info['zone'])})
+        n_img = page.evaluate("planner.store.get().images.length")
+        page.set_input_files('#file-images', tif)
+        page.wait_for_function(f"planner.store.get().images.length === {n_img + 1}", timeout=120000)
+        page.wait_for_selector('.sheet', state='detached')
+        page.evaluate("document.querySelectorAll('.toast').forEach((t) => t.remove())")
+        page.evaluate("id => { planner.trials.flightSheet(id); }", fid)
+        page.click('#fl-go')
+        page.wait_for_selector('#fl-list li')
+        text = page.inner_text('#fl-list')
+        assert '1 plot is thin' in text and 'The sown plots seem to lie' in text, text
+        import re
+        got = {m.group(2): float(m.group(1)) * (1 if m.group(2) in ('east', 'north') else -1) for m in re.finditer(r'([0-9.]+) m (east|west|north|south)', text)}
+        ge, gn = got.get('east', got.get('west', 0)), got.get('north', got.get('south', 0))
+        assert math.hypot(ge - de, gn - dn) <= 0.12, (text, de, dn)
+        page.wait_for_timeout(500)
+        shot(page, f'trial-after-sowing-{device}')
+        page.click('#fl-keep')
+        page.wait_for_function("id => planner.store.get().ws.fields[id].trial.data.columns.includes('GREEN_PCT')", arg=fid)
+        kept = page.evaluate("id => Object.values(planner.store.get().ws.fields[id].trial.data.plots).filter(d => d.attrs && d.attrs.GREEN_PCT !== undefined).length", fid)
+        assert kept == len(info['plots']), (kept, len(info['plots']))
         page.click('.sheet [aria-label="Close"]')
 
         print('final: frozen until reopened with a note', flush=True) if TRACE else None
