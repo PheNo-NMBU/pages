@@ -10,5 +10,6 @@ Each tool lives in its own folder and uses only relative links, so it also runs 
 ## Rules for this repo
 
 - No build step: what is in the folder is what is served.
+- Workflow actions must be pinned to a full commit id (organisation rule); keep the version as a comment.
 - Never commit real project files, real data or personal names. Samples and tests use invented names.
 - Each tool has unit tests and browser checks; both run on every push (`.github/workflows/`).
