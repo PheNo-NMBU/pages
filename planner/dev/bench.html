@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>conversion bench</title>
+<input id="f" type="file">
+<pre id="out"></pre>
+<script type="module">
+import { convertImage, fingerprint, hasTiles, openTiles, removeImage, storageEstimate } from '../imagestore.js';
+window.bench = { convertImage, fingerprint, hasTiles, openTiles, removeImage, storageEstimate };
+window.run = async () => {
+  const file = document.querySelector('#f').files[0];
+  const id = await fingerprint(file);
+  let last = 0;
+  const job = convertImage(file, id, { onProgress: (p) => { last = p.done; } });
+  const done = await job.promise;
+  const tiles = await openTiles(id);
+  const blob = tiles.tile(tiles.meta.levels.length - 1, 0, 0);
+  const bmp = await createImageBitmap(blob);
+  return { id, ...done, top: [bmp.width, bmp.height], last, est: await storageEstimate() };
+};
+</script>

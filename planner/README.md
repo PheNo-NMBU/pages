@@ -1,0 +1,63 @@
+# Field planner (web): map view
+
+Field layers and the user's own orthomosaics on one map, grouped by season. Runs in the browser; files are read on the device.
+
+Built so far: the map view. Not built yet: placing trials (Place, Label, Export).
+
+## What it does
+
+- **Layers:** MiniGIS projects (`.mgis2x`), GeoJSON and KML. A project becomes one season; its plots are grouped with their AB lines.
+- **Seasons:** one switch per season, per layer type (plots, lines, AB lines, points, labels) and per field. Create, rename, reorder, remove; move fields between seasons.
+- **Style per season:** one colour or separate colours for plots, lines and points; fill on or off with opacity; widths, point shape, label text and size.
+- **Orthomosaics:** 8-bit GeoTIFF or BigTIFF (grey, RGB, RGBA; none, LZW, Deflate, PackBits, JPEG; strips or tiles). Converted once in a background worker into a tile pyramid kept in the browser. The same file is recognised and shown at once next time. An entry stays until removed. The original is only read.
+- **Background:** Kartverket topographic or greyscale, OpenStreetMap, or none (`config.json`). With none, nothing is requested from the internet.
+- **Workspace file:** seasons, fields and styles as one JSON file, to keep or to move to another device. Images are not in it.
+
+## Run it
+
+Online at the Pages address of this repo, folder `planner/`. After one visit it opens with no connection.
+Locally: in the repo root, `python -m http.server 8000`, then open `http://localhost:8000/planner/`.
+It cannot run from a file on disk: converted images need the browser's private storage, which a page opened from disk does not get.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `tiff.js` | Reads TIFF headers, position and one block at a time |
+| `pyramid.js` | Tile pyramid maths and the streaming reducer |
+| `convert.worker.js` | Background conversion into browser storage |
+| `imagestore.js`, `db.js` | Image catalogue, converted tiles, saved workspace |
+| `model.js` | Seasons, fields, styles, workspace file (pure) |
+| `importers.js` | GeoJSON and KML to plain features |
+| `crs.js`, `mapview.js` | Coordinate systems and the map (OpenLayers) |
+| `ui/app.js`, `planner.css` | The page |
+| `vendor/` | OpenLayers 10.10.0 full build, unchanged, with its licence |
+| `../mgis2x/` | Shared: project reader, UTM code, field grouping, sheets, store, base styles |
+| `tests/`, `tests/fixtures/` | Unit tests and small test images (`dev/make-fixtures.py` writes them) |
+| `dev/checks/` | Browser checks at phone, tablet and desktop size |
+| `dev/bench.html` | Times a conversion of a file you pick |
+
+## Before every push
+
+```
+node --test tests/*.mjs
+for f in dev/checks/check_*.py; do python $f || break; done
+```
+
+The checks need Python with Playwright, Pillow, tifffile and numpy, and Chrome or Chromium. Look at the screenshots (temp folder `planner-shots`).
+When a file is added, list it in `FILES` in `sw.js`; the offline check fails if one is missing.
+
+## Measured
+
+Conversion in headless Chrome on two CPU cores, no graphics card: 3 to 4 million pixels per second.
+A 20,000 × 16,000 image (899 MB, Deflate) took 82 s and its copy is 152 MB. Larger files were not tried here.
+
+## Limits and not checked
+
+- Not checked: real orthomosaics, a 5 GB file, real background tiles (the checks use stand-in tiles), a real phone, Firefox, Safari.
+- 16-bit, multispectral and index images are refused with a message. A `.tfw` file beside an image is not read.
+- An image stored as one piece (a single strip) larger than 1 GB decoded is refused.
+- ETRS89 and WGS 84 are drawn as equal; a mix shows a warning on the image.
+- Background tiles are web-mercator tiles re-projected to the map's UTM zone, so map text is slightly soft.
+- Seasons and images are reordered with Move up / Move down, not by dragging.
+- Clearing the site data in the browser removes converted images, seasons and styles.

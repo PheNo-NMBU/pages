@@ -1,0 +1,33 @@
+// Network first with a short limit, then the saved copy. Map background tiles come from other
+// sites and are not handled here.
+const CACHE = 'planner-v1';
+const FILES = ['./', 'index.html', 'planner.css', 'manifest.json', 'config.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
+  'vendor/ol.js', 'vendor/ol.css', 'tiff.js', 'pyramid.js', 'convert.worker.js', 'imagestore.js', 'db.js', 'model.js', 'importers.js', 'crs.js', 'mapview.js', 'ui/app.js',
+  '../mgis2x/styles.css', '../mgis2x/pbwire.js', '../mgis2x/reader.js', '../mgis2x/utm.js', '../mgis2x/groups.js', '../mgis2x/sample.js', '../mgis2x/exporter.js',
+  '../mgis2x/kml.js', '../mgis2x/outline.js', '../mgis2x/ui/store.js', '../mgis2x/ui/dom.js', '../mgis2x/ui/sheet.js', '../mgis2x/ui/gestures.js'];
+const LIMIT_MS = 3000;
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('planner-') && k !== CACHE).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), LIMIT_MS);
+      const res = await fetch(e.request, { signal: ctl.signal, cache: 'no-cache' });
+      clearTimeout(timer);
+      if (res.ok) cache.put(e.request, res.clone());
+      return res;
+    } catch {
+      return (await cache.match(e.request, { ignoreSearch: true })) || Response.error();
+    }
+  })());
+});

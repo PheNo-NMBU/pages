@@ -1,0 +1,635 @@
+// Field planner: the map view. One store holds the state; render() draws the panel and
+// tells the map what to show. Shapes of fields are kept beside the store (they are large).
+
+import { createStore, loadPref, savePref } from '../../mgis2x/ui/store.js';
+import { $, download, esc, h } from '../../mgis2x/ui/dom.js';
+import { chooseFrom, openSheet, topSheet } from '../../mgis2x/ui/sheet.js';
+import { installGestures } from '../../mgis2x/ui/gestures.js';
+import { readProject, ProjectError } from '../../mgis2x/reader.js';
+import { epsgInfo } from '../../mgis2x/utm.js';
+import { sampleProject } from '../../mgis2x/sample.js';
+import { timeStamp } from '../../mgis2x/exporter.js';
+import * as M from '../model.js';
+import { ImportError, parseGeoJSON, parseKML } from '../importers.js';
+import { TiffError, openTiff } from '../tiff.js';
+import { ZONE_CHOICES, conversionName, datumOf, zoneFor, zoneName } from '../crs.js';
+import { createMapView } from '../mapview.js';
+import { dbAll, dbClear, dbDelete, dbGet, dbPut } from '../db.js';
+import { convertImage, fingerprint, hasTiles, keepStorage, listImages, openTiles, removeImage, saveImage, storageEstimate } from '../imagestore.js';
+
+export const APP_VERSION = '0.1.0';
+const BYTES_PER_PIXEL = 0.5;   // measured size of the converted copy, for the estimate shown before converting
+const DEFAULT_BACKGROUNDS = [];
+
+const store = createStore({
+  ws: M.emptyWorkspace(), images: [], expanded: new Set(), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
+  theme: loadPref('theme', 'device'), size: loadPref('size', 'auto'), motion: loadPref('motion', 'full'),
+});
+const S = () => store.get();
+let shapes = {};                  // field id -> [{features}] per layer
+const tilesById = new Map();      // image id -> opened converted copy
+let layerSheet = null;
+const wide = () => matchMedia('(min-width: 1000px)').matches;
+
+const mapview = createMapView($('#map'), { onTap: (hit) => { if (hit) featureSheet(hit); } });
+
+// ---- small helpers ---------------------------------------------------------------------
+
+const fmtInt = (n) => Math.round(n).toLocaleString('en-GB');
+function fmtBytes(n) {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
+  if (n >= 1e6) return `${Math.round(n / 1e6)} MB`;
+  return `${Math.max(1, Math.round(n / 1e3))} kB`;
+}
+
+function toast(text, kind = '', stay = kind === 'bad') {
+  const el = h('div', { class: `toast ${kind}`, role: kind === 'bad' ? 'alert' : 'status' }, h('span', {}, text),
+    h('button', { class: 'iconbtn', 'aria-label': 'Dismiss', onclick: () => el.remove() }, '✕'));
+  $('#toasts').append(el);
+  if (!stay) setTimeout(() => el.remove(), kind === 'warn' ? 9000 : 4500);
+  return el;
+}
+
+/** A list of choices in a sheet; resolves with the chosen key, or null when closed. */
+function ask(title, options, value = '') {
+  return new Promise((resolve) => {
+    let picked = null;
+    const sheet = openSheet({ title, onClose: () => resolve(picked),
+      body: h('div', {}, options.map((o) => h('button', { class: `choice${o.danger ? ' danger' : ''}`, 'data-key': o.key, role: 'menuitem',
+        'aria-checked': value && o.key === value ? 'true' : null,
+        onclick: () => { picked = o.key; sheet.close(); } }, h('span', {}, h('div', {}, o.label), o.sub ? h('div', { class: 'sub' }, o.sub) : null)))) });
+  });
+}
+
+function confirmSheet(title, text, yesLabel) {
+  return new Promise((resolve) => {
+    let yes = false;
+    const sheet = openSheet({ title, onClose: () => resolve(yes), body: h('p', {}, text),
+      foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', id: 'confirm-yes', onclick: () => { yes = true; sheet.close(); } }, yesLabel)] });
+  });
+}
+
+function nameSheet(title, initial, saveLabel = 'Save') {
+  return new Promise((resolve) => {
+    let result = null;
+    const input = h('input', { class: 'textfield', type: 'text', value: initial, maxlength: '60', 'aria-label': title, id: 'name-input' });
+    const done = () => { result = input.value.trim() || null; sheet.close(); };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(); });
+    const sheet = openSheet({ title, onClose: () => resolve(result), body: input,
+      foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'name-save', onclick: done }, saveLabel)] });
+    input.focus(); input.select();
+  });
+}
+
+const pickZone = (title, current) => ask(title, ZONE_CHOICES.map((c) => ({ key: String(c), label: zoneName(c), sub: `EPSG ${c}` })), current ? String(current) : '').then((k) => (k ? Number(k) : null));
+
+// ---- saving ------------------------------------------------------------------------------
+
+let saveTimer = 0;
+function setWs(ws, { style = false } = {}) {
+  store.set({ ws, styleVersion: S().styleVersion + (style ? 1 : 0) });
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => dbPut('kv', { id: 'workspace', value: S().ws }).catch(() => toast('Could not save the workspace in this browser.', 'bad')), 400);
+}
+
+async function setImage(id, patch) {
+  const images = S().images.map((r) => (r.id === id ? { ...r, ...patch } : r));
+  store.set({ images });
+  await saveImage(images.find((r) => r.id === id));
+}
+
+// ---- adding layers ---------------------------------------------------------------------------
+
+function adoptZone(ws, epsg, firstCoord) {
+  if (ws.zone) return ws;
+  const info = epsgInfo(epsg);
+  if (info?.kind === 'utm') return { ...ws, zone: epsg };
+  if (info?.kind === 'lonlat' && firstCoord) return { ...ws, zone: zoneFor(firstCoord[0], firstCoord[1]) };
+  return ws;
+}
+
+async function addFieldsToGroup(items, groupName, askGroup) {
+  let ws = S().ws, groupId = null;
+  if (askGroup && ws.groups.length) {
+    const key = await ask('Add to which season?', [{ key: '+new', label: `New season: ${groupName}` }, ...ws.groups.map((g) => ({ key: g.id, label: g.name, sub: `${g.fields.length} field${g.fields.length === 1 ? '' : 's'}` }))]);
+    if (!key) return null;
+    ws = S().ws;
+    if (key !== '+new') groupId = key;
+  }
+  if (!groupId) { ws = M.addGroup(ws, groupName); groupId = ws.groups.at(-1).id; }
+  for (const it of items) { shapes[it.field.id] = it.shapes; await dbPut('fields', { id: it.field.id, layers: it.shapes }); }
+  ws = M.addFields(ws, groupId, items.map((it) => it.field));
+  const first = items[0];
+  ws = adoptZone(ws, first.field.epsg, first.shapes[0].features[0].coords[0]);
+  store.set({ expanded: new Set([...S().expanded, groupId]), shapesVersion: S().shapesVersion + 1 });
+  setWs(ws);
+  const ids = items.map((it) => it.field.id);
+  setTimeout(() => {
+    const ex = ol.extent.createEmpty();
+    for (const id of ids) { const e = mapview.fieldExtent(id); if (e) ol.extent.extend(ex, e); }
+    if (!ol.extent.isEmpty(ex)) mapview.fit(ex);
+  }, 60);
+  return ws.groups.find((g) => g.id === groupId);
+}
+
+async function supportedEpsg(epsg, name) {
+  if (epsgInfo(epsg)) return epsg;
+  const picked = await pickZone(epsg ? `${name}: EPSG ${epsg} cannot be converted here. Which system is it really?` : `Coordinate system of ${name}`);
+  if (!picked) toast(`${name} was not added: its coordinate system is not set.`, 'warn');
+  return picked;
+}
+
+async function importLayerFiles(files) {
+  for (const file of files) {
+    const name = file.name, base = name.replace(/\.[^.]+$/, ''), ext = name.split('.').pop().toLowerCase();
+    try {
+      if (ext === 'mgis2x') {
+        const project = readProject(new Uint8Array(await file.arrayBuffer()), name);
+        const epsg = await supportedEpsg(project.epsg, name);
+        if (!epsg) continue;
+        const items = M.fieldsFromProject(project, epsg, name);
+        if (!items.length) { toast(`${name}: no layers with shapes.`, 'warn'); continue; }
+        const g = await addFieldsToGroup(items, project.name || base, false);
+        toast(`Added ${items.length} field${items.length === 1 ? '' : 's'} as season "${g.name}".`);
+      } else {
+        const text = await file.text();
+        if (ext !== 'kml' && text.includes(`"${M.WORKSPACE_SCHEMA}"`)) { await openWorkspaceText(text); continue; }
+        const parsed = ext === 'kml' ? parseKML(new DOMParser().parseFromString(text, 'application/xml'), base) : parseGeoJSON(text, base);
+        const epsg = await supportedEpsg(parsed.epsg, name);
+        if (!epsg) continue;
+        parsed.epsg = epsg;
+        const item = M.fieldFromLayers(base, parsed, name);
+        const g = await addFieldsToGroup([item], 'Layers', true);
+        if (!g) continue;
+        const n = item.field.layers.reduce((a, l) => a + l.count, 0);
+        toast(`Added ${name} (${n} shape${n === 1 ? '' : 's'}) to "${g.name}".` + (parsed.skipped ? ` ${parsed.skipped} without a usable shape left out.` : ''), parsed.skipped ? 'warn' : '');
+      }
+    } catch (ex) {
+      toast(`${name}: ${ex instanceof ProjectError || ex instanceof ImportError ? ex.message : `could not be read (${ex.message})`}`, 'bad');
+    }
+  }
+}
+
+// ---- adding images ---------------------------------------------------------------------------------
+
+async function showImage(id) {
+  if (!tilesById.has(id)) tilesById.set(id, await openTiles(id));
+}
+
+async function addImageFiles(files) {
+  for (const file of files) {
+    try { await addImage(file); } catch (ex) { toast(`${file.name}: ${ex.message}`, 'bad'); }
+  }
+}
+
+async function addImage(file, expectId = null) {
+  const id = await fingerprint(file);
+  if (expectId && id !== expectId) { toast(`${file.name} is not the file this entry was made from (name, size, date or content differ).`, 'bad'); return; }
+  const known = S().images.find((r) => r.id === id);
+  if (known && await hasTiles(id)) {
+    await showImage(id);
+    await setImage(id, { visible: true, status: 'ready' });
+    toast(`${file.name} is already converted: shown at once.`);
+    setTimeout(() => mapview.fit(mapview.imageExtent(id)), 60);
+    return;
+  }
+  const read = async (off, len) => new Uint8Array(await file.slice(off, off + len).arrayBuffer());
+  const tiff = await openTiff(read, file.size, { decodeJpeg: async () => new Uint8ClampedArray(0) }).catch((ex) => { throw ex instanceof TiffError ? ex : new Error(`could not be read (${ex.message})`); });
+  if (tiff.geo.problem) throw new Error(tiff.geo.problem);
+  const epsg = known?.geo?.epsg || await supportedEpsg(tiff.geo.epsg, file.name);
+  if (!epsg) return;
+  const estimate = tiff.width * tiff.height * BYTES_PER_PIXEL, space = await storageEstimate();
+  const free = space.quota ? space.quota - space.used : Infinity;
+  const facts = `${fmtInt(tiff.width)} × ${fmtInt(tiff.height)} pixels, ${fmtBytes(file.size)}, ${tiff.compression === 'none' ? 'not packed' : `${tiff.compression} packed`}, ${zoneName(epsg)}.`;
+
+  await new Promise((resolve) => {
+    let job = null, finished = false;
+    const status = h('p', { class: 'note', id: 'convert-status' }, `The copy for the map will take about ${fmtBytes(estimate)}` + (Number.isFinite(free) ? `; ${fmtBytes(free)} is free.` : '.') + ' Your file is only read, never changed.');
+    const bar = h('div', { class: 'bar', hidden: true }, h('i'));
+    const go = h('button', { class: 'btn primary', id: 'convert-go', disabled: estimate > free }, known ? 'Convert again' : 'Convert');
+    const cancel = h('button', { class: 'btn', id: 'convert-cancel', onclick: () => { if (job && !finished) { cancel.disabled = true; job.cancel(); } else sheet.close(); } }, 'Cancel');
+    if (estimate > free) { status.className = 'note bad'; status.textContent = `Not enough space in this browser: the copy needs about ${fmtBytes(estimate)}, ${fmtBytes(free)} is free. Remove an image you no longer need.`; }
+    const sheet = openSheet({ title: file.name, onClose: () => { if (job && !finished) job.cancel(); resolve(); },
+      body: [h('p', {}, facts), tiff.notes.length ? h('p', { class: 'muted' }, tiff.notes.join(' ')) : null, bar, status], foot: [cancel, go] });
+    go.addEventListener('click', async () => {
+      go.disabled = true; bar.hidden = false;
+      status.className = 'note'; status.textContent = 'Reading the image…';
+      keepStorage();
+      const t0 = Date.now();
+      job = convertImage(file, id, { onProgress: (p) => {
+        bar.firstChild.style.width = `${(p.done * 100).toFixed(1)}%`;
+        const secs = (Date.now() - t0) / 1000, left = p.done > 0.03 ? secs * (1 - p.done) / p.done : null;
+        status.textContent = `${Math.round(p.done * 100)} % · ${fmtBytes(p.bytes)} written` + (left !== null ? ` · about ${left > 90 ? `${Math.round(left / 60)} min` : `${Math.max(1, Math.round(left))} s`} left` : '');
+      } });
+      try {
+        const done = await job.promise;
+        finished = true;
+        const order = Math.min(0, ...S().images.map((r) => r.order ?? 0)) - 1;
+        const rec = { ...(known || { added: new Date().toISOString(), visible: true, opacity: 100, order }), id, name: file.name, size: file.size, lastModified: file.lastModified,
+          width: done.width, height: done.height, geo: { ...done.geo, epsg, epsgInFile: tiff.geo.epsg }, bytes: done.bytes, ms: done.ms, packing: tiff.compression, notes: done.notes, status: 'ready', visible: true };
+        await saveImage(rec);
+        tilesById.delete(id);
+        await showImage(id);
+        const info = epsgInfo(epsg);
+        let ws = S().ws;
+        if (!ws.zone) { ws = { ...ws, zone: info.kind === 'utm' ? epsg : zoneFor(done.geo.originX, done.geo.originY) }; setWs(ws); }
+        store.set({ images: (await listImages()) });
+        sheet.close();
+        toast(`${file.name} converted in ${done.ms >= 90000 ? `${Math.round(done.ms / 60000)} min` : `${Math.max(1, Math.round(done.ms / 1000))} s`}: ${fmtBytes(done.bytes)}.`);
+        setTimeout(() => mapview.fit(mapview.imageExtent(id)), 60);
+      } catch (ex) {
+        finished = true;
+        if (ex.name === 'Cancelled') { sheet.close(); toast(`${file.name}: conversion cancelled. Nothing was kept.`, 'warn'); return; }
+        bar.hidden = true; go.disabled = false; cancel.disabled = false;
+        status.className = 'note bad'; status.textContent = ex.message;
+      }
+    });
+  });
+}
+
+// ---- workspace file ---------------------------------------------------------------------------------
+
+async function openWorkspaceText(text) {
+  const parsed = M.parseWorkspace(text);
+  if (S().ws.groups.length && !(await confirmSheet('Open the workspace file?', 'The seasons and fields shown now are replaced by those in the file. Your images stay.', 'Replace'))) return;
+  await dbClear('fields');
+  shapes = parsed.shapes;
+  for (const [id, layers] of Object.entries(shapes)) await dbPut('fields', { id, layers });
+  store.set({ shapesVersion: S().shapesVersion + 1, expanded: new Set() });
+  setWs(parsed.workspace, { style: true });
+  toast(`Workspace opened: ${parsed.workspace.groups.length} season${parsed.workspace.groups.length === 1 ? '' : 's'}.`);
+  setTimeout(() => mapview.fit(mapview.allExtent()), 80);
+}
+
+function saveWorkspace() {
+  const name = `planner-workspace_${timeStamp(new Date())}.json`;
+  download(name, M.serializeWorkspace(S().ws, shapes), 'application/json');
+  toast(`Saved ${name} to your downloads. Images are not in the file; add them again on another device.`);
+}
+
+// ---- drawing the panel ------------------------------------------------------------------------------------
+
+const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const sw = (on, act, id, label, extra = '') => `<button class="switch" role="switch" aria-checked="${on}" data-act="${act}" data-id="${esc(id)}" ${extra} aria-label="${esc(label)}"><i></i></button>`;
+const KIND_NOUN = { plots: 'plot', ab: 'AB line', lines: 'line', points: 'point', labels: 'label' };
+
+function fieldSub(field) {
+  return field.layers.map((l) => `${l.count} ${KIND_NOUN[l.kind]}${l.count === 1 ? '' : 's'}`).join(', ');
+}
+
+function panelHtml() {
+  const s = S(), ws = s.ws;
+  let out = `<div class="psum" id="psum">${esc(M.summary(ws, s.images))}</div>`;
+  out += '<div class="psec"><h3>Seasons</h3><button class="btn small" data-act="new-group">New season</button></div>';
+  if (!ws.groups.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
+  for (const g of ws.groups) {
+    const open = s.expanded.has(g.id);
+    out += `<div class="prow" data-group="${esc(g.id)}">${sw(g.visible, 'g-toggle', g.id, `Show ${g.name}`)}
+      <button class="grow" data-act="g-style" data-id="${esc(g.id)}" title="Colours and labels"><i class="swatch" style="background:${esc(g.style.color)}"></i><span><div class="pname">${esc(g.name)}</div><div class="psub">${g.fields.length} field${g.fields.length === 1 ? '' : 's'}</div></span></button>
+      <button class="iconbtn" data-act="g-expand" data-id="${esc(g.id)}" aria-expanded="${open}" aria-label="Show the fields of ${esc(g.name)}">${CHEVRON}</button>
+      <button class="iconbtn" data-act="g-menu" data-id="${esc(g.id)}" aria-label="More for ${esc(g.name)}">⋯</button></div>`;
+    if (open) {
+      out += `<div class="ptypes" data-types="${esc(g.id)}">${M.TYPE_SWITCHES.map((t) => `<button class="chip" aria-pressed="${g.types[t.key]}" data-act="t-toggle" data-id="${esc(g.id)}" data-type="${t.key}">${t.label}</button>`).join('')}</div>`;
+      for (const id of g.fields) {
+        const f = ws.fields[id];
+        if (!f) continue;
+        out += `<div class="prow sub" data-field="${esc(id)}">${sw(f.visible, 'f-toggle', id, `Show ${f.name}`)}
+          <button class="grow" data-act="f-zoom" data-id="${esc(id)}" title="Zoom to this field"><span><div class="pname">${esc(f.name)}</div><div class="psub">${esc(fieldSub(f))}</div></span></button>
+          <button class="iconbtn" data-act="f-menu" data-id="${esc(id)}" aria-label="More for ${esc(f.name)}">⋯</button></div>`;
+      }
+      if (!g.fields.length) out += '<div class="pnote">No fields in this season yet.</div>';
+    }
+  }
+  out += '<div class="psec"><h3>My images</h3><button class="btn small" data-act="add-images">Add image</button></div>';
+  if (!s.images.length) out += '<div class="pnote">Orthomosaics (GeoTIFF) are converted once and then stay here until you remove them.</div>';
+  for (const r of s.images) {
+    const missing = r.status === 'missing';
+    const mix = ws.zone && datumOf(r.geo.epsg) && datumOf(ws.zone) && datumOf(r.geo.epsg) !== datumOf(ws.zone);
+    out += `<div class="prow" data-image="${esc(r.id)}">${sw(r.visible !== false && !missing, 'i-toggle', r.id, `Show ${r.name}`, missing ? 'disabled' : '')}
+      <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="Zoom to this image"><span><div class="pname">${esc(r.name)}</div>
+        <div class="psub">${fmtInt(r.width)} × ${fmtInt(r.height)} · ${esc(zoneName(r.geo.epsg))}</div>
+        ${missing ? '<div class="pwarn">File needed again: the converted copy is gone from this browser.</div>' : ''}
+        ${mix ? `<div class="pwarn">${datumOf(r.geo.epsg)} image on an ${datumOf(ws.zone)} map: it may sit up to about 0.8 m off.</div>` : ''}</span></button>
+      ${missing ? `<button class="btn small" data-act="i-file" data-id="${esc(r.id)}">Choose the file</button>` : ''}
+      <button class="iconbtn" data-act="i-menu" data-id="${esc(r.id)}" aria-label="More for ${esc(r.name)}">⋯</button></div>`;
+    if (!missing) out += `<div class="prange"><input type="range" min="0" max="100" step="5" value="${r.opacity ?? 100}" data-act="i-opacity" data-id="${esc(r.id)}" aria-label="Opacity of ${esc(r.name)}"><span>${r.opacity ?? 100} %</span></div>`;
+  }
+  out += '<div class="psec"><h3>Background</h3></div><div class="bgchips" role="radiogroup" aria-label="Background map">';
+  for (const b of [...s.backgrounds, { id: 'none', name: 'None' }]) out += `<button class="chip" role="radio" aria-checked="${ws.background === b.id}" data-act="bg" data-id="${esc(b.id)}">${esc(b.name)}</button>`;
+  out += `</div><div class="pnote">${ws.background === 'none' ? 'No background: nothing is requested from the internet.' : 'The background comes from the internet; the map service sees which area you look at. Your files do not leave this device.'}</div>`;
+  out += `<div class="psec"><h3>Map coordinate system</h3></div><div class="bgchips"><button class="btn" data-act="zone">${esc(zoneName(ws.zone))}${ws.zone ? ` (EPSG ${ws.zone})` : ''}</button></div>`;
+  return out;
+}
+
+function render() {
+  const s = S(), root = document.documentElement;
+  if (s.theme === 'device') root.removeAttribute('data-theme'); else root.dataset.theme = s.theme;
+  if (s.size === 'auto') root.removeAttribute('data-size'); else root.dataset.size = s.size;
+  root.dataset.motion = s.motion;
+  if (!s.ready) return;
+  const ws = s.ws;
+  $('#subtitle').textContent = ws.groups.length || s.images.length ? M.summary(ws, s.images) : 'Field layers and your images on one map';
+  $('#empty').hidden = !!(ws.groups.length || s.images.length);
+  $('#btn-fit').hidden = !(ws.groups.length || s.images.length);
+
+  mapview.setZone(ws.zone || 25832);
+  const bg = s.backgrounds.find((b) => b.id === ws.background);
+  if (render.bg !== (bg?.id || 'none')) { render.bg = bg?.id || 'none'; mapview.setBackground(bg || null); }
+  mapview.syncImages(s.images.filter((r) => r.status !== 'missing'), tilesById);
+  mapview.syncVectors(ws, shapes, s.styleVersion);
+
+  const html = panelHtml();
+  for (const el of [$('#panel'), layerSheet?.panel]) {
+    if (!el) continue;
+    const active = document.activeElement, dragging = active?.dataset?.act === 'i-opacity' && el.contains(active);
+    if (dragging) {   // do not rebuild under a slider being dragged: only update its label
+      active.nextElementSibling.textContent = `${active.value} %`;
+      continue;
+    }
+    const top = el.scrollTop;
+    el.innerHTML = html;
+    el.scrollTop = top;
+  }
+}
+
+// ---- panel actions --------------------------------------------------------------------------------------------
+
+async function panelAction(e) {
+  const t = e.target.closest('[data-act]');
+  if (!t || (e.type === 'click' && t.dataset.act === 'i-opacity')) return;
+  const { act, id } = t.dataset, s = S(), ws = s.ws;
+  if (act === 'g-toggle') setWs(M.toggleGroup(ws, id));
+  else if (act === 'f-toggle') setWs(M.toggleField(ws, id));
+  else if (act === 't-toggle') setWs(M.toggleType(ws, id, t.dataset.type));
+  else if (act === 'g-expand') { const ex = new Set(s.expanded); ex.has(id) ? ex.delete(id) : ex.add(id); store.set({ expanded: ex }); }
+  else if (act === 'g-style') styleSheet(id);
+  else if (act === 'g-menu') groupMenu(id);
+  else if (act === 'f-menu') fieldMenu(id);
+  else if (act === 'f-zoom') { mapview.fit(mapview.fieldExtent(id)); closeLayerSheet(); }
+  else if (act === 'i-toggle') setImage(id, { visible: s.images.find((r) => r.id === id).visible === false });
+  else if (act === 'i-zoom') { mapview.fit(mapview.imageExtent(id)); closeLayerSheet(); }
+  else if (act === 'i-menu') imageMenu(id);
+  else if (act === 'i-file') { pendingImageId = id; $('#file-images').click(); }
+  else if (act === 'bg') setWs({ ...ws, background: id });
+  else if (act === 'add-images') $('#file-images').click();
+  else if (act === 'new-group') { const name = await nameSheet('New season', `Season ${new Date().getFullYear()}`, 'Create'); if (name) setWs(M.addGroup(S().ws, name)); }
+  else if (act === 'zone') { const z = await pickZone('Map coordinate system', ws.zone); if (z && z !== ws.zone) { store.set({ shapesVersion: s.shapesVersion + 1 }); setWs({ ...S().ws, zone: z }); } }
+}
+function panelInput(e) {
+  const t = e.target.closest('[data-act="i-opacity"]');
+  if (t) setImage(t.dataset.id, { opacity: Number(t.value) });
+}
+let pendingImageId = null;
+const closeLayerSheet = () => { if (layerSheet) layerSheet.sheet.close(); };
+
+async function groupMenu(id) {
+  const g = S().ws.groups.find((x) => x.id === id), i = S().ws.groups.indexOf(g), n = S().ws.groups.length;
+  const key = await ask(g.name, [
+    { key: 'style', label: 'Colours and labels…' }, { key: 'rename', label: 'Rename…' }, { key: 'zoom', label: 'Zoom to' },
+    ...(i > 0 ? [{ key: 'up', label: 'Move up', sub: 'Seasons higher in the list are drawn on top' }] : []),
+    ...(i < n - 1 ? [{ key: 'down', label: 'Move down' }] : []),
+    { key: 'remove', label: 'Remove…', danger: true },
+  ]);
+  if (key === 'style') styleSheet(id);
+  else if (key === 'rename') { const name = await nameSheet('Rename season', g.name); if (name) setWs(M.renameGroup(S().ws, id, name)); }
+  else if (key === 'zoom') { const ex = ol.extent.createEmpty(); for (const f of g.fields) { const e = mapview.fieldExtent(f); if (e) ol.extent.extend(ex, e); } if (!ol.extent.isEmpty(ex)) { mapview.fit(ex); closeLayerSheet(); } }
+  else if (key === 'up' || key === 'down') setWs(M.moveGroup(S().ws, id, key === 'up' ? -1 : 1));
+  else if (key === 'remove') {
+    const text = g.fields.length ? `"${g.name}" and its ${g.fields.length} field${g.fields.length === 1 ? '' : 's'} are removed from this app. Files on your disk are not touched.` : `"${g.name}" is removed.`;
+    if (!(await confirmSheet('Remove this season?', text, 'Remove'))) return;
+    const [ws, removed] = M.removeGroup(S().ws, id);
+    for (const f of removed) { delete shapes[f]; await dbDelete('fields', f); }
+    setWs(ws);
+  }
+}
+
+async function fieldMenu(id) {
+  const f = S().ws.fields[id], g = M.groupOfField(S().ws, id);
+  const others = S().ws.groups.filter((x) => x.id !== g.id);
+  const key = await ask(f.name, [{ key: 'zoom', label: 'Zoom to' }, ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
+  if (key === 'zoom') { mapview.fit(mapview.fieldExtent(id)); closeLayerSheet(); }
+  else if (key === 'move') {
+    const to = await ask(`Move "${f.name}" to`, others.map((x) => ({ key: x.id, label: x.name })));
+    if (to) { store.set({ expanded: new Set([...S().expanded, to]) }); setWs(M.moveField(S().ws, id, to), { style: true }); }
+  } else if (key === 'details') {
+    openSheet({ title: f.name, body: [h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, [
+      ['Season', g.name], ['From file', f.source || '-'], ['Coordinate system', `${zoneName(f.epsg)} (EPSG ${f.epsg})`], ['Conversion to the map', conversionName(f.epsg, S().ws.zone)],
+      ...f.layers.map((l) => [l.name, `${l.count} ${KIND_NOUN[l.kind]}${l.count === 1 ? '' : 's'}`]),
+    ].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v))))))] });
+  } else if (key === 'remove') {
+    if (!(await confirmSheet('Remove this field?', `"${f.name}" is removed from this app. The file it came from is not touched.`, 'Remove'))) return;
+    delete shapes[id]; await dbDelete('fields', id);
+    setWs(M.removeField(S().ws, id));
+  }
+}
+
+async function imageMenu(id) {
+  const r = S().images.find((x) => x.id === id), i = S().images.indexOf(r), n = S().images.length;
+  const key = await ask(r.name, [
+    ...(r.status !== 'missing' ? [{ key: 'zoom', label: 'Zoom to' }] : []), { key: 'details', label: 'Details' },
+    ...(i > 0 ? [{ key: 'up', label: 'Move up', sub: 'Images higher in the list are drawn on top' }] : []), ...(i < n - 1 ? [{ key: 'down', label: 'Move down' }] : []),
+    { key: 'remove', label: 'Remove…', danger: true },
+  ]);
+  if (key === 'zoom') { mapview.fit(mapview.imageExtent(id)); closeLayerSheet(); }
+  else if (key === 'details') {
+    openSheet({ title: r.name, body: [h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, [
+      ['Size', `${fmtInt(r.width)} × ${fmtInt(r.height)} pixels`], ['Pixel size on the ground', `${(r.geo.resX * 100).toFixed(2)} cm`], ['Original file', `${fmtBytes(r.size)}, ${r.packing || ''}`],
+      ['Copy for the map', fmtBytes(r.bytes)], ['Added', new Date(r.added).toLocaleString()], ['Coordinate system', `${zoneName(r.geo.epsg)} (EPSG ${r.geo.epsg})${r.geo.epsgInFile ? '' : ', chosen by hand'}`],
+      ['Conversion to the map', conversionName(r.geo.epsg, S().ws.zone)], ...(r.notes?.length ? [['Notes', r.notes.join(' ')]] : []),
+    ].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v)))))), h('p', { class: 'muted' }, 'The copy is for looking at. Your original file is only read and is never changed.')] });
+  } else if (key === 'up' || key === 'down') {
+    const list = S().images.slice(), j = i + (key === 'up' ? -1 : 1);
+    [list[i], list[j]] = [list[j], list[i]];
+    list.forEach((x, k) => { x.order = k; });
+    store.set({ images: list });
+    for (const x of list) await saveImage(x);
+  } else if (key === 'remove') {
+    if (!(await confirmSheet('Remove this image?', `"${r.name}" leaves the list and its converted copy (${fmtBytes(r.bytes)}) is deleted from this browser. Your original file is not touched.`, 'Remove'))) return;
+    await removeImage(id);
+    tilesById.delete(id);
+    store.set({ images: S().images.filter((x) => x.id !== id) });
+  }
+}
+
+// ---- style sheet -------------------------------------------------------------------------------------------------
+
+function seg(label, options, value, onPick) {
+  return h('div', { class: 'field' }, h('div', { class: 'lab' }, label),
+    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label }, options.map((o) =>
+      h('button', { class: 'chip', role: 'radio', 'aria-checked': String(o.key === value), 'data-key': o.key, onclick: () => onPick(o.key) }, o.label))));
+}
+
+function styleSheet(groupId) {
+  let sheet = null;
+  const draw = () => {
+    const g = S().ws.groups.find((x) => x.id === groupId);
+    if (!g) { sheet?.close(); return; }
+    const st = g.style, set = (patch) => { setWs(M.setStyle(S().ws, groupId, patch), { style: true }); draw(); };
+    const colours = (label, value, onPick, idp) => h('div', { class: 'field' }, h('div', { class: 'lab' }, label), h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': label },
+      M.PALETTE.map((c) => h('button', { class: 'sw', role: 'radio', 'aria-checked': String(c === value.toLowerCase()), 'aria-label': c, 'data-colour': c, style: `background:${c}`, onclick: () => onPick(c) })),
+      h('input', { type: 'color', value, 'aria-label': `${label}: any colour`, id: `${idp}-custom`, onchange: (e) => onPick(e.target.value) })));
+    const range = (label, value, min, max, step, unit, onSet, id) => {
+      const out = h('output', {}, `${value}${unit}`);
+      return h('div', { class: 'field' }, h('div', { class: 'lab' }, label), h('div', { class: 'rangerow' },
+        h('input', { type: 'range', min, max, step, value, id, 'aria-label': label, oninput: (e) => { out.textContent = `${e.target.value}${unit}`; }, onchange: (e) => onSet(Number(e.target.value)) }), out));
+    };
+    const e = M.effectiveStyle(g, 'plots'), el = M.effectiveStyle(g, 'lines'), ep = M.effectiveStyle(g, 'points');
+    const prev = `<svg class="styleprev" viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label="How this season is drawn" id="style-preview">
+      <rect x="20" y="12" width="90" height="40" fill="${e.fill || 'none'}" stroke="${e.stroke}" stroke-width="${e.width}"/>
+      <line x1="140" y1="50" x2="220" y2="14" stroke="${el.stroke}" stroke-width="${el.width}" ${el.dash ? 'stroke-dasharray="8 6"' : ''}/>
+      ${ep.shape === 'square' ? `<rect x="${260 - ep.size / 2}" y="${32 - ep.size / 2}" width="${ep.size}" height="${ep.size}" fill="${ep.fill}"/>`
+    : ep.shape === 'triangle' ? `<path d="M260 ${32 - ep.size * 0.7}l${ep.size * 0.6} ${ep.size * 1.1}h-${ep.size * 1.2}z" fill="${ep.fill}"/>` : `<circle cx="260" cy="32" r="${ep.size / 2}" fill="${ep.fill}"/>`}</svg>`;
+    const cols = M.labelColumns(S().ws, g);
+    const labelOptions = [{ key: 'label', label: 'Label in the file', sub: 'the MiniGIS label, or the name' }, { key: 'none', label: 'No text' }, ...cols.map((c) => ({ key: `attr:${c}`, label: `Column ${c}` }))];
+    const curLabel = labelOptions.find((o) => o.key === st.label.source) || labelOptions[0];
+    const sep = st.mode === 'separate';
+    const body = [
+      h('div', { html: prev }),
+      seg('Colours', [{ key: 'one', label: 'One colour for everything' }, { key: 'separate', label: 'Separate for plots, lines, points' }], st.mode, (mode) => set({ mode })),
+      sep ? null : colours('Colour', st.color, (color) => set({ color }), 'all'),
+      h('h3', { class: 'lab' }, 'Plots'),
+      sep ? colours('Plot colour', st.polygon.color, (color) => set({ polygon: { color } }), 'polygon') : null,
+      range('Outline width', st.polygon.width, 1, 6, 1, '', (width) => set({ polygon: { width } }), 'polygon-width'),
+      h('div', { class: 'seg' }, h('button', { class: 'chip', 'aria-pressed': String(st.polygon.fill), id: 'polygon-fill', onclick: () => set({ polygon: { fill: !st.polygon.fill } }) }, 'Fill')),
+      st.polygon.fill ? range('Fill opacity', st.polygon.opacity, 0, 100, 5, ' %', (opacity) => set({ polygon: { opacity } }), 'polygon-opacity') : null,
+      h('h3', { class: 'lab' }, 'Lines'),
+      sep ? colours('Line colour', st.line.color, (color) => set({ line: { color } }), 'line') : null,
+      range('Line width', st.line.width, 1, 6, 1, '', (width) => set({ line: { width } }), 'line-width'),
+      h('div', { class: 'seg' }, h('button', { class: 'chip', 'aria-pressed': String(st.line.dash), id: 'line-dash', onclick: () => set({ line: { dash: !st.line.dash } }) }, 'Dashed'), h('span', { class: 'muted' }, 'AB lines are always dashed')),
+      h('h3', { class: 'lab' }, 'Points'),
+      sep ? colours('Point colour', st.point.color, (color) => set({ point: { color } }), 'point') : null,
+      range('Point size', st.point.size, 4, 16, 1, '', (size) => set({ point: { size } }), 'point-size'),
+      seg('Point shape', M.POINT_SHAPES.map((k) => ({ key: k, label: k[0].toUpperCase() + k.slice(1) })), st.point.shape, (shape) => set({ point: { shape } })),
+      h('h3', { class: 'lab' }, 'Labels'),
+      h('button', { class: 'btn pick', id: 'label-source', onclick: () => chooseFrom({ title: 'Text on each plot', options: labelOptions, value: curLabel.key, onPick: (source) => set({ label: { source } }) }) }, curLabel.label),
+      range('Text size', st.label.size, 9, 20, 1, ' px', (size) => set({ label: { size } }), 'label-size'),
+      h('p', { class: 'muted' }, 'Text shows when plots are large enough on screen, and only while "Labels" is on for this season.'),
+    ];
+    if (sheet) { const top = sheet.body.scrollTop; sheet.body.replaceChildren(...body.filter(Boolean)); sheet.body.scrollTop = top; }
+    else sheet = openSheet({ title: `${g.name}: colours and labels`, body: body.filter(Boolean) });
+  };
+  draw();
+}
+
+// ---- other sheets -----------------------------------------------------------------------------------------------------
+
+function featureSheet(hit) {
+  const f = S().ws.fields[hit.fieldId];
+  if (!f) return;
+  const feat = shapes[hit.fieldId]?.[hit.layer]?.features[hit.index], layer = f.layers[hit.layer], g = M.groupOfField(S().ws, hit.fieldId);
+  if (!feat) return;
+  const rows = [['Field', f.name], ['Season', g?.name || ''], ['Layer', layer.name], ...Object.entries(feat.attrs || {}).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])];
+  openSheet({ title: feat.label || `${layer.name} ${hit.index + 1}`, body: [h('div', { class: 'tablewrap', 'data-own-touch': true, id: 'feature-table' }, h('table', {}, rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v))))),
+    h('p', { class: 'muted' }, 'Layers from files are shown as they are; they cannot be moved or changed here.')] });
+}
+
+function addSheet() {
+  const act = (fn) => () => { sheet.close(); fn(); };
+  const sheet = openSheet({ title: 'Add to the map', body: h('div', {},
+    h('button', { class: 'choice', id: 'add-layers', onclick: act(() => $('#file-layers').click()) }, h('span', {}, h('div', {}, 'Layers or a project…'), h('div', { class: 'sub' }, 'MiniGIS project (.mgis2x), GeoJSON, KML'))),
+    h('button', { class: 'choice', id: 'add-images', onclick: act(() => $('#file-images').click()) }, h('span', {}, h('div', {}, 'Orthomosaics…'), h('div', { class: 'sub' }, 'GeoTIFF, 8-bit colour. Converted once, then kept'))),
+    h('button', { class: 'choice', id: 'add-workspace', onclick: act(() => $('#file-workspace').click()) }, h('span', {}, h('div', {}, 'Open a workspace file…'), h('div', { class: 'sub' }, 'Seasons, fields and styles saved from this app'))),
+    S().ws.groups.length ? h('button', { class: 'choice', id: 'save-workspace', onclick: act(saveWorkspace) }, h('span', {}, h('div', {}, 'Save a workspace file'), h('div', { class: 'sub' }, 'To keep a copy, or to move to another device'))) : null,
+    h('button', { class: 'choice', id: 'add-sample', onclick: act(addSample) }, h('span', {}, h('div', {}, 'Try the sample'), h('div', { class: 'sub' }, 'An invented project with four fields')))) });
+}
+
+async function addSample() {
+  const bytes = sampleProject();
+  await importLayerFiles([new File([bytes], 'Demo trials 2026.mgis2x')]);
+}
+
+function openLayerSheet() {
+  const panel = h('div', { class: 'panelbody' });
+  panel.addEventListener('click', panelAction);
+  panel.addEventListener('input', panelInput);
+  const sheet = openSheet({ title: 'Layers', body: panel, onClose: () => { layerSheet = null; } });
+  layerSheet = { sheet, panel };
+  panel.innerHTML = panelHtml();
+}
+
+function settingsSheet() {
+  let sheet = null;
+  const draw = async () => {
+    const s = S(), space = await storageEstimate();
+    const set = (key) => (value) => { store.set({ [key]: value }); savePref(key, value); draw(); };
+    const imgBytes = s.images.reduce((a, r) => a + (r.status === 'missing' ? 0 : r.bytes || 0), 0);
+    const body = [
+      seg('Theme', [{ key: 'device', label: 'As the device' }, { key: 'day', label: 'Day' }, { key: 'night', label: 'Night' }], s.theme, set('theme')),
+      seg('Size', [{ key: 'auto', label: 'Auto' }, { key: 'compact', label: 'Compact' }, { key: 'comfort', label: 'Comfort' }, { key: 'large', label: 'Large' }], s.size, set('size')),
+      seg('Movement', [{ key: 'full', label: 'Full' }, { key: 'device', label: 'As the device says' }, { key: 'off', label: 'Off' }], s.motion, set('motion')),
+      h('p', { class: 'note', id: 'storage-note' }, `Converted images take ${fmtBytes(imgBytes)}.` + (space.quota ? ` This browser allows about ${fmtBytes(space.quota)} for all PheNo tools; ${fmtBytes(space.used)} is used.` : '')),
+      h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the converted images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
+      h('p', { class: 'muted', id: 'about' }, `Field planner ${APP_VERSION}. Map view: layers, seasons and images. Placing trials comes next.`),
+    ];
+    if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: 'Settings', body });
+  };
+  draw();
+}
+
+// ---- events and start -----------------------------------------------------------------------------------------------------
+
+$('#panel').addEventListener('click', panelAction);
+$('#panel').addEventListener('input', panelInput);
+$('#btn-add').addEventListener('click', addSheet);
+$('#btn-add2').addEventListener('click', addSheet);
+$('#btn-sample').addEventListener('click', addSample);
+$('#btn-layers').addEventListener('click', openLayerSheet);
+$('#btn-settings').addEventListener('click', settingsSheet);
+$('#btn-fit').addEventListener('click', () => mapview.fit(mapview.allExtent()));
+$('#file-layers').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; importLayerFiles(f); });
+$('#file-workspace').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (f) { try { await openWorkspaceText(await f.text()); } catch (ex) { toast(`${f.name}: ${ex.message}`, 'bad'); } }
+});
+$('#file-images').addEventListener('change', (e) => {
+  const f = [...e.target.files]; e.target.value = '';
+  const expect = pendingImageId; pendingImageId = null;
+  if (expect && f[0]) addImage(f[0], expect).catch((ex) => toast(`${f[0].name}: ${ex.message}`, 'bad'));
+  else addImageFiles(f);
+});
+
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const files = [...(e.dataTransfer?.files || [])];
+  const isImage = (f) => /\.tiff?$/i.test(f.name);
+  const images = files.filter(isImage), layers = files.filter((f) => !isImage(f));
+  (async () => { if (layers.length) await importLayerFiles(layers); if (images.length) await addImageFiles(images); })();
+});
+
+installGestures({ topSheet, listEl: document.createElement('div'), groupOpen: () => false, back: () => {}, tab: () => {}, longPress: () => {},
+  motion: () => S().motion === 'full' || (S().motion === 'device' && !matchMedia('(prefers-reduced-motion: reduce)').matches) });
+matchMedia('(min-width: 1000px)').addEventListener('change', () => { if (wide()) closeLayerSheet(); mapview.map.updateSize(); });
+
+async function start() {
+  let backgrounds = DEFAULT_BACKGROUNDS;
+  try { backgrounds = (await (await fetch('config.json')).json()).backgrounds || []; } catch { toast('The list of background maps could not be loaded; only "None" is offered.', 'warn'); }
+  let ws = M.emptyWorkspace();
+  try {
+    const saved = await dbGet('kv', 'workspace');
+    if (saved?.value) ws = { ...ws, ...saved.value };
+    for (const rec of await dbAll('fields')) shapes[rec.id] = rec.layers;
+    for (const g of ws.groups) g.fields = g.fields.filter((f) => ws.fields[f] && shapes[f]);
+  } catch { toast('This browser does not let the app keep data. What you add is gone when the page closes.', 'warn', true); }
+  if (!backgrounds.some((b) => b.id === ws.background)) ws.background = backgrounds.length && ws.background !== 'none' ? backgrounds[0].id : 'none';
+  let images = [];
+  try {
+    images = await listImages();
+    for (const r of images) {
+      if (await hasTiles(r.id)) { await showImage(r.id); r.status = 'ready'; }
+      else r.status = 'missing';
+    }
+  } catch { /* no image storage in this browser: the list stays empty */ }
+  store.set({ ws, images, backgrounds, ready: true });
+  if (ws.groups.length || images.length) setTimeout(() => mapview.fit(mapview.allExtent(), false), 80);
+}
+
+store.subscribe(render);
+render();
+window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles };
+start();
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => { /* the app works without it */ });
+}

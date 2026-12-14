@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Field planner</title>
+<meta name="description" content="Field layers and your own orthomosaics on one map, grouped by season. Files stay on this device.">
+<meta name="theme-color" content="#0e1319">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="vendor/ol.css">
+<link rel="stylesheet" href="../mgis2x/styles.css">
+<link rel="stylesheet" href="planner.css">
+</head>
+<body>
+<header class="top">
+  <img src="icon.svg" alt="" class="logo" width="28" height="28">
+  <div class="title">
+    <h1 id="title">Field planner</h1>
+    <div id="subtitle" class="sub">Field layers and your images on one map</div>
+  </div>
+  <button id="btn-add" class="btn primary">Add…</button>
+  <button id="btn-layers" class="btn" aria-haspopup="dialog">Layers</button>
+  <button id="btn-settings" class="btn icon" aria-label="Settings" title="Settings">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M6 14.5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
+</header>
+
+<main class="work">
+  <div id="mapwrap">
+    <div id="map" data-own-touch></div>
+    <div id="empty" class="emptymap">
+      <h2>Nothing on the map yet</h2>
+      <p>Add a MiniGIS project, GeoJSON or KML layers, and your own orthomosaics. They are read on this device and never sent anywhere.</p>
+      <div class="row"><button id="btn-add2" class="btn primary">Add…</button><button id="btn-sample" class="btn">Try the sample</button></div>
+    </div>
+    <button id="btn-fit" class="btn mapbtn" title="Show everything" aria-label="Show everything">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+  <aside id="panel" class="panel" aria-label="Layers"></aside>
+</main>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<div id="sheets"></div>
+<input id="file-images" type="file" accept=".tif,.tiff,image/tiff" multiple hidden>
+<input id="file-layers" type="file" accept=".mgis2x,.geojson,.json,.kml" multiple hidden>
+<input id="file-workspace" type="file" accept=".json,.planner" hidden>
+<noscript><p style="padding:1rem">This tool needs JavaScript.</p></noscript>
+<script src="vendor/ol.js"></script>
+<script type="module" src="ui/app.js"></script>
+</body>
+</html>
