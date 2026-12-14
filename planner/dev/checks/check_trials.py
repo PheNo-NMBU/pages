@@ -368,6 +368,35 @@ with server() as base, browser() as b:
         assert z.testzip() is None
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
 
+        print('files for a machine: WINTERSTEIGER zip and the AgGPS folder', flush=True) if TRACE else None
+        # files for a machine: WINTERSTEIGER zip and the AgGPS folder
+        page.evaluate("id => { planner.trials.machineSheet(id); }", fid)
+        page.wait_for_selector('#mc-note')
+        with page.expect_download() as dl:
+            page.click('#mc-go')
+        assert dl.value.suggested_filename.startswith('WINTERSTEIGER_') and dl.value.suggested_filename.endswith('.zip')
+        z = zipfile.ZipFile(dl.value.path())
+        assert sorted(n.rsplit('.', 1)[1] for n in z.namelist()) == ['dbf', 'prj', 'shp', 'shx'] and z.testzip() is None
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        page.evaluate("id => { planner.trials.machineSheet(id); }", fid)
+        page.click('#mc-kind [data-key="trimble"]')
+        assert page.is_disabled('#mc-tmx'), 'no machine in this design'
+        page.fill('#mc-client', 'NMBU')
+        page.fill('#mc-farm', 'Vollebekk')
+        page.click('#mc-outlines')
+        page.click('#mc-boundary')
+        page.wait_for_timeout(200)
+        shot(page, f'trial-machine-{device}')
+        with page.expect_download() as dl:
+            page.click('#mc-go')
+        z = zipfile.ZipFile(dl.value.path())
+        names = z.namelist()
+        ag = 'AgGPS/Data/NMBU/Vollebekk/Oats 2027/'
+        assert 'AgGPS/Prescriptions/' in names and ag + 'Sowing/' in names, names
+        assert all(ag + n in names for n in ('AreaFeature.shp', 'AreaFeature.dbf', 'LineFeature.shx', 'Boundary.shp')), names
+        assert any(n.endswith('N.pos') for n in names) and z.testzip() is None
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+
         print('final: frozen until reopened with a note', flush=True) if TRACE else None
         # final: frozen until reopened with a note
         page.evaluate("id => { planner.trials.trialMenu(id); }", fid)

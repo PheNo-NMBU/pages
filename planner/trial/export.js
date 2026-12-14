@@ -79,18 +79,24 @@ export function dbfNames(keys) {
 
 function signedArea(ring) { let a = 0; for (let i = 0; i < ring.length - 1; i++) a += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1]; return a / 2; }
 
+/** The .prj text of plain longitude and latitude on WGS 84. */
+export const PRJ_WGS84 = 'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]';
+
 /**
- * A shapefile of polygons (or of lines), in the coordinates given.
- * @returns {{shp: Uint8Array, shx: Uint8Array, dbf: Uint8Array, prj: Uint8Array, cpg: Uint8Array}}
+ * Write a shapefile: .shp, .shx and .dbf as bytes.
+ * @param {'polygon'|'line'|'point'} kind
+ * @param {number[][][]} shapes one list of [x, y] per record (a polygon's ring, closed or not; a line; one point)
+ * @param {{name: string, type: 'C'|'N'|'F', width: number, decimals?: number}[]} fields C text, N whole number, F number with decimals
+ * @param {Array[]} rows one list of values per record, in the order of `fields`
  */
-export function shapefile(items, zone, when = new Date()) {
-  const line = items.length > 0 && items[0].kind === 'line', type = line ? 3 : 5, enc = new TextEncoder();
-  const parts = items.map((it) => {
-    if (line) return it.coords;
-    const ring = closed(it.coords);
+export function writeShapefile(kind, shapes, fields, rows, when = new Date()) {
+  const type = { point: 1, line: 3, polygon: 5 }[kind], enc = new TextEncoder();
+  const parts = shapes.map((c) => {
+    if (kind !== 'polygon') return c;
+    const ring = c.length > 1 && c[0][0] === c.at(-1)[0] && c[0][1] === c.at(-1)[1] ? c.slice() : closed(c);
     return signedArea(ring) > 0 ? ring.reverse() : ring;        // outer rings run clockwise in a shapefile
   });
-  const recLen = (pts) => 4 + 32 + 4 + 4 + 4 + pts.length * 16;        // type, box, parts, points, part index, points
+  const recLen = (pts) => (kind === 'point' ? 4 + 16 : 4 + 32 + 4 + 4 + 4 + pts.length * 16);        // type, [box, parts, points, part index,] points
   const shpLen = 100 + parts.reduce((a, p) => a + 8 + recLen(p), 0);
   const shp = new DataView(new ArrayBuffer(shpLen)), shx = new DataView(new ArrayBuffer(100 + parts.length * 8));
   let box = [Infinity, Infinity, -Infinity, -Infinity];
@@ -103,8 +109,10 @@ export function shapefile(items, zone, when = new Date()) {
     shp.setInt32(at, i + 1); shp.setInt32(at + 4, len / 2);
     let o = at + 8;
     shp.setInt32(o, type, true); o += 4;
-    for (const v of b) { shp.setFloat64(o, v, true); o += 8; }
-    shp.setInt32(o, 1, true); shp.setInt32(o + 4, pts.length, true); shp.setInt32(o + 8, 0, true); o += 12;
+    if (kind !== 'point') {
+      for (const v of b) { shp.setFloat64(o, v, true); o += 8; }
+      shp.setInt32(o, 1, true); shp.setInt32(o + 4, pts.length, true); shp.setInt32(o + 8, 0, true); o += 12;
+    }
     for (const [x, y] of pts) { shp.setFloat64(o, x, true); shp.setFloat64(o + 8, y, true); o += 16; }
     at += 8 + len;
   });
@@ -114,23 +122,38 @@ export function shapefile(items, zone, when = new Date()) {
     box.forEach((v, i) => view.setFloat64(36 + i * 8, v, true));
   }
 
-  // attributes: text columns, UTF-8 (the .cpg says so), each as wide as its longest value
-  const keys = [...new Set(items.flatMap((it) => Object.keys(it.properties)))], names = dbfNames(keys);
-  const cells = items.map((it) => keys.map((k) => { const v = it.properties[k]; return enc.encode(v === null || v === undefined ? '' : String(v)).slice(0, 254); }));
-  const widths = keys.map((_, c) => Math.max(1, ...cells.map((row) => row[c].length)));
-  const headLen = 32 + 32 * keys.length + 1, rowLen = 1 + widths.reduce((a, w) => a + w, 0);
-  const dbf = new Uint8Array(headLen + rowLen * items.length + 1), dv = new DataView(dbf.buffer);
+  const headLen = 32 + 32 * fields.length + 1, rowLen = 1 + fields.reduce((a, f) => a + f.width, 0);
+  const dbf = new Uint8Array(headLen + rowLen * rows.length + 1), dv = new DataView(dbf.buffer);
   dbf[0] = 3; dbf[1] = when.getFullYear() - 1900; dbf[2] = when.getMonth() + 1; dbf[3] = when.getDate();
-  dv.setUint32(4, items.length, true); dv.setUint16(8, headLen, true); dv.setUint16(10, rowLen, true);
-  names.forEach((name, c) => { const o = 32 + c * 32; dbf.set(enc.encode(name), o); dbf[o + 11] = 0x43; dbf[o + 16] = widths[c]; });
+  dv.setUint32(4, rows.length, true); dv.setUint16(8, headLen, true); dv.setUint16(10, rowLen, true);
+  fields.forEach((f, c) => { const o = 32 + c * 32; dbf.set(enc.encode(f.name).slice(0, 10), o); dbf[o + 11] = f.type === 'C' ? 0x43 : 0x4e; dbf[o + 16] = f.width; dbf[o + 17] = f.type === 'F' ? f.decimals || 0 : 0; });
   dbf[headLen - 1] = 0x0d;
-  cells.forEach((row, r) => {
+  rows.forEach((row, r) => {
     let o = headLen + r * rowLen;
     dbf[o++] = 0x20;
-    row.forEach((bytes, c) => { dbf.fill(0x20, o, o + widths[c]); dbf.set(bytes, o); o += widths[c]; });
+    fields.forEach((f, c) => {
+      const v = row[c];
+      dbf.fill(0x20, o, o + f.width);
+      if (f.type === 'C') dbf.set(enc.encode(v === null || v === undefined ? '' : String(v)).slice(0, f.width), o);
+      else { const t = enc.encode(f.type === 'N' ? String(Math.trunc(Number(v) || 0)) : (Number(v) || 0).toFixed(f.decimals || 0)).slice(0, f.width); dbf.set(t, o + f.width - t.length); }     // numbers sit to the right
+      o += f.width;
+    });
   });
   dbf[dbf.length - 1] = 0x1a;
-  return { shp: new Uint8Array(shp.buffer), shx: new Uint8Array(shx.buffer), dbf, prj: enc.encode(prjText(zone)), cpg: enc.encode('UTF-8') };
+  return { shp: new Uint8Array(shp.buffer), shx: new Uint8Array(shx.buffer), dbf };
+}
+
+/**
+ * A shapefile of plots (or of lines) with all their properties as text columns, in the trial's zone.
+ * @returns {{shp: Uint8Array, shx: Uint8Array, dbf: Uint8Array, prj: Uint8Array, cpg: Uint8Array}}
+ */
+export function shapefile(items, zone, when = new Date()) {
+  const enc = new TextEncoder(), line = items.length > 0 && items[0].kind === 'line';
+  // text columns, UTF-8 (the .cpg says so), each as wide as its longest value
+  const keys = [...new Set(items.flatMap((it) => Object.keys(it.properties)))], names = dbfNames(keys);
+  const rows = items.map((it) => keys.map((k) => { const v = it.properties[k]; return v === null || v === undefined ? '' : String(v); }));
+  const fields = keys.map((_, c) => ({ name: names[c], type: 'C', width: Math.min(254, Math.max(1, ...rows.map((row) => enc.encode(row[c]).length))) }));
+  return { ...writeShapefile(line ? 'line' : 'polygon', items.map((it) => it.coords), fields, rows, when), prj: enc.encode(prjText(zone)), cpg: enc.encode('UTF-8') };
 }
 
 // ---- the whole export -----------------------------------------------------------------------------------
