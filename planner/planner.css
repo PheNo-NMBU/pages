@@ -195,3 +195,13 @@ select.textfield { appearance: auto; }
 .fit-list .fit-ok { border-left-color: #008a17; }
 .fit-list .fit-warn { border-left-color: #d97706; }
 .fit-list .fit-info { border-left-color: var(--muted); color: var(--muted); }
+
+/* setting out with GPS: a small panel over the map, so the map stays in view */
+.stake { position: absolute; right: var(--gap); top: var(--gap); z-index: 6; width: min(320px, calc(100% - var(--gap) * 2 - var(--ctl) - 10px)); padding: 10px 12px; display: grid; gap: 6px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); box-shadow: 0 4px 16px var(--shade); }
+.stake .row { align-items: center; }
+.stake-dist { font-size: 1.35em; font-weight: 700; line-height: 1.2; }
+.stake-dist[data-there="1"] { color: #008a17; }
+.stake-acc { font-size: .9em; padding: 6px 8px; border-radius: 8px; border-left: 4px solid var(--muted); }
+.stake-acc[data-level="ok"] { border-left-color: #008a17; }
+.stake-acc[data-level="warn"] { border-left-color: #d97706; }
+.stake-acc[data-level="bad"] { border-left-color: var(--bad); }

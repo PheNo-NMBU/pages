@@ -13,6 +13,7 @@ import { STARTER_DESIGNS } from '../trial/starter.js';
 import { LAYOUTS, OWN_DEFAULT, readPlotData, sizesText } from '../trial/import.js';
 import * as T from '../trials.js';
 import { machineFit } from '../machinefit.js';
+import { accuracyNote, guidance, nearest, plotCorners, trialCorners } from '../stakeout.js';
 import { fillField, fillFieldBest, longestSideBearing } from '../fillfield.js';
 import { categoryOf } from '../layers.js';
 import { compareFindings, compareWithPlan, tileSampler, tilesFor } from '../emergence.js';
@@ -644,6 +645,55 @@ export function setupTrials(app) {
     return sheet;
   }
 
+  // ---- stake out with GPS ------------------------------------------------------------------------------------
+
+  let stake = null;
+  function stopStake() {
+    if (!stake) return;
+    if (stake.watch !== null) navigator.geolocation.clearWatch(stake.watch);
+    stake.panel.remove(); mapview.setPosition(null); stake = null;
+  }
+  function stakeOut(fieldId) {
+    const f = S().ws.fields[fieldId];
+    if (!f) return;
+    if (!('geolocation' in navigator)) { toast('This browser gives no position.', 'bad'); return; }
+    let t;
+    try { t = trialFromRecord(f.trial.design, f.trial.record, { data: f.trial.data, lines: false }); } catch (e) { toast(e.message, 'bad'); return; }
+    stopStake();
+    const zone = f.trial.record.zone, toZone = transformer(4326, zone), toMap = transformer(zone, mapview.getZone() || zone);
+    const outer = trialCorners(t), inner = plotCorners(t);
+    const TARGETS = [{ key: 'near', label: 'The nearest plot corner', sub: 'Changes as you walk' }, ...outer.map((c) => ({ key: c.key, label: c.name }))];
+    const dist = h('div', { class: 'stake-dist', id: 'stake-dist' }, 'Waiting for a position…'), way = h('div', { id: 'stake-way' }), acc = h('div', { class: 'stake-acc', id: 'stake-acc' }), name = h('div', { class: 'muted', id: 'stake-name' });
+    const pick = h('button', { class: 'btn pick', id: 'stake-target' }, TARGETS[1].label);
+    const panel = h('div', { class: 'stake', id: 'stake', role: 'status' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, `Setting out ${f.name}`), h('button', { class: 'btn', id: 'stake-stop', onclick: stopStake }, 'Stop')), pick, dist, way, name, acc);
+    const st = stake = { panel, watch: null, choice: 'bl', last: null };
+    const draw = () => {
+      const p = st.last;
+      const target = st.choice === 'near' ? (p ? nearest(inner, p.at) : null) : outer.find((c) => c.key === st.choice);
+      name.textContent = st.choice === 'near' && target ? target.name : '';
+      if (!p) { mapview.setPosition(target ? { target: toMap(target.at.slice()) } : null); return; }
+      const g = guidance(p.at, target.at, p.accuracy), note = accuracyNote(p.accuracy);
+      dist.textContent = g.text; dist.dataset.there = g.there ? '1' : '';
+      way.textContent = g.there ? '' : g.parts;
+      acc.textContent = note.text; acc.dataset.level = note.level;
+      const here = toMap(p.at.slice()), goal = toMap(target.at.slice());
+      mapview.setPosition({ at: here, accuracy: p.accuracy, target: goal });
+      // the first position brings both ends of the way into view, below the panel; after that the map is the user's
+      if (!st.shown) { st.shown = true; mapview.fit([Math.min(here[0], goal[0]) - 3, Math.min(here[1], goal[1]) - 3, Math.max(here[0], goal[0]) + 3, Math.max(here[1], goal[1]) + 3], true, [panel.offsetHeight + 12, 0, 0, 0]); }
+    };
+    pick.onclick = () => chooseFrom({ title: 'Walk to', options: TARGETS, value: st.choice, onPick: (k) => { st.choice = k; pick.textContent = TARGETS.find((x) => x.key === k).label; draw(); } });
+    document.querySelector('#mapwrap').append(panel);
+    draw();
+    st.watch = navigator.geolocation.watchPosition((pos) => {
+      if (stake !== st) return;
+      st.last = { at: toZone([pos.coords.longitude, pos.coords.latitude]), accuracy: pos.coords.accuracy };
+      draw();
+    }, (err) => {
+      if (stake !== st) return;
+      dist.textContent = err.code === 1 ? 'The position is not allowed for this page. Allow it in the browser and start again.' : 'No position yet. Stand under open sky.';
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+  }
+
   // ---- fill the field ------------------------------------------------------------------------------------------
 
   /** Shapes to stay clear of: polygons and points of layers in the category "Permanent features". */
@@ -814,6 +864,7 @@ export function setupTrials(app) {
       { key: 'machine', label: 'Files for a machine…', sub: 'WINTERSTEIGER plot seeder, Trimble display' },
       ...(final ? [] : [{ key: 'fill', label: 'Fill the field…', sub: 'As many rows and columns as fit inside the field outline, with a headland' }]),
       { key: 'fit', label: 'Does it suit the machine?…', sub: 'Plot widths, ways between rows and headlands against the machine' },
+      { key: 'stake', label: 'Set out with GPS…', sub: 'Walk to a corner of the trial or of a plot. Plot corners need a receiver with RTK correction' },
       { key: 'flight', label: 'Compare with a drone picture…', sub: 'After sowing: green in each plot, thin plots, and whether the sowing lies beside the plan' },
       { key: 'history', label: 'History…', sub: `${f.trial.versions.length} version${f.trial.versions.length === 1 ? '' : 's'}` },
       { key: 'final', label: final ? 'Reopen…' : 'Mark final', sub: final ? 'It is frozen now' : 'Freezes the trial until it is reopened' },
@@ -832,6 +883,7 @@ export function setupTrials(app) {
     }
     else if (key === 'export') exportSheet(fieldId);
     else if (key === 'machine') machineSheet(fieldId);
+    else if (key === 'stake') stakeOut(fieldId);
     else if (key === 'fill') fillSheet(fieldId);
     else if (key === 'fit') fitSheet(fieldId);
     else if (key === 'flight') flightSheet(fieldId);
@@ -848,5 +900,5 @@ export function setupTrials(app) {
   /** The map reports what was done to the frame of the trial being moved. */
   const frame = { edit: (c) => active?.edit(c), pivot: (c) => active?.pivot(c), live: (c) => active?.live(c) };
 
-  return { fitSheet, fillSheet, flightSheet, load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
+  return { stakeOut, stopStake, fitSheet, fillSheet, flightSheet, load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
 }

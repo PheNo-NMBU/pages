@@ -208,6 +208,26 @@ export function createMapView(target, cb = {}) {
   function startPick(o) { stopMode(); mode = { kind: 'pick', ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
   function stopMode() { mode = null; modeSource.clear(); map.getTargetElement().style.cursor = ''; }
 
+  // where the GPS says the user stands, and the point being walked to
+  const hereSource = new ol.source.Vector();
+  map.addLayer(new ol.layer.Vector({ source: hereSource, zIndex: 9600, updateWhileInteracting: true, style: (f) => {
+    const what = f.get('what');
+    if (what === 'accuracy') return new ol.style.Style({ fill: new ol.style.Fill({ color: 'rgba(37,125,224,0.15)' }), stroke: new ol.style.Stroke({ color: 'rgba(37,125,224,0.6)', width: 1 }) });
+    if (what === 'way') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#db2777', width: 2.5, lineDash: [6, 5] }) });
+    if (what === 'target') return new ol.style.Style({ image: new ol.style.RegularShape({ points: 4, radius: 11, radius2: 0, angle: Math.PI / 4, stroke: new ol.style.Stroke({ color: '#db2777', width: 3 }) }) });
+    return new ol.style.Style({ image: new ol.style.Circle({ radius: 7, fill: new ol.style.Fill({ color: '#257de0' }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 2.5 }) }) });
+  } }));
+  /** Show where the user stands: {at, accuracy, target} in the map's zone; null takes it away. */
+  function setPosition(p) {
+    hereSource.clear();
+    if (!p) return;
+    const add = (geom, what) => { const f = new ol.Feature(geom); f.set('what', what, true); hereSource.addFeature(f); };
+    if (p.at && p.accuracy > 0) add(new ol.geom.Circle(p.at, p.accuracy), 'accuracy');
+    if (p.at && p.target) add(new ol.geom.LineString([p.at, p.target]), 'way');
+    if (p.target) add(new ol.geom.Point(p.target), 'target');
+    if (p.at) add(new ol.geom.Point(p.at), 'here');
+  }
+
   /** Show (or with null, take away) the frame of the trial being moved. Corners are in the map's zone. */
   function setFrame(next) {
     frame = next; drag = null;
@@ -475,7 +495,7 @@ export function createMapView(target, cb = {}) {
   }
 
   return {
-    map, setZone, setBackground, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, stopMode,
+    map, setZone, setBackground, setPosition, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, stopMode,
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
@@ -484,6 +504,7 @@ export function createMapView(target, cb = {}) {
     /** For checks: what is drawn now. */
     debug: () => ({
       zone, background: background.getVisible(), guides: guideSource.getFeatures().length, mode: mode ? mode.kind + (mode.a ? ':2' : '') : null, frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag } : null,
+      here: hereSource.getFeatures().map((f) => f.get('what')),
       images: [...imageLayers].map(([id, l]) => ({ id, visible: l.getVisible(), opacity: l.getOpacity(), z: l.getZIndex() })),
       vectors: [...vectorLayers].map(([key, v]) => ({ key, kind: v.kind, visible: v.layer.getVisible(), z: v.layer.getZIndex(), n: v.layer.getSource().getFeatures().length })),
     }),
