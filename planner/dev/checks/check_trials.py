@@ -520,6 +520,18 @@ with server() as base, browser() as b:
         page.wait_for_function("id => planner.store.get().ws.fields[id].trial.data.columns.includes('GREEN_PCT')", arg=fid)
         kept = page.evaluate("id => Object.values(planner.store.get().ws.fields[id].trial.data.plots).filter(d => d.attrs && d.attrs.GREEN_PCT !== undefined).length", fid)
         assert kept == len(info['plots']), (kept, len(info['plots']))
+        # the trial is slid onto the sown plots; compared again, it fits
+        page.click('#fl-go')
+        page.wait_for_selector('#fl-move:not([hidden])')
+        e_before = page.evaluate("id => planner.store.get().ws.fields[id].trial.record.origin_e_mm", fid)
+        page.click('#fl-move')
+        page.wait_for_function("([id, e]) => planner.store.get().ws.fields[id].trial.record.origin_e_mm !== e", arg=[fid, e_before])
+        page.click('#fl-go')
+        page.wait_for_function("/lie where the plan has them/.test(document.querySelector('#fl-list').textContent)")
+        page.evaluate("id => { planner.trials.positionSheet(id); }", fid)
+        page.click('#pos-undo')
+        page.wait_for_function("([id, e]) => planner.store.get().ws.fields[id].trial.record.origin_e_mm === e", arg=[fid, e_before])
+        page.click('.sheet [aria-label="Close"]')
         page.click('.sheet [aria-label="Close"]')
 
         print('setting out with GPS: the way to a corner, and what the accuracy is good for', flush=True) if TRACE else None

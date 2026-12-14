@@ -780,9 +780,10 @@ export function setupTrials(app) {
     const list = h('ul', { class: 'fit-list', id: 'fl-list' }), keep = h('button', { class: 'btn', id: 'fl-keep', hidden: true }, `Keep as column ${COVER_COLUMN}`);
     const pick = h('button', { class: 'btn pick', id: 'fl-image' }, chosen.name);
     const go = h('button', { class: 'btn primary', id: 'fl-go' }, 'Compare');
+    const move = h('button', { class: 'btn', id: 'fl-move', hidden: true }, 'Move the trial onto the sown plots');
     pick.onclick = () => chooseFrom({ title: 'Which picture', options: images.map((r) => ({ key: r.id, label: r.name })), value: chosen.id, onPick: (id) => { chosen = images.find((r) => r.id === id); pick.textContent = chosen.name; } });
     go.onclick = async () => {
-      go.disabled = true; go.textContent = 'Reading the picture…'; keep.hidden = true;
+      go.disabled = true; go.textContent = 'Reading the picture…'; keep.hidden = true; move.hidden = true;
       try {
         const reader = await pictureReader(chosen, t.plots, f.trial.record.zone);
         result = compareWithPlan(t.plots, reader.sample);
@@ -790,6 +791,7 @@ export function setupTrials(app) {
         if (reader.res && f.trial.record.zone !== 4326 && chosen.geo.epsg !== 4326 && reader.res > 0.05) lines.push({ level: 'info', text: `Read at ${(reader.res * 100).toFixed(0)} cm per dot to keep the phone's memory free. Small seedlings may be missed at that size.` });
         list.replaceChildren(...lines.map((x) => h('li', { class: `fit-${x.level}`, 'data-level': x.level }, x.text)));
         keep.hidden = !result.measured;
+        move.hidden = !result.shift || result.shift.atLimit || f.trial.record.final;
       } catch (e) { list.replaceChildren(h('li', { class: 'fit-warn', 'data-level': 'warn' }, `The picture could not be read: ${e.message}`)); }
       go.disabled = false; go.textContent = 'Compare';
     };
@@ -797,10 +799,18 @@ export function setupTrials(app) {
       const values = Object.fromEntries(result.plots.filter((p) => p.cover !== null).map((p) => [p.id, p.cover.toFixed(1)]));
       if (change(fieldId, (ws) => T.setPlotColumn(ws, fieldId, COVER_COLUMN, values))) { toast(`Kept. Colour the plots by ${COVER_COLUMN} in the season's style to see it on the map; it also goes into exports.`); keep.hidden = true; }
     };
+    move.onclick = () => {
+      const sh = result.shift, rec = S().ws.fields[fieldId].trial.record;
+      const record = { ...rec, origin_e_mm: rec.origin_e_mm + Math.round(sh.east * 1000), origin_n_mm: rec.origin_n_mm + Math.round(sh.north * 1000) };
+      if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record }, 'Moved onto the sown plots'))) {
+        t = trialFromRecord(f.trial.design, record, { data: f.trial.data });
+        move.hidden = true; keep.hidden = true; list.replaceChildren(h('li', { class: 'fit-ok', 'data-level': 'ok' }, 'Moved. Compare again to see how it fits now. Undo brings the trial back.'));
+      }
+    };
     return openSheet({ title: `${f.name} against a drone picture`, body: [
       h('label', { class: 'field' }, h('span', { class: 'lab' }, 'Picture taken after the plants came up'), pick),
-      h('div', { class: 'row' }, go, keep), list,
-      h('p', { class: 'muted' }, 'Green is counted inside each planned plot, away from its edges. The picture is only read. It needs natural colour and plants that stand out from the soil; a closed canopy or bare soil cannot show where the plots lie.')] });
+      h('div', { class: 'row' }, go, keep, move), list,
+      h('p', { class: 'muted' }, 'Green is counted inside each planned plot, away from its edges. The picture is only read. It needs natural colour and plants that stand out from the soil; a closed canopy or bare soil cannot show where the plots lie. Moving the trial onto the sown plots slides it; it is not turned.')] });
   }
 
   // ---- history, final, bin ----------------------------------------------------------------------------------
