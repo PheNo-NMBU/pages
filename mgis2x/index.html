@@ -39,6 +39,7 @@
       <li>List and filter layers; plots and AB lines of a field are grouped.</li>
       <li>Export KML for Google My Maps: every plot per field, or one outline per field.</li>
       <li>Export GeoJSON. File names carry the export time.</li>
+      <li>The Export button is at the bottom of the screen once a project is open.</li>
     </ul>
   </section>
 
@@ -70,7 +71,7 @@
 </main>
 
 <div id="selbar" class="selbar" hidden>
-  <button id="sel-clear" class="btn icon" aria-label="Clear selection">✕</button>
+  <button id="sel-clear" class="btn icon" aria-label="Clear selection" hidden>✕</button>
   <span id="sel-count" class="grow"></span>
   <button id="sel-all" class="btn">All shown</button>
   <button id="sel-export" class="btn primary">Export…</button>

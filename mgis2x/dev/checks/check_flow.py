@@ -30,6 +30,24 @@ with server() as url, browser() as b:
         assert page.locator('#list .lrow').count() == 11
         shot(page, f'{device}-layers')
 
+        # Export is on screen as soon as a project is open, before anything is ticked
+        assert page.is_visible('#sel-export') and page.inner_text('#sel-export') == 'Export all 11'
+        assert page.evaluate("(() => { const r = document.querySelector('#sel-export').getBoundingClientRect(); return r.bottom <= innerHeight && r.top >= 0 && r.right <= innerWidth; })()"), 'export button off screen'
+        assert page.is_hidden('#sel-clear')
+        assert page.evaluate("(() => { const e = document.querySelector('#sel-count'); return e.scrollWidth <= e.clientWidth + 1; })()"), 'bar text cut off'
+        page.click('#chips [data-type="polygon"]')
+        page.wait_for_function("document.querySelector('#sel-export').textContent === 'Export all 4'")
+        page.click('#sel-export')
+        page.wait_for_selector('#plan')
+        assert page.inner_text('.sheet h2') == 'Export 4 shown layers'
+        page.click('.sheet [data-key="outlines"]')
+        with page.expect_download() as dl:
+            page.click('#export-go')
+        assert open(dl.value.path(), encoding='utf-8').read().count('<Placemark>') == 4
+        page.click('#export-done')
+        page.click('#chips [data-clear]')
+        page.evaluate("localStorage.removeItem('mgis2x.export')")
+
         # the top bar keeps the project name readable and its buttons at control size
         assert page.evaluate("document.querySelector('#title').offsetWidth") >= 120, 'title squeezed'
         assert page.evaluate("document.querySelector('#btn-settings').offsetWidth") <= 70, 'settings button too large'
@@ -82,7 +100,6 @@ with server() as url, browser() as b:
         assert '1 Plots, 1 AB lines' in page.inner_text('#list .lrow >> nth=0')
         shot(page, f'{device}-fields')
         page.click('#list .lrow[data-group="26_demo_north_barley"] .check')
-        page.wait_for_selector('#selbar:not([hidden])')
         assert page.inner_text('#sel-count') == '2 selected (1 with plots)'
         page.click('#list .lrow[data-group="26_demo_north_wheat"] .rowmain')
         page.wait_for_selector('#banner:not([hidden])')
@@ -161,7 +178,7 @@ with server() as url, browser() as b:
         page.click('#sel-all')
         page.wait_for_function("document.querySelector('#sel-count').textContent.startsWith('11 selected')")
         page.click('#sel-clear')
-        page.wait_for_selector('#selbar', state='hidden')
+        page.wait_for_function("document.querySelector('#sel-count').textContent === 'None ticked'")
 
         # settings: theme and size change the page, and are remembered
         page.click('#btn-settings')

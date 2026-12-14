@@ -32,6 +32,7 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
+body { height: 100dvh; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: var(--fs)/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   display: flex; flex-direction: column; overscroll-behavior-y: contain; -webkit-tap-highlight-color: transparent; }
 h1, h2, p, ul { margin: 0; }
@@ -107,7 +108,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100
 
 .selbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(var(--gap), env(safe-area-inset-bottom)); width: min(calc(100% - var(--gap) * 2), 720px);
   display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: calc(var(--radius) * 1.4); background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 30px var(--shade); z-index: 5; }
-.selbar span { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.selbar span { padding-left: 6px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* sheets: bottom sheet on narrow screens, centred dialog on wide ones */
 .backdrop { position: fixed; inset: 0; background: var(--shade); display: flex; align-items: flex-end; justify-content: center; z-index: 10; animation: fade var(--t); }
@@ -173,6 +174,7 @@ details summary { cursor: pointer; min-height: calc(var(--ctl) * .8); display: f
       <li>List and filter layers; plots and AB lines of a field are grouped.</li>
       <li>Export KML for Google My Maps: every plot per field, or one outline per field.</li>
       <li>Export GeoJSON. File names carry the export time.</li>
+      <li>The Export button is at the bottom of the screen once a project is open.</li>
     </ul>
   </section>
 
@@ -204,7 +206,7 @@ details summary { cursor: pointer; min-height: calc(var(--ctl) * .8); display: f
 </main>
 
 <div id="selbar" class="selbar" hidden>
-  <button id="sel-clear" class="btn icon" aria-label="Clear selection">✕</button>
+  <button id="sel-clear" class="btn icon" aria-label="Clear selection" hidden>✕</button>
   <span id="sel-count" class="grow"></span>
   <button id="sel-all" class="btn">All shown</button>
   <button id="sel-export" class="btn primary">Export…</button>
@@ -1467,7 +1469,7 @@ const { chooseFrom, openSheet, topSheet } = __m["ui/sheet.js"];
 const { installGestures } = __m["ui/gestures.js"];
 const { previewSvg } = __m["ui/preview.js"];
 
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.1.1';
 const ROW_CAP = 300;
 const TABS = ['layers', 'fields'];
 const NOUNS = { polygon: 'plot', polyline: 'line', point: 'point', label: 'label', measure: 'measure', empty: 'object' };
@@ -1557,6 +1559,20 @@ function shownLayers() {
 }
 
 const selectedLayers = () => S().project.layers.filter((l) => S().selected.has(l.index));
+
+/** Layers on screen now (all layers of the shown fields on the Fields list). */
+function shownIndices() {
+  const s = S();
+  return s.tab === 'fields' && !s.group ? shownGroups().flatMap((g) => g.layers.map((l) => l.index)) : shownLayers().shown.map((l) => l.index);
+}
+
+/** What Export works on: the ticked layers, or everything shown when nothing is ticked. */
+function exportLayers() {
+  const s = S();
+  if (s.selected.size) return selectedLayers();
+  const shown = new Set(shownIndices());
+  return s.project.layers.filter((l) => shown.has(l.index));
+}
 
 function toggle(indices, on) {
   const sel = new Set(S().selected);
@@ -1668,9 +1684,17 @@ function render() {
   $('#hint').hidden = !outside;
   $('#hint-text').textContent = `${outside} more outside the filters`;
 
-  $('#selbar').hidden = !s.selected.size;
-  const plots = selectedLayers().filter((l) => l.type === 'polygon').length;
-  $('#sel-count').textContent = `${s.selected.size} selected` + (plots !== s.selected.size ? ` (${plots} with plots)` : '');
+  // the export bar is always there once a project is open; with nothing ticked it works on what is shown
+  $('#selbar').hidden = false;
+  const any = s.selected.size > 0, target = exportLayers();
+  const plots = target.filter((l) => l.type === 'polygon').length;
+  $('#sel-clear').hidden = !any;
+  $('#sel-count').textContent = any
+    ? `${s.selected.size} selected` + (plots !== s.selected.size ? ` (${plots} with plots)` : '')
+    : 'None ticked';
+  $('#sel-all').textContent = any ? 'All shown' : 'Select all';
+  $('#sel-export').textContent = any ? `Export ${s.selected.size}` : `Export all ${target.length}`;
+  $('#sel-export').disabled = !target.length;
 }
 
 // ---- sheets ------------------------------------------------------------------------------
@@ -1728,7 +1752,7 @@ function pickEpsg(after) {
 function openExport() {
   let sheet = null;
   const draw = () => {
-    const s = S(), o = s.exportOpts, layers = selectedLayers(), epsg = currentEpsg(), info = epsgInfo(epsg);
+    const s = S(), o = s.exportOpts, layers = exportLayers(), epsg = currentEpsg(), info = epsgInfo(epsg);
     const setOpt = (patch) => { const next = { ...S().exportOpts, ...patch }; store.set({ exportOpts: next }); savePref('export', next); draw(); };
     const body = [seg('What to export', EXPORT_MODES, o.mode, (mode) => setOpt({ mode })),
       h('p', { class: 'muted' }, EXPORT_MODES.find((m) => m.key === o.mode).help)];
@@ -1760,7 +1784,7 @@ function openExport() {
     body.push(h('p', { class: 'note', id: 'plan' }, exportPlan(layers, o.mode)));
     const go = h('button', { class: 'btn primary', id: 'export-go', disabled: !info, onclick: () => run(layers, { ...o, epsg }) }, 'Export');
     if (sheet) { sheet.body.replaceChildren(...body); sheet.el.querySelector('.sheet-foot').replaceChildren(go); }
-    else sheet = openSheet({ title: `Export ${layers.length} layer${layers.length === 1 ? '' : 's'}`, body, foot: [go] });
+    else sheet = openSheet({ title: `Export ${layers.length} ${S().selected.size ? 'selected' : 'shown'} layer${layers.length === 1 ? '' : 's'}`, body, foot: [go] });
   };
 
   const run = (layers, opts) => {
@@ -1867,9 +1891,7 @@ $('#btn-group-select').addEventListener('click', () => {
 });
 $('#sel-clear').addEventListener('click', () => store.set({ selected: new Set(), filters: { ...S().filters, selected: false } }));
 $('#sel-all').addEventListener('click', () => {
-  const s = S();
-  const idx = s.tab === 'fields' && !s.group ? shownGroups().flatMap((g) => g.layers.map((l) => l.index)) : shownLayers().shown.map((l) => l.index);
-  toggle(idx, true);
+  toggle(shownIndices(), true);
 });
 $('#sel-export').addEventListener('click', openExport);
 $('#btn-settings').addEventListener('click', openSettings);

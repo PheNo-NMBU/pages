@@ -19,3 +19,8 @@ Each tool lives in its own folder and uses only relative links, so it also runs 
 - **Field plot planner** with a map view (vector layers on and off, the user's own orthomosaics as base layers).
   Not started. First step when it starts: send the stack, what is kept and dropped from the source specs,
   what does not fit, and a draft spec for the map view; then wait for the go.
+  Decided for orthomosaics:
+  - The user's files are not cloud-optimised; the planner converts them itself.
+  - A converted image is kept and reused when the same file is loaded again.
+  - An added image stays in the app's list until the user removes it there.
+  - The original file on disk is never changed or overwritten.
