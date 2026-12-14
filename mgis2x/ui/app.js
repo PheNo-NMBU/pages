@@ -7,13 +7,14 @@ import { EXPORT_MODES, buildExport, exportPlan, nameColumns, safeFileName, timeS
 import { coordsFit, epsgInfo } from '../utm.js';
 import { makeZip } from '../zip.js';
 import { sampleProject } from '../sample.js';
+import { HANDOFF_PARAM, handoffItem, putHandoff } from '../handoff.js';
 import { createStore, loadPref, savePref } from './store.js';
 import { $, download, esc, h } from './dom.js';
 import { chooseFrom, openSheet, topSheet } from './sheet.js';
 import { installGestures } from './gestures.js';
 import { previewSvg } from './preview.js';
 
-export const APP_VERSION = '0.1.1';
+export const APP_VERSION = '0.2.0';
 const ROW_CAP = 300;
 const TABS = ['layers', 'fields'];
 const NOUNS = { polygon: 'plot', polyline: 'line', point: 'point', label: 'label', measure: 'measure', empty: 'object' };
@@ -31,7 +32,7 @@ const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4
 const DASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
 
 const store = createStore({
-  project: null, fileName: '', groups: [],
+  project: null, fileName: '', bytes: null, groups: [],
   tab: loadPref('tab', 'layers'), group: '', query: '',
   filters: { types: loadPref('types', []), attrs: loadPref('attrs', false), selected: false },
   sort: loadPref('sort', 'index'), desc: loadPref('desc', false),
@@ -56,10 +57,25 @@ const motionOn = () => S().motion === 'full' || (S().motion === 'device' && !mat
 function openBytes(bytes, fileName) {
   const project = readProject(bytes, fileName);
   const groups = assignGroups(project.layers);
-  store.set({ project, fileName, groups, group: '', query: '', selected: new Set(), showAll: false, epsgOverride: null,
+  store.set({ project, fileName, bytes, groups, group: '', query: '', selected: new Set(), showAll: false, epsgOverride: null,
     filters: { ...S().filters, selected: false } });
   $('#search').value = '';
   $('#home-error').hidden = true;
+}
+
+// The field planner sits beside this app on the same site. The one-file offline copy has no
+// planner next to it, so the button is not offered there.
+const CAN_HAND_OVER = location.protocol.startsWith('http') && 'indexedDB' in window;
+
+async function openOnMap() {
+  const s = S();
+  if (!s.bytes) return;
+  try {
+    await putHandoff(handoffItem(s.bytes, s.fileName, Date.now()));
+    location.href = `../planner/?${HANDOFF_PARAM}=1`;
+  } catch (ex) {
+    openSheet({ title: 'Could not open the map', body: h('p', { class: 'note bad' }, `This browser did not let the app pass the project on (${ex?.message || 'no storage'}). Open the field planner and add the file there instead.`) });
+  }
 }
 
 async function openFile(file) {
@@ -177,6 +193,7 @@ function render() {
   $('#home').hidden = !!s.project;
   $('#project').hidden = !s.project;
   $('#btn-open').hidden = !s.project;
+  $('#btn-map').hidden = !s.project || !CAN_HAND_OVER;
   if (!s.project) {
     $('#title').textContent = 'MGIS2X Manager';
     $('#subtitle').textContent = 'MiniGIS projects to My Maps';
@@ -441,6 +458,7 @@ $('#sel-export').addEventListener('click', openExport);
 $('#btn-settings').addEventListener('click', openSettings);
 $('#btn-pick').addEventListener('click', () => $('#file').click());
 $('#btn-open').addEventListener('click', () => $('#file').click());
+$('#btn-map').addEventListener('click', openOnMap);
 $('#file').addEventListener('change', (e) => { openFile(e.target.files[0]); e.target.value = ''; });
 $('#btn-sample').addEventListener('click', () => openBytes(sampleProject(), 'sample.mgis2x'));
 

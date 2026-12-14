@@ -223,4 +223,28 @@ with server() as url, browser() as b:
         assert page.evaluate("document.querySelector('#btn-add').getBoundingClientRect().right <= innerWidth")
         ctx.close()
 
+        # a project open in MGIS2X Manager is handed over with "On map" and arrives as a season
+        ctx, page = open_page(b, device, 'about:blank', errors)
+        stand_in_tiles(ctx, [])
+        page.goto(url + 'mgis2x/')
+        assert page.is_hidden('#btn-map'), 'no project, no button'
+        page.click('#btn-sample')
+        page.wait_for_selector('#project:not([hidden])')
+        assert page.evaluate("(() => { const r = document.querySelector('#btn-settings').getBoundingClientRect(); return r.right <= innerWidth; })()"), 'top bar fits'
+        shot(page, f'{device}-handoff-from')
+        page.click('#btn-map')
+        page.wait_for_url('**/planner/')
+        page.wait_for_function("window.planner && window.planner.store.get().ws.groups.length === 1")
+        g = page.evaluate("window.planner.store.get().ws.groups[0]")
+        assert g['name'] == 'Demo trials 2026' and len(g['fields']) > 3, g
+        page.wait_for_function(f"{DEBUG}.vectors.length > 3")
+        page.wait_for_timeout(600)
+        shot(page, f'{device}-handoff-to')
+        # nothing is left waiting: loading the address again by hand adds nothing and says so
+        page.goto(url + 'planner/?handoff=1')
+        page.wait_for_selector('.toast')
+        assert 'did not arrive' in page.inner_text('.toast')
+        assert page.evaluate("window.planner.store.get().ws.groups.length") == 1
+        ctx.close()
+
 finish('map', errors)

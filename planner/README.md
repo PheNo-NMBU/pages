@@ -6,7 +6,7 @@ Built so far: the map view, the trial builder, and placing a trial by typed posi
 
 ## What it does
 
-- **Layers:** MiniGIS projects (`.mgis2x`), GeoJSON and KML. A project becomes one season; its plots are grouped with their AB lines.
+- **Layers:** MiniGIS projects (`.mgis2x`), GeoJSON and KML. A project becomes one season; its plots are grouped with their AB lines. A project open in MGIS2X Manager arrives with its *On map* button (the file waits in a small browser database for the moment between the two pages and is removed when taken).
 - **Seasons:** one switch per season, per layer type (plots, lines, AB lines, points, labels) and per field. Create, rename, reorder, remove; move fields between seasons.
 - **Style per season:** one colour or separate colours for plots, lines and points; fill on or off with opacity; widths, point shape, label text and size.
 - **Labels and kinds of plot:** a trial's menu opens *Labels and kinds of plot*: tap a plot to set its label, its kind (research, border, other; border and other plots are drawn with lines across) or to take it out; the outer plots become border plots in one step. A polygon of an added layer can be made the field outline; a trial then says which plots lie outside it and can be cut on it. The sheet and the position sheet list problems: plots outside the outline, overlap with another trial, labels used twice.

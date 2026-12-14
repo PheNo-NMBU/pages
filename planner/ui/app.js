@@ -9,6 +9,7 @@ import { readProject, ProjectError } from '../../mgis2x/reader.js';
 import { epsgInfo } from '../../mgis2x/utm.js';
 import { sampleProject } from '../../mgis2x/sample.js';
 import { timeStamp } from '../../mgis2x/exporter.js';
+import { HANDOFF_PARAM, takeHandoff } from '../../mgis2x/handoff.js';
 import * as M from '../model.js';
 import { ImportError, parseGeoJSON, parseKML } from '../importers.js';
 import { TiffError, openTiff } from '../tiff.js';
@@ -21,7 +22,7 @@ import { colourScale, sourceName, valueOf } from '../colorby.js';
 import { setupTrials } from './trial.js';
 import { convertImage, fingerprint, hasTiles, keepStorage, listImages, openTiles, removeImage, saveImage, storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.8.0';
+export const APP_VERSION = '0.9.0';
 const BYTES_PER_PIXEL = 0.5;   // measured size of the converted copy, for the estimate shown before converting
 const DEFAULT_BACKGROUNDS = [];
 
@@ -684,6 +685,19 @@ async function start() {
   } catch { /* no image storage in this browser: the list stays empty */ }
   store.set({ ws, images, backgrounds, ready: true });
   if (ws.groups.length || images.length) setTimeout(() => mapview.fit(mapview.allExtent(), false), 80);
+  await takeHandedOver();
+}
+
+// A project sent from MGIS2X Manager with its "On map" button is added as a season.
+async function takeHandedOver() {
+  const params = new URLSearchParams(location.search);
+  if (!params.has(HANDOFF_PARAM)) return;
+  params.delete(HANDOFF_PARAM);
+  history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : '') + location.hash);
+  let item = null;
+  try { item = await takeHandoff(Date.now()); } catch { /* no storage: handled below */ }
+  if (!item) { toast('The project from MGIS2X Manager did not arrive. Add the file here with "Add".', 'warn'); return; }
+  await importLayerFiles([new File([item.bytes], item.name)]);
 }
 
 const guides = setupGuides({ S, setWs, mapview, toast, ask, confirmSheet, nameSheet, closeLayerSheet });

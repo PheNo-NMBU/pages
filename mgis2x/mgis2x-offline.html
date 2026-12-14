@@ -145,6 +145,15 @@ th { color: var(--muted); font-weight: 600; } tr:last-child td { border-bottom: 
 details summary { cursor: pointer; min-height: calc(var(--ctl) * .8); display: flex; align-items: center; }
 .loglist { padding-left: 1.2em; color: var(--muted); font-size: .9em; display: grid; gap: 2px; }
 .busy { position: fixed; inset: 0; display: grid; place-items: center; background: var(--shade); z-index: 20; font-weight: 600; }
+
+/* A button with a small picture and a word; on a narrow screen only the picture stays. */
+.btn.withicon { display: inline-flex; align-items: center; gap: 6px; }
+.btn.withicon[hidden] { display: none; }
+.btn.withicon svg { width: 20px; height: 20px; flex: none; }
+@media (max-width: 560px) {
+  .btn.withicon { padding-inline: 10px; }
+  .btn.withicon span { display: none; }
+}
 </style>
 </head>
 <body>
@@ -154,6 +163,9 @@ details summary { cursor: pointer; min-height: calc(var(--ctl) * .8); display: f
     <h1 id="title">MGIS2X Manager</h1>
     <div id="subtitle" class="sub">MiniGIS projects to My Maps</div>
   </div>
+  <button id="btn-map" class="btn withicon" hidden aria-label="Show on the map" title="Show this project in the field planner">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>On map</span>
+  </button>
   <button id="btn-open" class="btn" hidden>Open…</button>
   <button id="btn-settings" class="btn icon" aria-label="Settings" title="Settings">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M6 14.5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -1230,6 +1242,60 @@ function sampleProject() {
 
 return { sampleProject };
 })();
+__m["handoff.js"] = (() => {
+// Passing an open project from MGIS2X Manager to the field planner. Both apps are served from
+// the same site, so one small browser database holds the file for the moment between the two
+// pages. The planner takes it out again, so nothing is left behind.
+
+const DB = 'pheno-handoff', STORE = 'items', KEY = 'project';
+const HANDOFF_PARAM = 'handoff';
+const HANDOFF_MAX_AGE_MS = 10 * 60 * 1000;
+
+function open() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function run(mode, work) {
+  return open().then((db) => new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, mode);
+    let out;
+    work(tx.objectStore(STORE), (v) => { out = v; });
+    tx.oncomplete = () => { db.close(); resolve(out); };
+    tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+  }));
+}
+
+// What is handed over: the file as it was opened, its name and the time.
+function handoffItem(bytes, name, when) {
+  return { name: String(name || 'project.mgis2x'), bytes, when: Number(when) || 0 };
+}
+
+// True when an item is complete and fresh enough to be opened.
+function handoffUsable(item, now) {
+  return !!item && item.bytes instanceof Uint8Array && item.bytes.length > 0 && typeof item.name === 'string'
+    && now - item.when >= 0 && now - item.when <= HANDOFF_MAX_AGE_MS;
+}
+
+function putHandoff(item) {
+  return run('readwrite', (s) => s.put(item, KEY));
+}
+
+// Reads the waiting item and removes it. Gives null when nothing usable is waiting.
+async function takeHandoff(now) {
+  const item = await run('readwrite', (s, give) => {
+    const req = s.get(KEY);
+    req.onsuccess = () => { give(req.result); s.delete(KEY); };
+  });
+  return handoffUsable(item, now) ? item : null;
+}
+
+return { HANDOFF_PARAM, HANDOFF_MAX_AGE_MS, handoffItem, handoffUsable, putHandoff, takeHandoff };
+})();
 __m["ui/store.js"] = (() => {
 // One small state store. Views read state and re-render; nothing else holds app state.
 
@@ -1484,13 +1550,14 @@ const { EXPORT_MODES, buildExport, exportPlan, nameColumns, safeFileName, timeSt
 const { coordsFit, epsgInfo } = __m["utm.js"];
 const { makeZip } = __m["zip.js"];
 const { sampleProject } = __m["sample.js"];
+const { HANDOFF_PARAM, handoffItem, putHandoff } = __m["handoff.js"];
 const { createStore, loadPref, savePref } = __m["ui/store.js"];
 const { $, download, esc, h } = __m["ui/dom.js"];
 const { chooseFrom, openSheet, topSheet } = __m["ui/sheet.js"];
 const { installGestures } = __m["ui/gestures.js"];
 const { previewSvg } = __m["ui/preview.js"];
 
-const APP_VERSION = '0.1.1';
+const APP_VERSION = '0.2.0';
 const ROW_CAP = 300;
 const TABS = ['layers', 'fields'];
 const NOUNS = { polygon: 'plot', polyline: 'line', point: 'point', label: 'label', measure: 'measure', empty: 'object' };
@@ -1508,7 +1575,7 @@ const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4
 const DASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
 
 const store = createStore({
-  project: null, fileName: '', groups: [],
+  project: null, fileName: '', bytes: null, groups: [],
   tab: loadPref('tab', 'layers'), group: '', query: '',
   filters: { types: loadPref('types', []), attrs: loadPref('attrs', false), selected: false },
   sort: loadPref('sort', 'index'), desc: loadPref('desc', false),
@@ -1533,10 +1600,25 @@ const motionOn = () => S().motion === 'full' || (S().motion === 'device' && !mat
 function openBytes(bytes, fileName) {
   const project = readProject(bytes, fileName);
   const groups = assignGroups(project.layers);
-  store.set({ project, fileName, groups, group: '', query: '', selected: new Set(), showAll: false, epsgOverride: null,
+  store.set({ project, fileName, bytes, groups, group: '', query: '', selected: new Set(), showAll: false, epsgOverride: null,
     filters: { ...S().filters, selected: false } });
   $('#search').value = '';
   $('#home-error').hidden = true;
+}
+
+// The field planner sits beside this app on the same site. The one-file offline copy has no
+// planner next to it, so the button is not offered there.
+const CAN_HAND_OVER = location.protocol.startsWith('http') && 'indexedDB' in window;
+
+async function openOnMap() {
+  const s = S();
+  if (!s.bytes) return;
+  try {
+    await putHandoff(handoffItem(s.bytes, s.fileName, Date.now()));
+    location.href = `../planner/?${HANDOFF_PARAM}=1`;
+  } catch (ex) {
+    openSheet({ title: 'Could not open the map', body: h('p', { class: 'note bad' }, `This browser did not let the app pass the project on (${ex?.message || 'no storage'}). Open the field planner and add the file there instead.`) });
+  }
 }
 
 async function openFile(file) {
@@ -1654,6 +1736,7 @@ function render() {
   $('#home').hidden = !!s.project;
   $('#project').hidden = !s.project;
   $('#btn-open').hidden = !s.project;
+  $('#btn-map').hidden = !s.project || !CAN_HAND_OVER;
   if (!s.project) {
     $('#title').textContent = 'MGIS2X Manager';
     $('#subtitle').textContent = 'MiniGIS projects to My Maps';
@@ -1918,6 +2001,7 @@ $('#sel-export').addEventListener('click', openExport);
 $('#btn-settings').addEventListener('click', openSettings);
 $('#btn-pick').addEventListener('click', () => $('#file').click());
 $('#btn-open').addEventListener('click', () => $('#file').click());
+$('#btn-map').addEventListener('click', openOnMap);
 $('#file').addEventListener('change', (e) => { openFile(e.target.files[0]); e.target.value = ''; });
 $('#btn-sample').addEventListener('click', () => openBytes(sampleProject(), 'sample.mgis2x'));
 

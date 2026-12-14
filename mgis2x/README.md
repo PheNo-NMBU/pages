@@ -6,6 +6,8 @@ Open a MiniGIS project (`.mgis2x`) in the browser, list and filter its layers, a
 - **Field outlines**: one KML with one polygon per field, built from the field's corners and named after its layer.
 - **GeoJSON**: one file per layer, in longitude / latitude.
 
+The **On map** button in the top bar shows the open project in the field planner (`../planner/`) as a season. It is not offered in the offline copy, which has no planner beside it.
+
 AB lines and other line layers never go to KML. The project file is read on the device; nothing is uploaded.
 This is the web interface of MGIS2X Manager; the desktop app stays.
 
@@ -28,6 +30,7 @@ Opening `index.html` straight from disk does not work: browsers do not load scri
 | `groups.js`, `view.js` | Field groups; search, filters, sort |
 | `outline.js`, `kml.js`, `exporter.js`, `zip.js` | Field outlines, KML, export files, zip |
 | `sample.js` | An invented project, as real file bytes (sample button and tests) |
+| `handoff.js` | Passes the open project to the field planner (`On map`) |
 | `ui/` | The page: one state store (`store.js`), `app.js`, sheets, gestures, preview |
 | `sw.js`, `manifest.json` | Offline use and install |
 | `tests/` | Unit tests: `node --test tests/*.mjs` |

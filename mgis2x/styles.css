@@ -135,3 +135,12 @@ th { color: var(--muted); font-weight: 600; } tr:last-child td { border-bottom: 
 details summary { cursor: pointer; min-height: calc(var(--ctl) * .8); display: flex; align-items: center; }
 .loglist { padding-left: 1.2em; color: var(--muted); font-size: .9em; display: grid; gap: 2px; }
 .busy { position: fixed; inset: 0; display: grid; place-items: center; background: var(--shade); z-index: 20; font-weight: 600; }
+
+/* A button with a small picture and a word; on a narrow screen only the picture stays. */
+.btn.withicon { display: inline-flex; align-items: center; gap: 6px; }
+.btn.withicon[hidden] { display: none; }
+.btn.withicon svg { width: 20px; height: 20px; flex: none; }
+@media (max-width: 560px) {
+  .btn.withicon { padding-inline: 10px; }
+  .btn.withicon span { display: none; }
+}
