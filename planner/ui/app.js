@@ -11,7 +11,7 @@ import { sampleProject } from '../../mgis2x/sample.js';
 import { timeStamp } from '../../mgis2x/exporter.js';
 import { HANDOFF_PARAM, takeHandoff } from '../../mgis2x/handoff.js';
 import * as M from '../model.js';
-import { ImportError, parseGeoJSON, parseKML } from '../importers.js';
+import { ImportError, gatherLayerFiles, parseGeoJSON, parseGPX, parseKML, parseShapefile } from '../importers.js';
 import { TiffError, openTiff } from '../tiff.js';
 import { ZONE_CHOICES, conversionName, datumOf, zoneFor, zoneName } from '../crs.js';
 import { createMapView } from '../mapview.js';
@@ -27,7 +27,7 @@ import * as L from '../layers.js';
 import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
 import { convertImage, fingerprint, hasTiles, keepStorage, listImages, openTiles, removeImage, saveImage, storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.16.0';
+export const APP_VERSION = '0.17.0';
 const BYTES_PER_PIXEL = 0.5;   // measured size of the converted copy, for the estimate shown before converting
 const DEFAULT_BACKGROUNDS = [];
 
@@ -152,12 +152,16 @@ async function supportedEpsg(epsg, name) {
   return picked;
 }
 
-async function importLayerFiles(files) {
+async function importLayerFiles(picked) {
+  let files;
+  try {
+    files = await gatherLayerFiles(await Promise.all([...picked].filter((f) => !/\.(shx|cpg|qpj|sbn|sbx)$/i.test(f.name)).map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))));
+  } catch (ex) { toast(ex.message, 'bad'); return; }
   for (const file of files) {
-    const name = file.name, base = name.replace(/\.[^.]+$/, ''), ext = name.split('.').pop().toLowerCase();
+    const name = file.name, base = name.replace(/\.[^.]+$/, ''), ext = file.ext;
     try {
       if (ext === 'mgis2x') {
-        const project = readProject(new Uint8Array(await file.arrayBuffer()), name);
+        const project = readProject(file.bytes, name);
         const epsg = await supportedEpsg(project.epsg, name);
         if (!epsg) continue;
         const items = M.fieldsFromProject(project, epsg, name);
@@ -165,9 +169,14 @@ async function importLayerFiles(files) {
         const g = await addFieldsToGroup(items, project.name || base, false);
         toast(`Added ${items.length} field${items.length === 1 ? '' : 's'} as season "${g.name}".`);
       } else {
-        const text = await file.text();
-        if (ext !== 'kml' && text.includes(`"${M.WORKSPACE_SCHEMA}"`)) { await openWorkspaceText(text); continue; }
-        const parsed = ext === 'kml' ? parseKML(new DOMParser().parseFromString(text, 'application/xml'), base) : parseGeoJSON(text, base);
+        let parsed;
+        if (ext === 'shp') parsed = parseShapefile(file.set, base);
+        else {
+          const text = new TextDecoder().decode(file.bytes);
+          if (ext !== 'kml' && ext !== 'gpx' && text.includes(`"${M.WORKSPACE_SCHEMA}"`)) { await openWorkspaceText(text); continue; }
+          const xml = () => new DOMParser().parseFromString(text, 'application/xml');
+          parsed = ext === 'kml' ? parseKML(xml(), base) : ext === 'gpx' ? parseGPX(xml(), base) : parseGeoJSON(text, base);
+        }
         const epsg = await supportedEpsg(parsed.epsg, name);
         if (!epsg) continue;
         parsed.epsg = epsg;
@@ -776,7 +785,7 @@ function addSheet() {
     h('button', { class: 'choice', id: 'add-trial', onclick: act(() => trials.openBuilder()) }, h('span', {}, h('div', {}, 'New trial…'), h('div', { class: 'sub' }, 'Design a plot or spray trial and place it on the map'))),
     h('button', { class: 'choice', id: 'add-guide', onclick: act(() => guides.draw()) }, h('span', {}, h('div', {}, 'Guide line…'), h('div', { class: 'sub' }, 'Draw a line on the map to lay trials along'))),
     h('button', { class: 'choice', id: 'add-tractor', onclick: act(() => $('#file-tractor').click()) }, h('span', {}, h('div', {}, 'Lines from the tractor…'), h('div', { class: 'sub' }, 'The AB lines of a Trimble display: a zip of its AgGPS folder, or the Swaths files of one field. They become a group of guide lines.'))),
-    h('button', { class: 'choice', id: 'add-layers', onclick: act(() => $('#file-layers').click()) }, h('span', {}, h('div', {}, 'Layers or a project…'), h('div', { class: 'sub' }, 'MiniGIS project (.mgis2x), GeoJSON, KML'))),
+    h('button', { class: 'choice', id: 'add-layers', onclick: act(() => $('#file-layers').click()) }, h('span', {}, h('div', {}, 'Layers or a project…'), h('div', { class: 'sub' }, 'MiniGIS project (.mgis2x), GeoJSON, shapefile (.shp with .dbf and .prj, or a zip), KML, KMZ, GPX'))),
     h('button', { class: 'choice', id: 'add-images', onclick: act(() => $('#file-images').click()) }, h('span', {}, h('div', {}, 'Orthomosaics…'), h('div', { class: 'sub' }, 'GeoTIFF, 8-bit colour. Converted once, then kept'))),
     h('button', { class: 'choice', id: 'add-workspace', onclick: act(() => $('#file-workspace').click()) }, h('span', {}, h('div', {}, 'Open a workspace file…'), h('div', { class: 'sub' }, 'Seasons, fields and styles saved from this app'))),
     S().ws.groups.length ? h('button', { class: 'choice', id: 'save-workspace', onclick: act(saveWorkspace) }, h('span', {}, h('div', {}, 'Save a workspace file'), h('div', { class: 'sub' }, 'To keep a copy, or to move to another device'))) : null,

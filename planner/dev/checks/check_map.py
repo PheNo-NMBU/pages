@@ -350,6 +350,27 @@ with server() as url, browser() as b:
         page.wait_for_selector('.toast')
         assert 'did not arrive' in page.inner_text('.toast')
         assert page.evaluate("window.planner.store.get().ws.groups.length") == 1
+
+        # a zipped shapefile and a GPX file come in as layers
+        before = page.evaluate("Object.keys(window.planner.store.get().ws.fields).length")
+        page.evaluate("""async () => {
+          const { writeShapefile } = await import('./trial/export.js');
+          const { makeZip } = await import('../mgis2x/zip.js');
+          const sq = (x, y) => [[x, y], [x + 2, y], [x + 2, y + 8], [x, y + 8]];
+          const s = writeShapefile('polygon', [sq(600000, 6620000), sq(600003, 6620000), sq(600006, 6620000)], [{ name: 'name', type: 'C', width: 8 }], [['A1'], ['A2'], ['A3']]);
+          const prj = new TextEncoder().encode('PROJCS["ETRS_1989_UTM_Zone_32N",GEOGCS["GCS_ETRS_1989"],PROJECTION["Transverse_Mercator"]]');
+          const zip = makeZip([{ name: 'Old plots.shp', bytes: s.shp }, { name: 'Old plots.shx', bytes: s.shx }, { name: 'Old plots.dbf', bytes: s.dbf }, { name: 'Old plots.prj', bytes: prj }]);
+          const gpx = '<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1"><wpt lat="59.66" lon="10.77"><name>Logger 1</name></wpt><trk><name>Walk</name><trkseg><trkpt lat="59.66" lon="10.77"/><trkpt lat="59.661" lon="10.771"/></trkseg></trk></gpx>';
+          window.__imp = planner.importLayerFiles([new File([zip], 'Old plots.zip'), new File([gpx], 'Survey.gpx')]);
+        }""")
+        for _ in range(2):
+            page.wait_for_selector('.sheet .choice >> text=Demo trials 2026')
+            page.click('.sheet .choice >> text=Demo trials 2026')
+            page.wait_for_timeout(300)
+        page.evaluate("window.__imp")
+        fields = page.evaluate("Object.values(window.planner.store.get().ws.fields).map(f => [f.name, f.layers.map(l => [l.kind, l.count])])")
+        assert len(fields) == before + 2, fields
+        assert ['Old plots', [['plots', 3]]] in fields and ['Survey', [['lines', 1], ['points', 1]]] in fields, fields[-2:]
         ctx.close()
 
 finish('map', errors)
