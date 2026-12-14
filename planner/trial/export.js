@@ -174,6 +174,7 @@ export function trialFile(t, trial, design, now = new Date()) {
     plot_columns: t.plotColumns, line_columns: t.lineColumns,
     plots: plots.map((f) => ({ id: f.id, label: f.label || '', category: f.category || 'research', attrs: f.attrs, coords: f.coords.map(r3) })),
     lines: t.lines.map((f, i) => ({ type: t.lineTypes[i], attrs: f.attrs, coords: f.coords.map(r3) })),
+    points: (t.points || []).map((f) => ({ coords: f.coords.map(r3) })),
   });
 }
 

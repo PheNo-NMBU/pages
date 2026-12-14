@@ -97,5 +97,6 @@ test('the trial file for MiniGIS: live plots with their MiniGIS columns, lines w
   assert.equal(j.plots[0].attrs.Variety, 'Ødin');
   assert.equal(j.plots[0].attrs.ROW, 1);
   assert.ok(j.plot_columns.includes('ROW') && j.plot_columns.includes('Variety'));
+  assert.deepEqual(j.points, [], 'points only come with a spray lane');
   assert.ok(j.lines.length > 0 && j.lines.every((l) => l.coords.length === 2 && typeof l.type === 'string'));
 });
