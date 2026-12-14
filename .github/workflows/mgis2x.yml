@@ -1,0 +1,42 @@
+name: mgis2x
+on:
+  push:
+    paths: ['mgis2x/**', '.github/workflows/mgis2x.yml']
+  pull_request:
+    paths: ['mgis2x/**', '.github/workflows/mgis2x.yml']
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mgis2x
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unit tests
+        run: node --test tests/*.mjs
+      - name: Offline copy is up to date
+        run: node dev/build-offline.mjs --check
+      - name: Install browser
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Browser checks
+        env:
+          CHROME: ''
+          SHOTS: ${{ runner.temp }}/shots
+        run: |
+          for f in dev/checks/check_*.py; do echo "== $f"; python "$f"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MGIS2X Manager</title>
+<meta name="description" content="Open a MiniGIS project, pick layers, export KML for Google My Maps or GeoJSON. Files stay on this device.">
+<meta name="theme-color" content="#0e1319">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <img src="icon.svg" alt="" class="logo" width="28" height="28">
+  <div class="title">
+    <h1 id="title">MGIS2X Manager</h1>
+    <div id="subtitle" class="sub">MiniGIS projects to My Maps</div>
+  </div>
+  <button id="btn-open" class="btn" hidden>Open…</button>
+  <button id="btn-settings" class="btn icon" aria-label="Settings" title="Settings">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M6 14.5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
+</header>
+
+<main>
+  <section id="home">
+    <div id="drop" class="drop">
+      <h2>Open a MiniGIS project</h2>
+      <p>Pick a <b>.mgis2x</b> file, or drop it here. It is read on this device and never sent anywhere.</p>
+      <div class="row">
+        <button id="btn-pick" class="btn primary">Choose file…</button>
+        <button id="btn-sample" class="btn">Try the sample</button>
+      </div>
+      <p id="home-error" class="error" role="alert" hidden></p>
+    </div>
+    <ul class="facts">
+      <li>List and filter layers; plots and AB lines of a field are grouped.</li>
+      <li>Export KML for Google My Maps: every plot per field, or one outline per field.</li>
+      <li>Export GeoJSON. File names carry the export time.</li>
+    </ul>
+  </section>
+
+  <section id="project" hidden>
+    <nav class="tabs" role="tablist" aria-label="View">
+      <button role="tab" data-tab="layers" aria-selected="true">Layers</button>
+      <button role="tab" data-tab="fields" aria-selected="false">Fields</button>
+    </nav>
+    <div id="banner" class="banner" hidden>
+      <button id="btn-back" class="btn icon big" aria-label="Back to fields">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="grow"><div id="banner-title" class="banner-title"></div><div id="banner-sub" class="sub"></div></div>
+      <button id="btn-group-select" class="btn">Select all</button>
+    </div>
+    <div class="tools">
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="search" type="search" placeholder="Search names (use -word to leave out)" autocomplete="off" spellcheck="false" aria-label="Search layer names">
+        <button id="search-clear" class="clear" aria-label="Clear search" hidden>✕</button>
+      </label>
+      <button id="btn-sort" class="btn" aria-haspopup="dialog">Sort</button>
+    </div>
+    <div id="chips" class="chips" data-own-touch></div>
+    <div id="hint" class="hint" hidden><span id="hint-text"></span><button id="hint-show" class="btn small">Show</button></div>
+    <div id="count" class="count" aria-live="polite"></div>
+    <div id="list" class="list"></div>
+  </section>
+</main>
+
+<div id="selbar" class="selbar" hidden>
+  <button id="sel-clear" class="btn icon" aria-label="Clear selection">✕</button>
+  <span id="sel-count" class="grow"></span>
+  <button id="sel-all" class="btn">All shown</button>
+  <button id="sel-export" class="btn primary">Export…</button>
+</div>
+
+<div id="sheets"></div>
+<input id="file" type="file" accept=".mgis2x" hidden>
+<noscript><p style="padding:1rem">This tool needs JavaScript.</p></noscript>
+<script type="module" src="ui/app.js"></script>
+</body>
+</html>

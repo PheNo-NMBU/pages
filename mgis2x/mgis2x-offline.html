@@ -1,0 +1,1917 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MGIS2X Manager</title>
+<meta name="description" content="Open a MiniGIS project, pick layers, export KML for Google My Maps or GeoJSON. Files stay on this device.">
+<meta name="theme-color" content="#0e1319">
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMwZTEzMTkiLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiMyZGQ0YmYiIHN0cm9rZS13aWR0aD0iMyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTE0IDQwbDEwLTI0IDI2IDgtMTAgMjR6Ii8+PHBhdGggZD0iTTE5IDI4bDI2IDhNMjQgMTZsLTEwIDI0TTMzIDE5bC0xMCAyNE00MSAyMS41bC0xMCAyNCIgc3Ryb2tlLXdpZHRoPSIyIiBvcGFjaXR5PSIuNyIvPjwvZz48Y2lyY2xlIGN4PSIxNCIgY3k9IjQwIiByPSIzLjUiIGZpbGw9IiNmYmJmMjQiLz48Y2lyY2xlIGN4PSIyNCIgY3k9IjE2IiByPSIzLjUiIGZpbGw9IiNmYmJmMjQiLz48Y2lyY2xlIGN4PSI1MCIgY3k9IjI0IiByPSIzLjUiIGZpbGw9IiNmYmJmMjQiLz48Y2lyY2xlIGN4PSI0MCIgY3k9IjQ4IiByPSIzLjUiIGZpbGw9IiNmYmJmMjQiLz48L3N2Zz4K">
+<style>
+/* Sizes and colours come from tokens only. Size steps: compact (mouse), comfort (touch), large (wide touch). */
+:root {
+  --fs: 15px; --ctl: 36px; --row: 60px; --gap: 10px; --radius: 10px;
+  --bg: #0e1319; --panel: #161d26; --line: #263140; --fg: #eef2f6; --muted: #9aa7b6; --accent: #2dd4bf;
+  --on-accent: #06211d; --warn: #fbbf24; --bad: #f87171; --shade: rgba(0, 0, 0, .55);
+  --spring: cubic-bezier(.32, .72, 0, 1); --t: 180ms;
+  color-scheme: dark;
+}
+@media (pointer: coarse) { :root { --fs: 16px; --ctl: 44px; --row: 64px; } }
+@media (pointer: coarse) and (min-width: 1000px) { :root { --fs: 19px; --ctl: 64px; --row: 84px; --gap: 14px; } }
+:root[data-size="compact"] { --fs: 15px; --ctl: 36px; --row: 60px; --gap: 10px; }
+:root[data-size="comfort"] { --fs: 16px; --ctl: 44px; --row: 64px; --gap: 10px; }
+:root[data-size="large"] { --fs: 19px; --ctl: 64px; --row: 84px; --gap: 14px; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) { --bg: #f4f6f9; --panel: #fff; --line: #d6dde6; --fg: #111820; --muted: #566273; --accent: #0f766e;
+    --on-accent: #fff; --warn: #92600a; --bad: #b42318; --shade: rgba(15, 23, 32, .4); color-scheme: light; }
+}
+:root[data-theme="day"] { --bg: #f4f6f9; --panel: #fff; --line: #d6dde6; --fg: #111820; --muted: #566273; --accent: #0f766e;
+  --on-accent: #fff; --warn: #92600a; --bad: #b42318; --shade: rgba(15, 23, 32, .4); color-scheme: light; }
+:root[data-motion="off"] { --t: 0ms; }
+@media (prefers-reduced-motion: reduce) { :root[data-motion="device"] { --t: 0ms; } }
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: var(--fs)/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  display: flex; flex-direction: column; overscroll-behavior-y: contain; -webkit-tap-highlight-color: transparent; }
+h1, h2, p, ul { margin: 0; }
+[hidden] { display: none !important; }
+.grow { flex: 1; min-width: 0; }
+.sub, .muted { color: var(--muted); font-size: .87em; }
+.error { color: var(--bad); }
+
+.btn { min-height: var(--ctl); min-width: var(--ctl); padding: 0 calc(var(--ctl) * .36); border-radius: var(--radius); border: 1px solid var(--line);
+  background: var(--panel); color: var(--fg); font: inherit; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  transition: transform var(--t) var(--spring), background var(--t); white-space: nowrap; }
+.btn:active { transform: scale(.96); }
+.btn:focus-visible, .chip:focus-visible, [role="tab"]:focus-visible, .rowmain:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.icon { padding: 0; width: var(--ctl); flex: none; } .btn.icon svg { width: 1.4em; height: 1.4em; flex: none; }
+.btn.big { width: calc(var(--ctl) * 1.25); min-height: calc(var(--ctl) * 1.25); }
+.btn.small { min-height: calc(var(--ctl) * .8); }
+.btn:disabled { opacity: .5; cursor: default; }
+
+.top { display: flex; align-items: center; gap: var(--gap); padding: var(--gap) max(var(--gap), env(safe-area-inset-right)) var(--gap) max(var(--gap), env(safe-area-inset-left));
+  padding-top: max(var(--gap), env(safe-area-inset-top)); border-bottom: 1px solid var(--line); }
+.top .title { flex: 1; min-width: 0; }
+.top h1 { font-size: 1.1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: 980px; margin: 0 auto; }
+#home { padding: calc(var(--gap) * 2) var(--gap); overflow: auto; }
+.drop { border: 2px dashed var(--line); border-radius: calc(var(--radius) * 1.6); padding: calc(var(--gap) * 3) calc(var(--gap) * 2); display: grid; gap: var(--gap); justify-items: start; }
+.drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.drop h2 { font-size: 1.35em; }
+.row { display: flex; gap: var(--gap); flex-wrap: wrap; }
+.facts { color: var(--muted); padding: calc(var(--gap) * 2) calc(var(--gap) * 2) 0 calc(var(--gap) * 3.4); display: grid; gap: 6px; }
+
+#project { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tabs { display: flex; border-bottom: 1px solid var(--line); }
+[role="tab"] { flex: 1; min-height: var(--ctl); background: none; border: 0; border-bottom: 3px solid transparent; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+[role="tab"][aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+.banner { display: flex; align-items: center; gap: var(--gap); padding: var(--gap); border-bottom: 1px solid var(--line); }
+.banner-title { font-weight: 700; font-size: 1.1em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tools { display: flex; gap: var(--gap); padding: var(--gap) var(--gap) 0; }
+.search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: var(--ctl); padding: 0 6px 0 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.search svg { width: 1.2em; height: 1.2em; color: var(--muted); flex: none; }
+.search input { flex: 1; min-width: 0; border: 0; background: none; color: inherit; font: inherit; outline: none; height: calc(var(--ctl) - 4px); }
+.search input::-webkit-search-cancel-button { display: none; }
+.clear { border: 0; background: none; color: var(--muted); font: inherit; min-width: calc(var(--ctl) * .8); min-height: calc(var(--ctl) * .8); cursor: pointer; border-radius: 50%; }
+.chips { display: flex; gap: 8px; padding: var(--gap); overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; min-height: calc(var(--ctl) * .82); padding: 0 calc(var(--ctl) * .32); border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--fg); font: inherit; font-size: .93em; cursor: pointer;
+  transition: transform var(--t) var(--spring); }
+.chip:active { transform: scale(.95); }
+.chip[aria-pressed="true"], .chip[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.chips .sep { flex: none; width: 1px; background: var(--line); margin: 4px 2px; }
+.hint { display: flex; align-items: center; gap: var(--gap); margin: 0 var(--gap) 6px; padding: 6px 10px; border-radius: var(--radius); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.hint span { flex: 1; }
+.count { padding: 0 calc(var(--gap) + 2px) 6px; color: var(--muted); font-size: .87em; }
+
+.list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: calc(var(--ctl) + var(--gap) * 3); }
+.lrow { display: flex; align-items: stretch; min-height: var(--row); border-top: 1px solid var(--line); }
+.lrow.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.lrow.flash { animation: flash 900ms ease-out; }
+@keyframes flash { from { background: color-mix(in srgb, var(--accent) 40%, transparent); } }
+.check { flex: none; width: calc(var(--ctl) + 8px); display: grid; place-items: center; cursor: pointer; background: none; border: 0; color: inherit; }
+.box { width: 1.35em; height: 1.35em; border: 2px solid var(--muted); border-radius: 5px; display: grid; place-items: center; }
+.check[aria-checked="true"] .box, .check[aria-checked="mixed"] .box { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.box svg { width: 100%; height: 100%; }
+.rowmain { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--gap); padding: 6px var(--gap) 6px 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.glyph { flex: none; width: 1.6em; height: 1.6em; color: var(--accent); }
+.glyph.t-polyline { color: var(--warn); } .glyph.t-point, .glyph.t-label { color: var(--muted); } .glyph.t-empty, .glyph.t-measure { color: var(--line); }
+.rname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rsub { color: var(--muted); font-size: .87em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty { padding: calc(var(--gap) * 3) var(--gap); color: var(--muted); text-align: center; }
+.more { display: block; margin: var(--gap) auto; }
+
+.selbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(var(--gap), env(safe-area-inset-bottom)); width: min(calc(100% - var(--gap) * 2), 720px);
+  display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: calc(var(--radius) * 1.4); background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 30px var(--shade); z-index: 5; }
+.selbar span { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* sheets: bottom sheet on narrow screens, centred dialog on wide ones */
+.backdrop { position: fixed; inset: 0; background: var(--shade); display: flex; align-items: flex-end; justify-content: center; z-index: 10; animation: fade var(--t); }
+.sheet { width: 100%; max-width: 640px; max-height: 92dvh; background: var(--panel); border-radius: calc(var(--radius) * 1.8) calc(var(--radius) * 1.8) 0 0; border: 1px solid var(--line); border-bottom: 0;
+  display: flex; flex-direction: column; animation: rise calc(var(--t) * 1.4) var(--spring); outline: none; padding-bottom: env(safe-area-inset-bottom); }
+@media (min-width: 700px) { .backdrop { align-items: center; } .sheet { border-radius: calc(var(--radius) * 1.8); border-bottom: 1px solid var(--line); max-height: 86dvh; } }
+@keyframes fade { from { opacity: 0; } } @keyframes rise { from { transform: translateY(40px); opacity: 0; } }
+.sheet-top { display: flex; align-items: center; gap: var(--gap); padding: 6px var(--gap) 6px calc(var(--gap) * 1.6); position: relative; min-height: calc(var(--ctl) + 12px); }
+.sheet-top h2 { flex: 1; font-size: 1.1em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.handle { display: none; position: absolute; top: 5px; left: 50%; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: var(--line); }
+@media (pointer: coarse) { .handle { display: block; } }
+.sheet-body { flex: 1 1 auto; min-height: 0; grid-auto-rows: max-content; overflow-y: auto; padding: 0 calc(var(--gap) * 1.6) calc(var(--gap) * 1.6); display: grid; gap: var(--gap); }
+.sheet-foot { display: flex; gap: var(--gap); justify-content: flex-end; padding: var(--gap) calc(var(--gap) * 1.6) calc(var(--gap) * 1.6); border-top: 1px solid var(--line); }
+.field { display: grid; gap: 6px; }
+.field > .lab { font-size: .87em; color: var(--muted); font-weight: 600; }
+.seg { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick { justify-content: space-between; width: 100%; white-space: normal; text-align: left; padding-top: 6px; padding-bottom: 6px; }
+a.btn { text-decoration: none; }
+.pick::after { content: "›"; color: var(--muted); font-size: 1.3em; }
+.note { padding: 10px 12px; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.note.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.note.bad { background: color-mix(in srgb, var(--bad) 16%, transparent); }
+.choice { display: flex; align-items: center; width: 100%; min-height: var(--row); gap: var(--gap); padding: 6px 4px; background: none; border: 0; border-top: 1px solid var(--line); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.choice:first-child { border-top: 0; }
+.choice[aria-checked="true"]::after { content: "✓"; color: var(--accent); font-weight: 700; margin-left: auto; }
+.preview { width: 100%; aspect-ratio: 16 / 10; background: var(--bg); border-radius: var(--radius); border: 1px solid var(--line); }
+.preview path { fill: color-mix(in srgb, var(--accent) 25%, transparent); stroke: var(--accent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.preview .ln { fill: none; stroke: var(--warn); } .preview circle { fill: var(--accent); }
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+table { border-collapse: collapse; font-size: .9em; width: 100%; }
+th, td { padding: 6px 10px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; } tr:last-child td { border-bottom: 0; }
+details summary { cursor: pointer; min-height: calc(var(--ctl) * .8); display: flex; align-items: center; }
+.loglist { padding-left: 1.2em; color: var(--muted); font-size: .9em; display: grid; gap: 2px; }
+.busy { position: fixed; inset: 0; display: grid; place-items: center; background: var(--shade); z-index: 20; font-weight: 600; }
+</style>
+</head>
+<body>
+<header class="top">
+  <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMwZTEzMTkiLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiMyZGQ0YmYiIHN0cm9rZS13aWR0aD0iMyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTE0IDQwbDEwLTI0IDI2IDgtMTAgMjR6Ii8+PHBhdGggZD0iTTE5IDI4bDI2IDhNMjQgMTZsLTEwIDI0TTMzIDE5bC0xMCAyNE00MSAyMS41bC0xMCAyNCIgc3Ryb2tlLXdpZHRoPSIyIiBvcGFjaXR5PSIuNyIvPjwvZz48Y2lyY2xlIGN4PSIxNCIgY3k9IjQwIiByPSIzLjUiIGZpbGw9IiNmYmJmMjQiLz48Y2lyY2xlIGN4PSIyNCIgY3k9IjE2IiByPSIzLjUiIGZpbGw9IiNmYmJmMjQiLz48Y2lyY2xlIGN4PSI1MCIgY3k9IjI0IiByPSIzLjUiIGZpbGw9IiNmYmJmMjQiLz48Y2lyY2xlIGN4PSI0MCIgY3k9IjQ4IiByPSIzLjUiIGZpbGw9IiNmYmJmMjQiLz48L3N2Zz4K" alt="" class="logo" width="28" height="28">
+  <div class="title">
+    <h1 id="title">MGIS2X Manager</h1>
+    <div id="subtitle" class="sub">MiniGIS projects to My Maps</div>
+  </div>
+  <button id="btn-open" class="btn" hidden>Open…</button>
+  <button id="btn-settings" class="btn icon" aria-label="Settings" title="Settings">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M6 14.5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
+</header>
+
+<main>
+  <section id="home">
+    <div id="drop" class="drop">
+      <h2>Open a MiniGIS project</h2>
+      <p>Pick a <b>.mgis2x</b> file, or drop it here. It is read on this device and never sent anywhere.</p>
+      <div class="row">
+        <button id="btn-pick" class="btn primary">Choose file…</button>
+        <button id="btn-sample" class="btn">Try the sample</button>
+      </div>
+      <p id="home-error" class="error" role="alert" hidden></p>
+    </div>
+    <ul class="facts">
+      <li>List and filter layers; plots and AB lines of a field are grouped.</li>
+      <li>Export KML for Google My Maps: every plot per field, or one outline per field.</li>
+      <li>Export GeoJSON. File names carry the export time.</li>
+    </ul>
+  </section>
+
+  <section id="project" hidden>
+    <nav class="tabs" role="tablist" aria-label="View">
+      <button role="tab" data-tab="layers" aria-selected="true">Layers</button>
+      <button role="tab" data-tab="fields" aria-selected="false">Fields</button>
+    </nav>
+    <div id="banner" class="banner" hidden>
+      <button id="btn-back" class="btn icon big" aria-label="Back to fields">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="grow"><div id="banner-title" class="banner-title"></div><div id="banner-sub" class="sub"></div></div>
+      <button id="btn-group-select" class="btn">Select all</button>
+    </div>
+    <div class="tools">
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="search" type="search" placeholder="Search names (use -word to leave out)" autocomplete="off" spellcheck="false" aria-label="Search layer names">
+        <button id="search-clear" class="clear" aria-label="Clear search" hidden>✕</button>
+      </label>
+      <button id="btn-sort" class="btn" aria-haspopup="dialog">Sort</button>
+    </div>
+    <div id="chips" class="chips" data-own-touch></div>
+    <div id="hint" class="hint" hidden><span id="hint-text"></span><button id="hint-show" class="btn small">Show</button></div>
+    <div id="count" class="count" aria-live="polite"></div>
+    <div id="list" class="list"></div>
+  </section>
+</main>
+
+<div id="selbar" class="selbar" hidden>
+  <button id="sel-clear" class="btn icon" aria-label="Clear selection">✕</button>
+  <span id="sel-count" class="grow"></span>
+  <button id="sel-all" class="btn">All shown</button>
+  <button id="sel-export" class="btn primary">Export…</button>
+</div>
+
+<div id="sheets"></div>
+<input id="file" type="file" accept=".mgis2x" hidden>
+<noscript><p style="padding:1rem">This tool needs JavaScript.</p></noscript>
+<script>
+const __m = {};
+__m["pbwire.js"] = (() => {
+// Protocol Buffers wire format: just enough to read (and build, for tests) MiniGIS projects.
+// A .mgis2x file is one protobuf message; what the fields mean is in reader.js.
+
+const VARINT = 0;
+const FIXED64 = 1;
+const BYTES = 2;
+const FIXED32 = 5;
+
+class WireError extends Error {}
+
+/** Read a varint at pos. Returns [value, nextPos]. Values above 2^53 lose precision (not needed here). */
+function readVarint(buf, pos, end) {
+  let result = 0, mul = 1;
+  for (let i = 0; i < 10; i++) {
+    if (pos >= end) throw new WireError('truncated varint');
+    const b = buf[pos++];
+    result += (b & 0x7f) * mul;
+    if (!(b & 0x80)) return [result, pos];
+    mul *= 128;
+  }
+  throw new WireError('varint too long');
+}
+
+/**
+ * Yield [number, wireType, a, b] for each field in buf[start, end).
+ * Varint: a = value. 64-bit / 32-bit: a = offset of the bytes. Length-delimited: a, b = payload start, end.
+ */
+function* fields(buf, start = 0, end = buf.length) {
+  let pos = start;
+  while (pos < end) {
+    let key;
+    [key, pos] = readVarint(buf, pos, end);
+    const num = Math.floor(key / 8), wt = key & 7;
+    if (num === 0) throw new WireError('field number 0');
+    if (wt === VARINT) {
+      let v;
+      [v, pos] = readVarint(buf, pos, end);
+      yield [num, wt, v, 0];
+    } else if (wt === BYTES) {
+      let n;
+      [n, pos] = readVarint(buf, pos, end);
+      if (pos + n > end) throw new WireError(`field ${num}: length ${n} runs past the end`);
+      yield [num, wt, pos, pos + n];
+      pos += n;
+    } else if (wt === FIXED64) {
+      if (pos + 8 > end) throw new WireError('truncated 64-bit value');
+      yield [num, wt, pos, 0];
+      pos += 8;
+    } else if (wt === FIXED32) {
+      if (pos + 4 > end) throw new WireError('truncated 32-bit value');
+      yield [num, wt, pos, 0];
+      pos += 4;
+    } else {
+      throw new WireError(`field ${num}: unsupported wire type ${wt}`);
+    }
+  }
+}
+
+const decoder = new TextDecoder('utf-8');
+
+/** UTF-8 text of buf[a, b). */
+function text(buf, a, b) {
+  return decoder.decode(buf.subarray(a, b));
+}
+
+/** Little-endian double at off. */
+function doubleAt(view, off) {
+  return view.getFloat64(off, true);
+}
+
+/** The 8 bytes at off as hex (used as a map key for GUID halves). */
+function hex8(buf, off) {
+  let s = '';
+  for (let i = 0; i < 8; i++) s += buf[off + i].toString(16).padStart(2, '0');
+  return s;
+}
+
+// --- writing (tests and sample files) ----------------------------------------------
+
+const encoder = new TextEncoder();
+
+function encVarint(v) {
+  const out = [];
+  if (v < 0) {  // int32/int64 negatives are 10-byte two's complement
+    let big = BigInt.asUintN(64, BigInt(v));
+    while (big > 0x7fn) { out.push(Number(big & 0x7fn) | 0x80); big >>= 7n; }
+    out.push(Number(big));
+    return Uint8Array.from(out);
+  }
+  while (v > 0x7f) { out.push((v % 128) | 0x80); v = Math.floor(v / 128); }
+  out.push(v);
+  return Uint8Array.from(out);
+}
+
+function concat(...parts) {
+  const flat = parts.flat();
+  const out = new Uint8Array(flat.reduce((n, p) => n + p.length, 0));
+  let pos = 0;
+  for (const p of flat) { out.set(p, pos); pos += p.length; }
+  return out;
+}
+
+const encTag = (num, wt) => encVarint(num * 8 + wt);
+const encInt = (num, v) => concat(encTag(num, VARINT), encVarint(v));
+const encBytes = (num, payload) => concat(encTag(num, BYTES), encVarint(payload.length), payload);
+const encStr = (num, s) => encBytes(num, encoder.encode(s));
+function encDouble(num, v) {
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setFloat64(0, v, true);
+  return concat(encTag(num, FIXED64), b);
+}
+function encFixed64(num, lo32, hi32 = 0) {
+  const b = new Uint8Array(8);
+  const dv = new DataView(b.buffer);
+  dv.setUint32(0, lo32, true);
+  dv.setUint32(4, hi32, true);
+  return concat(encTag(num, FIXED64), b);
+}
+
+return { VARINT, FIXED64, BYTES, FIXED32, WireError, readVarint, fields, text, doubleAt, hex8, encVarint, concat, encTag, encInt, encBytes, encStr, encDouble, encFixed64 };
+})();
+__m["reader.js"] = (() => {
+// Read .mgis2x projects in the browser. No server, no MiniGIS program files.
+// Field numbers are those the MiniGIS serialiser reports for its own format.
+
+const { BYTES, FIXED64, VARINT, WireError, doubleAt, fields, hex8, text } = __m["pbwire.js"];
+
+class ProjectError extends Error {}
+
+/** kind of stored object -> layer type shown in the app */
+const KIND_TYPE = { polygon: 'polygon', polyline: 'polyline', point: 'point', label: 'label', measure: 'measure' };
+
+const INT_TYPES = ['Int16', 'Int32', 'Int64', 'UInt16', 'UInt32', 'UInt64', 'Byte', 'SByte'];
+const FLOAT_TYPES = ['Double', 'Single', 'Decimal'];
+
+/** 'System.Int32, mscorlib, Version=...' -> 'Int32' */
+function cleanType(t) {
+  const first = (t || '').split(',')[0].trim() || 'String';
+  return first.replace(/^System\./, '');
+}
+
+/**
+ * An attribute cell (stored as text) as a typed value. An empty cell is null in
+ * every column. Decimals are stored with a point; a decimal comma is accepted.
+ */
+function convertValue(s, type) {
+  if (s === '') return null;
+  if (INT_TYPES.includes(type) || FLOAT_TYPES.includes(type)) {
+    const v = s.trim();
+    if (!v) return null;
+    const n = Number(v.replace(',', '.'));
+    if (Number.isNaN(n)) return s;
+    return INT_TYPES.includes(type) ? Math.trunc(n) : n;
+  }
+  if (type === 'Boolean') {
+    const v = s.trim().toLowerCase();
+    return v === 'true' ? true : v === 'false' ? false : s;
+  }
+  return s;
+}
+
+function point(buf, view, a, b) {
+  let x = 0, y = 0;
+  for (const [num, wt, p] of fields(buf, a, b)) {
+    if (wt !== FIXED64) continue;
+    if (num === 1) x = doubleAt(view, p);
+    else if (num === 2) y = doubleAt(view, p);
+  }
+  return [x, y];
+}
+
+function labelText(buf, a, b) {
+  for (const [num, wt, p, q] of fields(buf, a, b)) if (num === 7 && wt === BYTES) return text(buf, p, q);
+  return '';
+}
+
+function ring(buf, view, a, b, coordField, labelField) {
+  const coords = [];
+  let label = '';
+  for (const [num, wt, p, q] of fields(buf, a, b)) {
+    if (wt !== BYTES) continue;
+    if (num === coordField) coords.push(point(buf, view, p, q));
+    else if (num === labelField) label = labelText(buf, p, q);
+  }
+  return { coords, label };
+}
+
+function geopoint(buf, view, a, b) {
+  for (const [num, wt, p, q] of fields(buf, a, b)) if (num === 3 && wt === BYTES) return [point(buf, view, p, q)];
+  return [];
+}
+
+function decodeObject(buf, view, kind, a, b) {
+  if (kind === 'polygon') return ring(buf, view, a, b, 2, 9);
+  if (kind === 'polyline') return ring(buf, view, a, b, 3, 8);
+  if (kind === 'point') return { coords: geopoint(buf, view, a, b), label: '' };
+  if (kind === 'label') {
+    let coords = [], label = '';
+    for (const [num, wt, p, q] of fields(buf, a, b)) {
+      if (wt !== BYTES) continue;
+      if (num === 5) coords = geopoint(buf, view, p, q);
+      else if (num === 7) label = text(buf, p, q);
+    }
+    return { coords, label };
+  }
+  if (kind === 'measure') {
+    for (const [num, wt, p, q] of fields(buf, a, b)) if (num === 1 && wt === BYTES) return { coords: [], label: labelText(buf, p, q) };
+  }
+  return { coords: [], label: '' };
+}
+
+function readTable(buf, a, b) {
+  const names = [], types = [], rows = [];
+  for (const [num, wt, p, q] of fields(buf, a, b)) {
+    if (wt !== BYTES) continue;
+    if (num === 2) names.push(text(buf, p, q));
+    else if (num === 4) types.push(text(buf, p, q));
+    else if (num === 3) rows.push([p, q]);
+  }
+  const columns = names.map((name, i) => ({ name, type: cleanType(types[i]) }));
+  return { columns, rows };
+}
+
+function rowValues(buf, table, i) {
+  const [p, q] = table.rows[i];
+  const cells = [];
+  for (const [num, wt, x, y] of fields(buf, p, q)) if (num === 1 && wt === BYTES) cells.push(text(buf, x, y));
+  const out = {};
+  table.columns.forEach((c, k) => { out[c.name] = k < cells.length ? convertValue(cells[k], c.type) : null; });
+  return out;
+}
+
+function guid(buf, a, b) {
+  let lo = '', hi = '';
+  for (const [num, wt, p] of fields(buf, a, b)) {
+    if (wt !== FIXED64) continue;
+    if (num === 1) lo = hex8(buf, p);
+    else if (num === 2) hi = hex8(buf, p);
+  }
+  return lo + hi;
+}
+
+/** Layer name without illegal file-name characters and without a trailing .shp */
+function baseName(raw) {
+  const safe = String(raw).replace(/[<>:"/\\|?*]/g, '_').trim();
+  return safe.toLowerCase().endsWith('.shp') ? safe.slice(0, -4) : safe;
+}
+
+function readLayer(buf, a, b, index, folders) {
+  let sourceName = '', table = null, folder = '';
+  const objs = { polygon: [], polyline: [], point: [], label: [], measure: [], helpline: [] };
+  for (const [num, wt, p, q] of fields(buf, a, b)) {
+    if (wt !== BYTES) continue;
+    if (num === 5) sourceName = text(buf, p, q);
+    else if (num === 7) {
+      for (const [n2, w2, p2, q2] of fields(buf, p, q)) {
+        if (w2 !== BYTES) continue;
+        if (n2 === 6) objs.polygon.push([p2, q2]);
+        else if (n2 === 4) objs.polyline.push([p2, q2]);
+        else if (n2 === 5) objs.point.push([p2, q2]);
+      }
+    } else if (num === 8) objs.label.push([p, q]);
+    else if (num === 9) objs.measure.push([p, q]);
+    else if (num === 10) objs.helpline.push([p, q]);
+    else if (num === 11) {
+      for (const [n2, w2, p2, q2] of fields(buf, p, q)) if (n2 === 1 && w2 === BYTES) table = readTable(buf, p2, q2);
+    } else if (num === 26) folder = folders.get(guid(buf, p, q)) || '';
+  }
+  const stored = [];
+  for (const kind of ['polygon', 'polyline', 'point', 'label', 'measure']) for (const [p, q] of objs[kind]) stored.push([kind, p, q]);
+  for (const [p, q] of objs.helpline) stored.push(['polyline', p, q]);
+  const type = stored.length ? KIND_TYPE[stored[0][0]] : 'empty';
+  return {
+    layer: {
+      index, sourceName, name: baseName(sourceName), type, count: stored.length,
+      columns: table ? table.columns : [], rows: table ? table.rows.length : 0, folder, group: '',
+    },
+    stored, table,
+  };
+}
+
+/**
+ * Parse the bytes of a .mgis2x file.
+ * @param {Uint8Array} bytes
+ * @param {string} fileName used as the project name when the file holds none
+ * @returns {{name: string, epsg: number|null, layers: object[], features: (index: number) => object[]}}
+ */
+function readProject(bytes, fileName = '') {
+  const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  try {
+    let name = '', mapRange = null;
+    const folders = new Map();
+    for (const [num, wt, p, q] of fields(buf)) {
+      if (wt !== BYTES) continue;
+      if (num === 1) mapRange = [p, q];
+      else if (num === 2) name = text(buf, p, q);
+      else if (num === 20) {
+        let key = null, val = '';
+        for (const [n2, w2, p2, q2] of fields(buf, p, q)) {
+          if (w2 !== BYTES) continue;
+          if (n2 === 1) key = guid(buf, p2, q2);
+          else if (n2 === 2) val = text(buf, p2, q2);
+        }
+        if (key !== null) folders.set(key, val);
+      }
+    }
+    if (!mapRange) throw new ProjectError('This is not a MiniGIS project file (.mgis2x).');
+    let epsg = null;
+    const ranges = [];
+    for (const [num, wt, p, q] of fields(buf, mapRange[0], mapRange[1])) {
+      if (num === 2 && wt === VARINT) epsg = p || null;
+      else if (num === 3 && wt === BYTES) ranges.push([p, q]);
+    }
+    const layers = [], stored = [];
+    ranges.forEach(([p, q], i) => {
+      const r = readLayer(buf, p, q, i, folders);
+      layers.push(r.layer);
+      stored.push(r);
+    });
+    const cache = new Map();
+    const features = (index) => {
+      if (!cache.has(index)) {
+        const { stored: objs, table } = stored[index];
+        const nrows = table ? table.rows.length : 0;
+        cache.set(index, objs.map(([kind, p, q], k) => {
+          const o = decodeObject(buf, view, kind, p, q);
+          return { coords: o.coords, label: o.label, attrs: k < nrows ? rowValues(buf, table, k) : {} };
+        }));
+      }
+      return cache.get(index);
+    };
+    return { name: name || fileName.replace(/\.mgis2x$/i, ''), epsg, layers, features };
+  } catch (ex) {
+    if (ex instanceof WireError) throw new ProjectError('This file is damaged or is not a MiniGIS project (.mgis2x).');
+    throw ex;
+  }
+}
+
+return { ProjectError, cleanType, convertValue, baseName, readProject };
+})();
+__m["groups.js"] = (() => {
+// Field groups: which layers belong to the same field, and each layer's role in it.
+// A field's plots and its AB lines share a name apart from a role word ("X" and "X_AB").
+
+const AB_TOKENS = ['ab', 'abline', 'ablines', 'ablinje', 'ablinjer'];
+const ROLE_TOKENS = [...AB_TOKENS, 'line', 'lines', 'linje', 'linjer', 'plot', 'plots', 'rute', 'ruter',
+  'polygon', 'polygons', 'poly', 'grense', 'grenser', 'boundary', 'kant', 'points', 'punkt', 'punkter'];
+const ROLE_LABELS = { plots: 'Plots', ab_lines: 'AB lines', lines: 'Lines', points: 'Points', other: 'Other' };
+
+/** Lower case, no .shp, runs of space - . ( ) as one underscore. */
+function normalise(name) {
+  let s = String(name).trim().toLowerCase();
+  if (s.endsWith('.shp')) s = s.slice(0, -4);
+  return s.replace(/[\s\-.()]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+const nameTokens = (name) => normalise(name).split('_').filter(Boolean);
+
+/** The field a layer name belongs to: the normalised name without role words. */
+function fieldKey(name, roleTokens = ROLE_TOKENS) {
+  const kept = nameTokens(name).filter((t) => !roleTokens.includes(t));
+  return kept.length ? kept.join('_') : normalise(name);
+}
+
+/** 'plots', 'ab_lines', 'lines', 'points' or 'other'. */
+function layerRole(layer) {
+  if (layer.type === 'polygon') return 'plots';
+  if (layer.type === 'polyline') return nameTokens(layer.sourceName).some((t) => AB_TOKENS.includes(t)) ? 'ab_lines' : 'lines';
+  if (layer.type === 'point') return 'points';
+  return 'other';
+}
+
+/**
+ * Set layer.group on every layer. Returns [{key, layers}] in layer order.
+ * Keys that differ only by underscores are one field ('24x_y' and '24_x_y').
+ */
+function assignGroups(layers, roleTokens = ROLE_TOKENS) {
+  const groups = new Map(), compact = new Map();
+  for (const l of layers) {
+    let key = fieldKey(l.sourceName, roleTokens);
+    const c = key.replaceAll('_', '');
+    if (!compact.has(c)) compact.set(c, key);
+    key = compact.get(c);
+    l.group = key;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(l);
+  }
+  return [...groups].map(([key, members]) => ({ key, layers: members }));
+}
+
+/** e.g. '1 Plots, 2 AB lines' */
+function describeGroup(members) {
+  const counts = new Map();
+  for (const l of members) {
+    const r = ROLE_LABELS[layerRole(l)];
+    counts.set(r, (counts.get(r) || 0) + 1);
+  }
+  return [...counts].map(([k, v]) => `${v} ${k}`).join(', ');
+}
+
+return { AB_TOKENS, ROLE_TOKENS, ROLE_LABELS, normalise, nameTokens, fieldKey, layerRole, assignGroups, describeGroup };
+})();
+__m["view.js"] = (() => {
+// What the layer list shows: search, filters, sort. Pure functions.
+
+const TYPE_CHOICES = [
+  { key: 'polygon', label: 'Polygons' }, { key: 'polyline', label: 'Lines' },
+  { key: 'point', label: 'Points' }, { key: 'label', label: 'Labels' },
+];
+const SORTS = [
+  { key: 'index', label: 'File order' }, { key: 'name', label: 'Name' },
+  { key: 'count', label: 'Objects' }, { key: 'type', label: 'Type' }, { key: 'group', label: 'Field' },
+];
+
+/** Lower case with accents removed; ø, æ and å stay letters of their own. */
+function fold(s) {
+  return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').normalize('NFC');
+}
+
+/** 'vollebekk -old' -> words that must match and words that must not. */
+function parseQuery(q) {
+  const inc = [], exc = [];
+  for (const w of fold(q || '').split(/\s+/)) {
+    if (w.startsWith('-') && w.length > 1) exc.push(w.slice(1));
+    else if (w && w !== '-') inc.push(w);
+  }
+  return { inc, exc };
+}
+
+function matchesQuery(layer, { inc, exc }) {
+  const name = fold(layer.name);
+  return inc.every((w) => name.includes(w)) && !exc.some((w) => name.includes(w));
+}
+
+/**
+ * filters: {types: string[], attrs: boolean, selected: boolean, group: string}
+ * (empty / false / '' = not filtering)
+ */
+function matchesFilters(layer, filters, selected) {
+  if (filters.types?.length && !filters.types.includes(layer.type)) return false;
+  if (filters.attrs && !layer.rows) return false;
+  if (filters.selected && !selected.has(layer.index)) return false;
+  if (filters.group && layer.group !== filters.group) return false;
+  return true;
+}
+
+const SORT_KEYS = {
+  index: (l) => l.index, name: (l) => fold(l.name), count: (l) => l.count,
+  type: (l) => l.type, group: (l) => l.group || '',
+};
+
+/**
+ * Layers to show, and how many more the query matches outside the filters.
+ * @returns {{shown: object[], outside: number}}
+ */
+function layerView(layers, { query = '', filters = {}, sort = 'index', desc = false } = {}, selected = new Set()) {
+  const q = parseQuery(query);
+  const byQuery = layers.filter((l) => matchesQuery(l, q));
+  const shown = byQuery.filter((l) => matchesFilters(l, filters, selected));
+  const key = SORT_KEYS[sort] || SORT_KEYS.index;
+  shown.sort((a, b) => {
+    const ka = key(a), kb = key(b);
+    const c = ka < kb ? -1 : ka > kb ? 1 : 0;
+    return (desc ? -c : c) || a.index - b.index;  // ties keep file order both ways
+  });
+  const filtering = !!(filters.types?.length || filters.attrs || filters.selected || filters.group);
+  return { shown, outside: filtering && (q.inc.length || q.exc.length) ? byQuery.length - shown.length : 0 };
+}
+
+const filtersActive = (f) => !!(f.types?.length || f.attrs || f.selected || f.group);
+
+/** Short count: '70 of 157' or '157 layers'. */
+function countText(shown, total, noun = 'layer') {
+  return shown === total ? `${total} ${noun}${total === 1 ? '' : 's'}` : `${shown} of ${total}`;
+}
+
+return { TYPE_CHOICES, SORTS, fold, parseQuery, matchesFilters, layerView, filtersActive, countText };
+})();
+__m["kml.js"] = (() => {
+// KML for Google My Maps. Coordinates are WGS 84 lon/lat. Files are split to stay
+// under the My Maps import limits (2,000 features, 5 MB per file).
+
+const KML_MAX_FEATURES = 2000;
+const KML_MAX_BYTES = 5 * 1000 * 1000;
+
+const xmlEscape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const xmlAttr = (s) => `"${xmlEscape(s).replace(/"/g, '&quot;')}"`;
+const utf8Length = (s) => new TextEncoder().encode(s).length;
+
+/** '#RRGGBB' -> KML 'aabbggrr' */
+function kmlColor(hex, alpha = 255) {
+  let h = (hex || '').replace('#', '');
+  if (h.length !== 6) h = '1565C0';
+  return (alpha.toString(16).padStart(2, '0') + h.slice(4, 6) + h.slice(2, 4) + h.slice(0, 2)).toLowerCase();
+}
+
+function kmlStyle(id, hex, width, fillAlpha, labelScale = 0) {
+  const lbl = labelScale ? `<LabelStyle><scale>${labelScale}</scale></LabelStyle>` : '';
+  return `<Style id=${xmlAttr(id)}>${lbl}<LineStyle><color>${kmlColor(hex)}</color><width>${width}</width></LineStyle>`
+    + `<PolyStyle><color>${kmlColor(hex, fillAlpha)}</color><fill>1</fill><outline>1</outline></PolyStyle></Style>`;
+}
+
+/** One polygon Placemark; the ring is closed if it is not. */
+function kmlPlacemark(name, ring, styleId, { decimals = 7, description = '', data = null } = {}) {
+  const r = ring.slice();
+  if (r.length && (r[0][0] !== r.at(-1)[0] || r[0][1] !== r.at(-1)[1])) r.push(r[0]);
+  const coords = r.map(([x, y]) => `${x.toFixed(decimals)},${y.toFixed(decimals)}`).join(' ');
+  const ext = data ? '<ExtendedData>' + Object.entries(data).map(([k, v]) =>
+    `<Data name=${xmlAttr(k)}><value>${xmlEscape(v ?? '')}</value></Data>`).join('') + '</ExtendedData>' : '';
+  const desc = description ? `<description>${xmlEscape(description)}</description>` : '';
+  return `<Placemark><name>${xmlEscape(name)}</name>${desc}<styleUrl>#${styleId}</styleUrl>${ext}`
+    + `<Polygon><outerBoundaryIs><LinearRing><coordinates>${coords}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
+}
+
+function kmlDocument(name, styles, placemarks) {
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+    + `<name>${xmlEscape(name)}</name>${styles.join('')}${placemarks.join('')}</Document></kml>\n`;
+}
+
+/** Split placemarks into documents within both limits. Returns [{text, count}]. */
+function kmlChunk(placemarks, name, styles, maxFeatures = KML_MAX_FEATURES, maxBytes = KML_MAX_BYTES) {
+  const overhead = utf8Length(kmlDocument(name, styles, [])) + 64;
+  const parts = [];
+  let cur = [], size = overhead;
+  for (const pm of placemarks) {
+    const b = utf8Length(pm);
+    if (cur.length && (cur.length >= maxFeatures || size + b > maxBytes)) {
+      parts.push(cur);
+      cur = []; size = overhead;
+    }
+    cur.push(pm);
+    size += b;
+  }
+  if (cur.length || !parts.length) parts.push(cur);
+  if (parts.length === 1) return [{ text: kmlDocument(name, styles, parts[0]), count: parts[0].length }];
+  return parts.map((p, i) => ({ text: kmlDocument(`${name} (part ${i + 1} of ${parts.length})`, styles, p), count: p.length }));
+}
+
+return { KML_MAX_FEATURES, KML_MAX_BYTES, xmlEscape, kmlColor, kmlStyle, kmlPlacemark, kmlDocument, kmlChunk };
+})();
+__m["outline.js"] = (() => {
+// Field outlines: one polygon around all plots of a layer. Computed in the project's
+// own coordinates (metres) before conversion, so a rectangle stays a rectangle on the ground.
+
+/** Absolute area of a ring (closed or not). */
+function polygonArea(pts) {
+  const n = pts.length;
+  if (n < 3) return 0;
+  const [ox, oy] = pts[0];  // work near zero: map coordinates are millions of metres
+  let s = 0;
+  for (let i = 0; i < n; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % n];
+    s += (x1 - ox) * (y2 - oy) - (x2 - ox) * (y1 - oy);
+  }
+  return Math.abs(s) / 2;
+}
+
+/** Convex hull, counter-clockwise, first point not repeated. */
+function convexHull(points) {
+  const seen = new Set(), pts = [];
+  for (const [x, y] of points) {
+    const k = `${x},${y}`;
+    if (!seen.has(k)) { seen.add(k); pts.push([x, y]); }
+  }
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (pts.length <= 2) return pts;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [], upper = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower.at(-2), lower.at(-1), p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i];
+    while (upper.length >= 2 && cross(upper.at(-2), upper.at(-1), p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
+/** The 4 corners of the smallest rectangle (any rotation) around the points. */
+function minAreaRectangle(points) {
+  const real = convexHull(points);
+  if (real.length < 3) return real;
+  const [ox, oy] = real[0];  // work near zero, add the origin back at the end
+  const hull = real.map(([x, y]) => [x - ox, y - oy]);
+  let best = null;
+  for (let i = 0; i < hull.length; i++) {
+    const [x1, y1] = hull[i], [x2, y2] = hull[(i + 1) % hull.length];
+    const ang = Math.atan2(y2 - y1, x2 - x1), c = Math.cos(ang), s = Math.sin(ang);
+    let umin = Infinity, umax = -Infinity, vmin = Infinity, vmax = -Infinity;
+    for (const [x, y] of hull) {
+      const u = x * c + y * s, v = -x * s + y * c;
+      if (u < umin) umin = u; if (u > umax) umax = u;
+      if (v < vmin) vmin = v; if (v > vmax) vmax = v;
+    }
+    const area = (umax - umin) * (vmax - vmin);
+    if (!best || area < best.area - 1e-12) best = { area, c, s, umin, umax, vmin, vmax };
+  }
+  const { c, s, umin, umax, vmin, vmax } = best;
+  const back = (u, v) => [ox + u * c - v * s, oy + u * s + v * c];
+  return [back(umin, vmin), back(umax, vmin), back(umax, vmax), back(umin, vmax)];
+}
+
+/**
+ * Outline of a polygon layer's plots, or null when there is nothing to outline.
+ * method: 'corners' (4 field corners) or 'hull'. A warning is set when the outline
+ * is more than fitRatio times the summed plot area.
+ */
+function fieldOutline(features, method = 'corners', fitRatio = 1.5) {
+  const pts = [];
+  let plotArea = 0, plots = 0;
+  for (const f of features) {
+    if (f.coords.length >= 3) {
+      for (const p of f.coords) pts.push(p);
+      plotArea += polygonArea(f.coords);
+      plots++;
+    }
+  }
+  if (!plots) return null;
+  const ring = method === 'hull' ? convexHull(pts) : minAreaRectangle(pts);
+  if (ring.length < 3) return null;
+  const area = polygonArea(ring), ratio = plotArea > 0 ? area / plotArea : null;
+  const warning = ratio !== null && ratio > fitRatio
+    ? `outline is ${ratio.toFixed(1)}x the plot area: check for stray plots${method === 'corners' ? ' or use Hull' : ''}` : '';
+  return { ring, method, plots, area, plotArea, ratio, warning };
+}
+
+return { polygonArea, convexHull, minAreaRectangle, fieldOutline };
+})();
+__m["utm.js"] = (() => {
+// UTM -> WGS 84 longitude/latitude (Krüger series, sub-millimetre inside a zone).
+// ETRS89 (EPSG 258xx) and WGS 84 (EPSG 326xx / 327xx) share the ellipsoid to within
+// a tenth of a millimetre, and differ by well under a metre in position: fine for maps.
+
+const A = 6378137, F = 1 / 298.257223563, K0 = 0.9996, E0 = 500000, N0_SOUTH = 10000000;
+const N = F / (2 - F);
+const A_BAR = (A / (1 + N)) * (1 + N * N / 4 + N ** 4 / 64);
+const BETA = [N / 2 - 2 * N * N / 3 + 37 * N ** 3 / 96, N * N / 48 + N ** 3 / 15, 17 * N ** 3 / 480];
+const DELTA = [2 * N - 2 * N * N / 3 - 2 * N ** 3, 7 * N * N / 3 - 8 * N ** 3 / 5, 56 * N ** 3 / 15];
+const ALPHA = [N / 2 - 2 * N * N / 3 + 5 * N ** 3 / 16, 13 * N * N / 48 - 3 * N ** 3 / 5, 61 * N ** 3 / 240];
+
+/**
+ * What an EPSG code means for this app.
+ * @returns {{kind: 'utm', zone: number, south: boolean, name: string} | {kind: 'lonlat', name: string} | null}
+ */
+function epsgInfo(epsg) {
+  if (epsg === 4326 || epsg === 4258) return { kind: 'lonlat', name: epsg === 4326 ? 'WGS 84' : 'ETRS89' };
+  if (epsg >= 32601 && epsg <= 32660) return { kind: 'utm', zone: epsg - 32600, south: false, name: `WGS 84 / UTM zone ${epsg - 32600}N` };
+  if (epsg >= 32701 && epsg <= 32760) return { kind: 'utm', zone: epsg - 32700, south: true, name: `WGS 84 / UTM zone ${epsg - 32700}S` };
+  if (epsg >= 25828 && epsg <= 25838) return { kind: 'utm', zone: epsg - 25800, south: false, name: `ETRS89 / UTM zone ${epsg - 25800}N` };
+  return null;
+}
+
+/** UTM easting/northing -> [longitude, latitude] in degrees. */
+function utmToLonLat(x, y, zone, south = false) {
+  const xi = (y - (south ? N0_SOUTH : 0)) / (K0 * A_BAR);
+  const eta = (x - E0) / (K0 * A_BAR);
+  let xi1 = xi, eta1 = eta;
+  BETA.forEach((b, i) => {
+    const j = 2 * (i + 1);
+    xi1 -= b * Math.sin(j * xi) * Math.cosh(j * eta);
+    eta1 -= b * Math.cos(j * xi) * Math.sinh(j * eta);
+  });
+  const chi = Math.asin(Math.sin(xi1) / Math.cosh(eta1));
+  let phi = chi;
+  DELTA.forEach((d, i) => { phi += d * Math.sin(2 * (i + 1) * chi); });
+  const lam = Math.atan2(Math.sinh(eta1), Math.cos(xi1));
+  return [(zone * 6 - 183) + lam * 180 / Math.PI, phi * 180 / Math.PI];
+}
+
+/** [longitude, latitude] in degrees -> UTM [easting, northing] (used to check the inverse). */
+function lonLatToUtm(lon, lat, zone, south = false) {
+  const phi = lat * Math.PI / 180, lam = (lon - (zone * 6 - 183)) * Math.PI / 180;
+  const e = 2 * Math.sqrt(N) / (1 + N);
+  const t = Math.sinh(Math.atanh(Math.sin(phi)) - e * Math.atanh(e * Math.sin(phi)));
+  const xi1 = Math.atan2(t, Math.cos(lam)), eta1 = Math.atanh(Math.sin(lam) / Math.sqrt(1 + t * t));
+  let xi = xi1, eta = eta1;
+  ALPHA.forEach((a, i) => {
+    const j = 2 * (i + 1);
+    xi += a * Math.sin(j * xi1) * Math.cosh(j * eta1);
+    eta += a * Math.cos(j * xi1) * Math.sinh(j * eta1);
+  });
+  return [E0 + K0 * A_BAR * eta, (south ? N0_SOUTH : 0) + K0 * A_BAR * xi];
+}
+
+/**
+ * A function turning project coordinates into [lon, lat], or null when the EPSG is not supported.
+ * @param {number|null} epsg
+ */
+function toLonLat(epsg) {
+  const info = epsgInfo(epsg);
+  if (!info) return null;
+  if (info.kind === 'lonlat') return (x, y) => [x, y];
+  return (x, y) => utmToLonLat(x, y, info.zone, info.south);
+}
+
+/** Do these project coordinates look like they belong to this EPSG? (catches a wrong choice early) */
+function coordsFit(epsg, x, y) {
+  const info = epsgInfo(epsg);
+  if (!info || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (info.kind === 'lonlat') return Math.abs(x) <= 180 && Math.abs(y) <= 90;
+  return x > 100000 && x < 900000 && y >= 0 && y < 10000000;
+}
+
+return { epsgInfo, utmToLonLat, lonLatToUtm, toLonLat, coordsFit };
+})();
+__m["exporter.js"] = (() => {
+// Build export files from selected layers. Pure: returns file contents, writes nothing.
+
+const { kmlChunk, kmlPlacemark, kmlStyle } = __m["kml.js"];
+const { fieldOutline } = __m["outline.js"];
+const { toLonLat } = __m["utm.js"];
+
+const EXPORT_MODES = [
+  { key: 'plots', label: 'Plots', help: 'One KML per field with every plot. Each file becomes one My Maps layer.' },
+  { key: 'outlines', label: 'Field outlines', help: 'One KML with one polygon per field, named after its layer.' },
+  { key: 'geojson', label: 'GeoJSON', help: 'One GeoJSON file per layer (WGS 84), any layer type.' },
+];
+const MY_MAPS_LAYER_LIMIT = 10;
+const PLOT_COLOUR = '#1565C0', OUTLINE_COLOUR = '#E65100';
+
+const pad2 = (n) => String(n).padStart(2, '0');
+/** '20261214_0931' */
+function timeStamp(d) {
+  return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}`;
+}
+
+/** Safe for file names on Windows; spaces kept. */
+const safeFileName = (s) => String(s).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim() || 'unnamed';
+
+function uniqueName(stem, ext, used) {
+  let name = stem + ext, n = 2;
+  while (used.has(name.toLowerCase())) name = `${stem}_${n++}${ext}`;
+  used.add(name.toLowerCase());
+  return name;
+}
+
+/** Columns found in the selected polygon layers, most common first (for "name plots by"). */
+function nameColumns(layers) {
+  const counts = new Map();
+  for (const l of layers) if (l.type === 'polygon') for (const c of l.columns) counts.set(c.name, (counts.get(c.name) || 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+}
+
+function plotName(f, i, layer, nameFrom) {
+  if (nameFrom === 'label' && f.label) return f.label;
+  if (nameFrom.startsWith('attr:')) {
+    const v = f.attrs[nameFrom.slice(5)];
+    if (v !== null && v !== undefined && v !== '') return String(v);
+  }
+  return `${layer.name} ${i}`;
+}
+
+/** What will happen, in one or two sentences, before anything is written. */
+function exportPlan(layers, mode) {
+  if (mode === 'geojson') {
+    const n = layers.filter((l) => l.count && ['polygon', 'polyline', 'point'].includes(l.type)).length;
+    const rest = layers.length - n;
+    return `${n} GeoJSON file${n === 1 ? '' : 's'}, one per layer.` + (rest ? ` ${rest} label or empty layer${rest === 1 ? '' : 's'} left out.` : '');
+  }
+  const polys = layers.filter((l) => l.type === 'polygon').length;
+  const lines = layers.filter((l) => l.type === 'polyline').length;
+  const other = layers.length - polys - lines;
+  let s = mode === 'plots'
+    ? `${polys} KML file${polys === 1 ? '' : 's'}, one per field, with every plot.`
+    : `1 KML file with ${polys} field outline${polys === 1 ? '' : 's'}.`;
+  if (lines) s += ` ${lines} line layer${lines === 1 ? '' : 's'} left out: AB lines never go to KML.`;
+  if (other) s += ` ${other} point or other layer${other === 1 ? '' : 's'} left out.`;
+  if (mode === 'plots' && polys > MY_MAPS_LAYER_LIMIT) s += ` My Maps allows about ${MY_MAPS_LAYER_LIMIT} layers per map.`;
+  return s;
+}
+
+/**
+ * @param project result of readProject
+ * @param layers selected layers, in export order
+ * @param opts {mode, epsg, method, nameFrom, attrs, stamp, now}
+ * @returns {{files: {name: string, text: string, features: number}[], done: string[], skipped: string[], warnings: string[]}}
+ */
+function buildExport(project, layers, opts) {
+  const { mode, epsg, method = 'corners', nameFrom = 'label', attrs = true, stamp = true, now = new Date() } = opts;
+  const conv = toLonLat(epsg);
+  if (!conv) throw new Error('Choose the coordinate system of this project first.');
+  const tail = stamp ? `_${timeStamp(now)}` : '';
+  const projectName = safeFileName(project.name || 'project');
+  const used = new Set();
+  const out = { files: [], done: [], skipped: [], warnings: [] };
+  const ll = (ring) => ring.map(([x, y]) => conv(x, y));
+
+  if (mode === 'geojson') {
+    for (const l of layers) {
+      if (!['polygon', 'polyline', 'point'].includes(l.type)) { out.skipped.push(`${l.name}: ${l.type} layer`); continue; }
+      const feats = [];
+      for (const f of project.features(l.index)) {
+        const c = ll(f.coords);
+        let geometry = null;
+        if (l.type === 'polygon' && c.length >= 3) {
+          if (c[0][0] !== c.at(-1)[0] || c[0][1] !== c.at(-1)[1]) c.push(c[0]);
+          geometry = { type: 'Polygon', coordinates: [c] };
+        } else if (l.type === 'polyline' && c.length >= 2) geometry = { type: 'LineString', coordinates: c };
+        else if (l.type === 'point' && c.length) geometry = { type: 'Point', coordinates: c[0] };
+        if (geometry) feats.push({ type: 'Feature', geometry, properties: { ...f.attrs, _label: f.label } });
+      }
+      if (!feats.length) { out.skipped.push(`${l.name}: nothing to draw`); continue; }
+      const text = JSON.stringify({ type: 'FeatureCollection', name: l.name, features: feats });
+      out.files.push({ name: uniqueName(`${projectName}_${safeFileName(l.name)}${tail}`, '.geojson', used), text, features: feats.length });
+      out.done.push(`${l.name}: ${feats.length} objects`);
+    }
+    return out;
+  }
+
+  const polys = [];
+  for (const l of layers) {
+    if (l.type === 'polygon') polys.push(l);
+    else out.skipped.push(`${l.name}: ${l.type === 'polyline' ? 'line layer, AB lines never go to KML' : `${l.type} layer, only polygons go to My Maps`}`);
+  }
+
+  if (mode === 'plots') {
+    const styles = [kmlStyle('plot', PLOT_COLOUR, 1.5, 0x40)];
+    for (const l of polys) {
+      const pms = [];
+      let i = 0;
+      for (const f of project.features(l.index)) {
+        if (f.coords.length < 3) continue;
+        i++;
+        const data = attrs ? { ...f.attrs, layer: l.name, ...(l.group ? { field: l.group } : {}) } : null;
+        pms.push(kmlPlacemark(plotName(f, i, l, nameFrom), ll(f.coords), 'plot', { description: f.label, data }));
+      }
+      if (!pms.length) { out.skipped.push(`${l.name}: no plots to draw`); continue; }
+      const docs = kmlChunk(pms, l.name, styles);
+      const stem = `${projectName}_${safeFileName(l.name)}${tail}`;
+      docs.forEach((d, k) => out.files.push({
+        name: uniqueName(stem + (docs.length > 1 ? `_part${k + 1}` : ''), '.kml', used), text: d.text, features: d.count,
+      }));
+      out.done.push(`${l.name}: ${pms.length} plots`);
+      if (docs.length > 1) out.warnings.push(`${l.name}: split into ${docs.length} files to stay under the My Maps limits`);
+    }
+    if (out.files.length > MY_MAPS_LAYER_LIMIT) out.warnings.push(`${out.files.length} files: My Maps allows about ${MY_MAPS_LAYER_LIMIT} layers per map`);
+    return out;
+  }
+
+  // outlines: computed in project coordinates, then converted
+  const styles = [kmlStyle('outline', OUTLINE_COLOUR, 3, 0x30, 0.9)];
+  const pms = [];
+  for (const l of polys) {
+    const o = fieldOutline(project.features(l.index), method);
+    if (!o) { out.skipped.push(`${l.name}: no plots to draw`); continue; }
+    const data = { plots: o.plots, area_ha: Math.round(o.area / 10000 * 10000) / 10000, method: o.method, project: project.name,
+      ...(l.group ? { field: l.group } : {}), ...(o.ratio !== null ? { outline_to_plot_area: Math.round(o.ratio * 100) / 100 } : {}) };
+    pms.push(kmlPlacemark(l.name, ll(o.ring), 'outline', { data }));
+    out.done.push(`${l.name}: ${o.plots} plots, ${(o.area / 10000).toFixed(2)} ha`);
+    if (o.warning) out.warnings.push(`${l.name}: ${o.warning}`);
+  }
+  if (pms.length) {
+    const docs = kmlChunk(pms, `${project.name} field outlines`, styles);
+    const stem = `${projectName}_field_outlines${tail}`;
+    docs.forEach((d, k) => out.files.push({
+      name: uniqueName(stem + (docs.length > 1 ? `_part${k + 1}` : ''), '.kml', used), text: d.text, features: d.count,
+    }));
+  }
+  return out;
+}
+
+return { EXPORT_MODES, MY_MAPS_LAYER_LIMIT, timeStamp, safeFileName, nameColumns, exportPlan, buildExport };
+})();
+__m["zip.js"] = (() => {
+// A minimal ZIP writer (stored, no compression) so several exported files download as one.
+
+let crcTable = null;
+function crc32(bytes) {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+  }
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * @param {{name: string, bytes: Uint8Array}[]} files
+ * @param {Date} when modification time for every entry
+ * @returns {Uint8Array}
+ */
+function makeZip(files, when = new Date()) {
+  const enc = new TextEncoder();
+  const time = (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1);
+  const date = ((when.getFullYear() - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate();
+  const chunks = [], central = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), crc = crc32(f.bytes), n = f.bytes.length;
+    const head = new DataView(new ArrayBuffer(30));
+    head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true); head.setUint16(6, 0x0800, true);
+    head.setUint16(8, 0, true); head.setUint16(10, time, true); head.setUint16(12, date, true);
+    head.setUint32(14, crc, true); head.setUint32(18, n, true); head.setUint32(22, n, true);
+    head.setUint16(26, name.length, true); head.setUint16(28, 0, true);
+    chunks.push(new Uint8Array(head.buffer), name, f.bytes);
+    const cen = new DataView(new ArrayBuffer(46));
+    cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true);
+    cen.setUint16(8, 0x0800, true); cen.setUint16(10, 0, true); cen.setUint16(12, time, true);
+    cen.setUint16(14, date, true); cen.setUint32(16, crc, true); cen.setUint32(20, n, true);
+    cen.setUint32(24, n, true); cen.setUint16(28, name.length, true); cen.setUint32(42, offset, true);
+    central.push(new Uint8Array(cen.buffer), name);
+    offset += 30 + name.length + n;
+  }
+  const censize = central.reduce((s, c) => s + c.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, censize, true); end.setUint32(16, offset, true);
+  const all = [...chunks, ...central, new Uint8Array(end.buffer)];
+  const out = new Uint8Array(all.reduce((s, c) => s + c.length, 0));
+  let pos = 0;
+  for (const c of all) { out.set(c, pos); pos += c.length; }
+  return out;
+}
+
+return { crc32, makeZip };
+})();
+__m["sample.js"] = (() => {
+// An invented project, built as real .mgis2x bytes, for the "Try the sample" button and the tests.
+
+const { concat, encBytes, encDouble, encFixed64, encInt, encStr } = __m["pbwire.js"];
+
+const pt = (num, x, y) => encBytes(num, concat(encDouble(1, x), encDouble(2, y)));
+const labelMsg = (num, s) => encBytes(num, encStr(7, s));
+
+function rotate(x, y, cx, cy, deg) {
+  const a = deg * Math.PI / 180, dx = x - cx, dy = y - cy;
+  return [cx + dx * Math.cos(a) - dy * Math.sin(a), cy + dx * Math.sin(a) + dy * Math.cos(a)];
+}
+
+function table(columns, rows) {
+  return encBytes(11, encBytes(1, concat(
+    columns.map((c) => encStr(2, c.name)),
+    rows.map((r) => encBytes(3, concat(r.map((v) => encStr(1, v))))),
+    columns.map((c) => encStr(4, `System.${c.type}, mscorlib, Version=4.0.0.0`)))));
+}
+
+/** A field of cols x rows plots (2 x 6 m) at origin, rotated; plus its AB lines layer. */
+function fieldLayers(name, ox, oy, cols, rows, deg, folder) {
+  const polys = [], data = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const x0 = ox + c * 2.5, y0 = oy + r * 7;
+    const ring = [[x0, y0], [x0 + 2, y0], [x0 + 2, y0 + 6], [x0, y0 + 6]].map(([x, y]) => rotate(x, y, ox, oy, deg));
+    const id = r * cols + c + 101;
+    polys.push(encBytes(6, concat(ring.map(([x, y]) => pt(2, x, y)), labelMsg(9, String(id)))));
+    data.push([String(id), `Line ${(id * 7) % 23 + 1}`, (12 + (id % 5) * 0.25).toFixed(2).replace(/0$/, '')]);
+  }
+  const plots = concat(encStr(5, `${name}.shp`), encBytes(7, concat(polys)),
+    table([{ name: 'PLOT', type: 'Int32' }, { name: 'ENTRY', type: 'String' }, { name: 'AREA', type: 'Double' }], data),
+    folder ? encBytes(26, folder) : []);
+  const lines = [];
+  for (let c = 0; c < cols; c++) {
+    const x = ox + c * 2.5 + 1;
+    const a = rotate(x, oy - 3, ox, oy, deg), b = rotate(x, oy + rows * 7 + 2, ox, oy, deg);
+    lines.push(encBytes(4, concat(pt(3, a[0], a[1]), pt(3, b[0], b[1]))));
+  }
+  const ab = concat(encStr(5, `${name}_AB.shp`), encBytes(7, concat(lines)), folder ? encBytes(26, folder) : []);
+  return [encBytes(3, plots), encBytes(3, ab)];
+}
+
+/** @returns {Uint8Array} bytes of a small invented project in EPSG 25832 */
+function sampleProject() {
+  const guid = concat(encFixed64(1, 0x1234, 0x1), encFixed64(2, 0x5678, 0x2));
+  const E = 600200, N = 6615300;
+  const layers = [
+    ...fieldLayers('26 Demo North barley', E, N, 12, 4, 18, guid),
+    ...fieldLayers('26 Demo North wheat', E + 60, N + 10, 10, 6, 18, guid),
+    ...fieldLayers('26 Demo South oats', E - 20, N - 140, 16, 3, -32, null),
+    ...fieldLayers('26 Demo Øst havre', E + 180, N - 60, 8, 5, 4, null),
+    encBytes(3, concat(encStr(5, 'Sign posts.shp'), encBytes(7, concat(
+      [[E + 5, N - 6], [E + 66, N + 2], [E - 14, N - 146]].map(([x, y]) => encBytes(5, pt(3, x, y))))),
+      table([{ name: 'TEXT', type: 'String' }], [['North barley'], ['North wheat'], ['']]))),
+    encBytes(3, concat(encStr(5, 'Prj_Label'),
+      encBytes(8, concat(encBytes(5, pt(3, E + 30, N + 40)), encStr(7, 'Demo farm 2026'))))),
+    encBytes(3, encStr(5, 'Empty layer.shp')),
+  ];
+  return concat(
+    encBytes(1, concat(encInt(2, 25832), layers)),
+    encStr(2, 'Demo trials 2026'),
+    encBytes(20, concat(encBytes(1, guid), encStr(2, 'North'))));
+}
+
+return { sampleProject };
+})();
+__m["ui/store.js"] = (() => {
+// One small state store. Views read state and re-render; nothing else holds app state.
+
+function createStore(initial) {
+  let state = initial;
+  const subs = new Set();
+  let queued = false;
+  return {
+    get: () => state,
+    /** Merge a patch (object or function of the state) and notify once per frame. */
+    set(patch) {
+      state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) };
+      if (!queued) {
+        queued = true;
+        queueMicrotask(() => { queued = false; subs.forEach((f) => f(state)); });
+      }
+    },
+    subscribe(f) { subs.add(f); return () => subs.delete(f); },
+  };
+}
+
+const PREFIX = 'mgis2x.';
+/** Read a saved setting; storage can be missing or blocked, so never throw. */
+function loadPref(key, fallback) {
+  try {
+    const v = localStorage.getItem(PREFIX + key);
+    return v === null ? fallback : JSON.parse(v);
+  } catch { return fallback; }
+}
+function savePref(key, value) {
+  try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); } catch { /* private mode: settings last for this visit only */ }
+}
+
+return { createStore, loadPref, savePref };
+})();
+__m["ui/dom.js"] = (() => {
+// Small DOM helpers.
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** h('button', {class: 'btn', onclick: f}, 'text', child) */
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v === null || v === undefined) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'html') el.innerHTML = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c);
+  return el;
+}
+
+/** Save text or bytes as a file from the browser. */
+function download(name, data, type = 'application/octet-stream') {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = h('a', { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+return { $, esc, h, download };
+})();
+__m["ui/sheet.js"] = (() => {
+// Sheets (dialogs). Every sheet closes four ways: its X, a click outside, Escape, and a pull down on touch.
+
+const { $, h } = __m["ui/dom.js"];
+
+const stack = [];
+
+/**
+ * @param {{title: string, body: Node|Node[], foot?: Node[], onClose?: () => void}} o
+ * @returns {{close: () => void, el: HTMLElement, body: HTMLElement}}
+ */
+function openSheet({ title, body, foot, onClose }) {
+  const opener = document.activeElement;
+  const bodyEl = h('div', { class: 'sheet-body' }, body);
+  const panel = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' },
+    h('div', { class: 'sheet-top' }, h('span', { class: 'handle' }), h('h2', {}, title),
+      h('button', { class: 'btn icon', 'aria-label': 'Close', onclick: () => api.close() }, '✕')),
+    bodyEl, foot ? h('div', { class: 'sheet-foot' }, foot) : null);
+  const backdrop = h('div', { class: 'backdrop', onclick: (e) => { if (e.target === backdrop) api.close(); } }, panel);
+  const api = {
+    el: panel, body: bodyEl, scroller: bodyEl,
+    close() {
+      const i = stack.indexOf(api);
+      if (i < 0) return;
+      stack.splice(i, 1);
+      backdrop.remove();
+      onClose?.();
+      if (opener && document.contains(opener)) opener.focus({ preventScroll: true });
+    },
+  };
+  $('#sheets').append(backdrop);
+  stack.push(api);
+  panel.focus({ preventScroll: true });
+  return api;
+}
+
+const topSheet = () => stack.at(-1) || null;
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && stack.length) { e.preventDefault(); topSheet().close(); }
+});
+
+/**
+ * A chooser: a list of options in a sheet (used in place of drop-downs).
+ * @param {{title: string, options: {key: string, label: string, sub?: string}[], value: string, onPick: (key: string) => void}} o
+ */
+function chooseFrom({ title, options, value, onPick }) {
+  const sheet = openSheet({
+    title,
+    body: h('div', { role: 'radiogroup', 'aria-label': title }, options.map((o) =>
+      h('button', { class: 'choice', role: 'radio', 'aria-checked': String(o.key === value), 'data-key': o.key,
+        onclick: () => { sheet.close(); onPick(o.key); } },
+      h('span', {}, h('div', {}, o.label), o.sub ? h('div', { class: 'sub' }, o.sub) : null)))),
+  });
+  return sheet;
+}
+
+return { openSheet, topSheet, chooseFrom };
+})();
+__m["ui/gestures.js"] = (() => {
+// One handler decides every one-finger gesture, by where the finger starts and which way it
+// first clearly moves. Every gesture is a shortcut for something that also has a button.
+//
+// | Zone                | sideways            | down                         | hold        |
+// | list, no field open | previous / next tab | (scroll)                     | select row  |
+// | list, field open    | right: back         | at the top, after rest: back | select row  |
+// | sheet               | -                   | close (top strip; or list at top, after rest, longer pull) | - |
+
+const SWIPE_PX = 70, SWIPE_START = 12, CLOSE_PX = 110, BACK_PX = 105, LONG_PRESS_MS = 550, REST_MS = 900, TOP_STRIP_PX = 76, LIST_PULL = 1.7;
+
+let lastScroll = 0;
+document.addEventListener('scroll', () => { lastScroll = Date.now(); }, { capture: true, passive: true });
+
+/**
+ * @param {{
+ *   topSheet: () => ({el: HTMLElement, scroller: HTMLElement, close: () => void} | null),
+ *   listEl: HTMLElement, groupOpen: () => boolean, back: () => void, tab: (step: number) => void,
+ *   longPress: (row: HTMLElement) => void, motion: () => boolean }} app
+ */
+function installGestures(app) {
+  let g = null;
+  const cancelHold = () => { if (g?.hold) { clearTimeout(g.hold); g.hold = 0; } };
+
+  document.addEventListener('touchstart', (e) => {
+    cancelHold();
+    g = null;
+    if (e.touches.length !== 1) return;
+    const target = e.target, t = e.touches[0];
+    if (target.closest?.('input, textarea, select, [data-own-touch]')) return;
+    const sheet = app.topSheet();
+    g = { x: t.clientX, y: t.clientY, axis: '', done: false, zone: '', sheet, hold: 0 };
+    if (sheet) {
+      if (!sheet.el.contains(target)) { g = null; return; }
+      g.zone = 'sheet';
+      const fromTop = t.clientY - sheet.el.getBoundingClientRect().top;
+      g.strip = fromTop <= TOP_STRIP_PX;
+      g.rested = sheet.scroller.scrollTop <= 0 && Date.now() - lastScroll > REST_MS;
+    } else if (app.listEl.contains(target)) {
+      g.zone = 'list';
+      g.rested = app.listEl.scrollTop <= 0 && Date.now() - lastScroll > REST_MS;
+      const row = target.closest?.('[data-hold]');
+      if (row) g.hold = setTimeout(() => { if (g) { g.done = true; app.longPress(row); } }, LONG_PRESS_MS);
+    } else g = null;
+  }, { passive: true });
+
+  document.addEventListener('touchmove', (e) => {
+    if (!g || g.done) return;
+    const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+    if (!g.axis) {
+      if (Math.abs(dx) < SWIPE_START && Math.abs(dy) < SWIPE_START) return;
+      g.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      cancelHold();
+    }
+    if (g.zone === 'sheet' && g.axis === 'y' && dy > 0 && (g.strip || g.rested) && app.motion()) {
+      g.sheet.el.style.transform = `translateY(${0.8 * dy}px)`;
+      g.sheet.el.style.opacity = String(Math.max(0.4, 1 - dy / 400));
+    }
+  }, { passive: true });
+
+  const end = (e) => {
+    cancelHold();
+    if (!g) return;
+    const cur = g;
+    g = null;
+    if (cur.done || !cur.axis || e.type === 'touchcancel') { resetSheet(cur); return; }
+    const t = e.changedTouches[0], dx = t.clientX - cur.x, dy = t.clientY - cur.y;
+    if (cur.zone === 'sheet') {
+      const need = cur.strip ? CLOSE_PX : CLOSE_PX * LIST_PULL;
+      if (cur.axis === 'y' && (cur.strip || cur.rested) && dy >= need) cur.sheet.close();
+      else resetSheet(cur);
+    } else if (cur.zone === 'list') {
+      if (cur.axis === 'x' && Math.abs(dx) >= SWIPE_PX && Math.abs(dy) < SWIPE_PX * 0.7) {
+        if (app.groupOpen()) { if (dx > 0) app.back(); }
+        else app.tab(dx < 0 ? 1 : -1);
+      } else if (cur.axis === 'y' && app.groupOpen() && cur.rested && dy >= BACK_PX) app.back();
+    }
+  };
+  document.addEventListener('touchend', end, { passive: true });
+  document.addEventListener('touchcancel', end, { passive: true });
+
+  function resetSheet(cur) {
+    if (cur.zone === 'sheet' && cur.sheet.el.isConnected) { cur.sheet.el.style.transform = ''; cur.sheet.el.style.opacity = ''; }
+  }
+}
+
+return { installGestures };
+})();
+__m["ui/preview.js"] = (() => {
+// A small drawing of a layer's shapes (project coordinates, north up).
+
+const MAX_SHAPES = 3000;
+
+/** @returns {string} SVG markup, or '' when there is nothing to draw */
+function previewSvg(features, type) {
+  let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+  const shown = features.slice(0, MAX_SHAPES);
+  for (const f of shown) for (const [x, y] of f.coords) {
+    if (x < minx) minx = x; if (x > maxx) maxx = x;
+    if (y < miny) miny = y; if (y > maxy) maxy = y;
+  }
+  if (minx === Infinity) return '';
+  const w = Math.max(maxx - minx, 1e-6), hgt = Math.max(maxy - miny, 1e-6), pad = Math.max(w, hgt) * 0.05 + 0.5;
+  const fx = (x) => (x - minx + pad).toFixed(2), fy = (y) => (maxy - y + pad).toFixed(2);
+  const parts = [];
+  const dot = Math.max(w, hgt) / 80 + 0.2;
+  for (const f of shown) {
+    if (!f.coords.length) continue;
+    if (type === 'point' || type === 'label' || f.coords.length === 1) parts.push(`<circle cx="${fx(f.coords[0][0])}" cy="${fy(f.coords[0][1])}" r="${dot.toFixed(2)}"/>`);
+    else {
+      const d = f.coords.map(([x, y], i) => `${i ? 'L' : 'M'}${fx(x)} ${fy(y)}`).join('');
+      parts.push(type === 'polygon' ? `<path d="${d}Z"/>` : `<path class="ln" d="${d}"/>`);
+    }
+  }
+  return `<svg class="preview" viewBox="0 0 ${(w + 2 * pad).toFixed(2)} ${(hgt + 2 * pad).toFixed(2)}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Drawing of the layer">${parts.join('')}</svg>`;
+}
+
+return { previewSvg };
+})();
+__m["ui/app.js"] = (() => {
+// MGIS2X Manager, web interface. State lives in one store; render() draws it.
+
+const { readProject, ProjectError } = __m["reader.js"];
+const { assignGroups, describeGroup, layerRole } = __m["groups.js"];
+const { SORTS, TYPE_CHOICES, countText, filtersActive, fold, layerView, parseQuery } = __m["view.js"];
+const { EXPORT_MODES, buildExport, exportPlan, nameColumns, safeFileName, timeStamp } = __m["exporter.js"];
+const { coordsFit, epsgInfo } = __m["utm.js"];
+const { makeZip } = __m["zip.js"];
+const { sampleProject } = __m["sample.js"];
+const { createStore, loadPref, savePref } = __m["ui/store.js"];
+const { $, download, esc, h } = __m["ui/dom.js"];
+const { chooseFrom, openSheet, topSheet } = __m["ui/sheet.js"];
+const { installGestures } = __m["ui/gestures.js"];
+const { previewSvg } = __m["ui/preview.js"];
+
+const APP_VERSION = '0.1.0';
+const ROW_CAP = 300;
+const TABS = ['layers', 'fields'];
+const NOUNS = { polygon: 'plot', polyline: 'line', point: 'point', label: 'label', measure: 'measure', empty: 'object' };
+const EPSG_CHOICES = [25832, 25833, 25835, 32632, 32633, 4326];
+const GLYPHS = {
+  polygon: '<path d="M5 17l3-11 11 3-3 11z" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  polyline: '<path d="M4 19L20 5M4 12l9-8M11 20l9-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  point: '<circle cx="8" cy="9" r="2.4" fill="currentColor"/><circle cx="16" cy="8" r="2.4" fill="currentColor"/><circle cx="12" cy="16" r="2.4" fill="currentColor"/>',
+  label: '<path d="M6 19l6-14 6 14M8.5 14h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  empty: '<rect x="5" y="5" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 3"/>',
+  field: '<path d="M4 18l4-12 12 2-4 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M6 12l12 2M12 7l-4 12" stroke="currentColor" stroke-width="1.4"/>',
+};
+const glyph = (t) => `<svg class="glyph t-${t}" viewBox="0 0 24 24" aria-hidden="true">${GLYPHS[t] || GLYPHS.empty}</svg>`;
+const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const DASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
+
+const store = createStore({
+  project: null, fileName: '', groups: [],
+  tab: loadPref('tab', 'layers'), group: '', query: '',
+  filters: { types: loadPref('types', []), attrs: loadPref('attrs', false), selected: false },
+  sort: loadPref('sort', 'index'), desc: loadPref('desc', false),
+  selected: new Set(), showAll: false, epsgChoice: loadPref('epsg', null), busy: '',
+  exportOpts: { mode: 'plots', method: 'corners', nameFrom: 'label', attrs: true, stamp: true, ...loadPref('export', {}) },
+  theme: loadPref('theme', 'device'), size: loadPref('size', 'auto'), motion: loadPref('motion', 'full'),
+});
+const S = () => store.get();
+
+// ---- settings on the root element ------------------------------------------------
+
+function applyLook() {
+  const s = S(), root = document.documentElement;
+  if (s.theme === 'device') root.removeAttribute('data-theme'); else root.dataset.theme = s.theme;
+  if (s.size === 'auto') root.removeAttribute('data-size'); else root.dataset.size = s.size;
+  root.dataset.motion = s.motion;
+}
+const motionOn = () => S().motion === 'full' || (S().motion === 'device' && !matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+// ---- opening a project -------------------------------------------------------------
+
+function openBytes(bytes, fileName) {
+  const project = readProject(bytes, fileName);
+  const groups = assignGroups(project.layers);
+  store.set({ project, fileName, groups, group: '', query: '', selected: new Set(), showAll: false, epsgOverride: null,
+    filters: { ...S().filters, selected: false } });
+  $('#search').value = '';
+  $('#home-error').hidden = true;
+}
+
+async function openFile(file) {
+  if (!file) return;
+  store.set({ busy: `Reading ${file.name}…` });
+  try {
+    openBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+  } catch (ex) {
+    const msg = ex instanceof ProjectError ? ex.message : `Could not read this file: ${ex.message}`;
+    if (S().project) openSheet({ title: 'Could not open the file', body: h('p', { class: 'note bad' }, `${file.name}: ${msg}`) });
+    else { $('#home-error').textContent = `${file.name}: ${msg}`; $('#home-error').hidden = false; }
+  } finally {
+    store.set({ busy: '' });
+  }
+}
+
+// ---- derived values -----------------------------------------------------------------
+
+function currentEpsg() {
+  const s = S();
+  if (s.epsgOverride) return s.epsgOverride;
+  return epsgInfo(s.project?.epsg) ? s.project.epsg : s.epsgChoice;
+}
+
+function groupTitle(g) {
+  return (g.layers.find((l) => layerRole(l) === 'plots') || g.layers[0]).name;
+}
+
+function shownGroups() {
+  const s = S(), q = parseQuery(s.query);
+  return s.groups.filter((g) => {
+    const text = fold(g.key + ' ' + g.layers.map((l) => l.name).join(' '));
+    return q.inc.every((w) => text.includes(w)) && !q.exc.some((w) => text.includes(w));
+  });
+}
+
+function shownLayers() {
+  const s = S();
+  const filters = { ...s.filters, group: s.tab === 'fields' ? s.group : '' };
+  return layerView(s.project.layers, { query: s.query, filters, sort: s.sort, desc: s.desc }, s.selected);
+}
+
+const selectedLayers = () => S().project.layers.filter((l) => S().selected.has(l.index));
+
+function toggle(indices, on) {
+  const sel = new Set(S().selected);
+  const turnOn = on ?? !indices.every((i) => sel.has(i));
+  for (const i of indices) turnOn ? sel.add(i) : sel.delete(i);
+  const filters = sel.size ? S().filters : { ...S().filters, selected: false };
+  store.set({ selected: sel, filters });
+}
+
+function setTab(tab) {
+  if (tab === S().tab && !S().group) return;
+  store.set({ tab, group: '', showAll: false });
+  savePref('tab', tab);
+  $('#list').scrollTop = 0;
+}
+
+function openGroup(key) {
+  store.set({ tab: 'fields', group: key, query: '', showAll: false });
+  $('#search').value = '';
+  $('#list').scrollTop = 0;
+}
+
+// ---- drawing --------------------------------------------------------------------------
+
+function layerRow(l, sel) {
+  const on = sel.has(l.index);
+  const bits = [`${l.count} ${NOUNS[l.type] || 'object'}${l.count === 1 ? '' : 's'}`];
+  if (l.columns.length) bits.push(`${l.columns.length} column${l.columns.length === 1 ? '' : 's'}`);
+  if (l.folder) bits.push(l.folder);
+  return `<div class="lrow${on ? ' sel' : ''}" data-layer="${l.index}" data-hold>
+    <button class="check" role="checkbox" aria-checked="${on}" aria-label="Select ${esc(l.name)}"><span class="box">${on ? TICK : ''}</span></button>
+    <button class="rowmain">${glyph(l.type)}<span class="grow"><div class="rname">${esc(l.name)}</div><div class="rsub">${esc(bits.join(' · '))}</div></span></button>
+  </div>`;
+}
+
+function groupRow(g, sel) {
+  const n = g.layers.filter((l) => sel.has(l.index)).length;
+  const state = n === 0 ? 'false' : n === g.layers.length ? 'true' : 'mixed';
+  const objects = g.layers.reduce((s, l) => s + (l.type === 'polygon' ? l.count : 0), 0);
+  const sub = describeGroup(g.layers) + (objects ? ` · ${objects} plots` : '');
+  return `<div class="lrow${n ? ' sel' : ''}" data-group="${esc(g.key)}" data-hold>
+    <button class="check" role="checkbox" aria-checked="${state}" aria-label="Select all layers of ${esc(groupTitle(g))}"><span class="box">${state === 'true' ? TICK : state === 'mixed' ? DASH : ''}</span></button>
+    <button class="rowmain">${glyph('field')}<span class="grow"><div class="rname">${esc(groupTitle(g))}</div><div class="rsub">${esc(sub)}</div></span></button>
+  </div>`;
+}
+
+function chip(label, pressed, data) {
+  return `<button class="chip" aria-pressed="${pressed}" ${data}>${esc(label)}</button>`;
+}
+
+function render() {
+  const s = S();
+  applyLook();
+  let busy = $('.busy');
+  if (s.busy && !busy) document.body.append(h('div', { class: 'busy', role: 'status' }, s.busy));
+  else if (!s.busy && busy) busy.remove();
+
+  $('#home').hidden = !!s.project;
+  $('#project').hidden = !s.project;
+  $('#btn-open').hidden = !s.project;
+  if (!s.project) {
+    $('#title').textContent = 'MGIS2X Manager';
+    $('#subtitle').textContent = 'MiniGIS projects to My Maps';
+    $('#selbar').hidden = true;
+    return;
+  }
+  const info = epsgInfo(currentEpsg());
+  $('#title').textContent = s.project.name || s.fileName;
+  $('#subtitle').textContent = [s.fileName, info ? info.name : (s.project.epsg ? `EPSG ${s.project.epsg} (not supported)` : 'coordinate system not set')].join(' · ');
+  for (const t of document.querySelectorAll('[role="tab"]')) t.setAttribute('aria-selected', String(t.dataset.tab === s.tab));
+
+  const inGroup = s.tab === 'fields' && !!s.group;
+  const listingGroups = s.tab === 'fields' && !s.group;
+  const group = inGroup ? s.groups.find((g) => g.key === s.group) : null;
+  $('#banner').hidden = !inGroup;
+  if (group) {
+    $('#banner-title').textContent = groupTitle(group);
+    $('#banner-sub').textContent = describeGroup(group.layers);
+    const all = group.layers.every((l) => s.selected.has(l.index));
+    $('#btn-group-select').textContent = all ? 'Unselect all' : 'Select all';
+  }
+  $('#btn-sort').hidden = listingGroups;
+  $('#btn-sort').textContent = `Sort: ${SORTS.find((x) => x.key === s.sort).label}${s.desc ? ' ↓' : ''}`;
+  $('#search').placeholder = listingGroups ? 'Search fields' : 'Search names (use -word to leave out)';
+  $('#search-clear').hidden = !s.query;
+
+  $('#chips').hidden = listingGroups;
+  $('#chips').innerHTML = TYPE_CHOICES.map((t) => chip(t.label, s.filters.types.includes(t.key), `data-type="${t.key}"`)).join('')
+    + '<span class="sep"></span>' + chip('With attributes', s.filters.attrs, 'data-flag="attrs"')
+    + (s.selected.size ? chip(`Selected (${s.selected.size})`, s.filters.selected, 'data-flag="selected"') : '')
+    + (filtersActive(s.filters) ? '<button class="chip" data-clear>Clear filters</button>' : '');
+
+  let html = '', total = 0, shownCount = 0, outside = 0, noun = 'layer';
+  if (listingGroups) {
+    const gs = shownGroups();
+    total = s.groups.length; shownCount = gs.length; noun = 'field';
+    html = gs.map((g) => groupRow(g, s.selected)).join('');
+  } else {
+    const v = shownLayers();
+    total = inGroup ? group.layers.length : s.project.layers.length;
+    shownCount = v.shown.length; outside = v.outside;
+    const rows = s.showAll ? v.shown : v.shown.slice(0, ROW_CAP);
+    html = rows.map((l) => layerRow(l, s.selected)).join('');
+    if (rows.length < v.shown.length) html += `<button class="btn more" data-more>Show all ${v.shown.length}</button>`;
+  }
+  if (!shownCount) html = `<div class="empty">${total ? 'Nothing matches. Change the search or the filters.' : 'This project has no layers.'}</div>`;
+  $('#list').innerHTML = html;
+  $('#count').textContent = countText(shownCount, total, noun);
+  $('#hint').hidden = !outside;
+  $('#hint-text').textContent = `${outside} more outside the filters`;
+
+  $('#selbar').hidden = !s.selected.size;
+  const plots = selectedLayers().filter((l) => l.type === 'polygon').length;
+  $('#sel-count').textContent = `${s.selected.size} selected` + (plots !== s.selected.size ? ` (${plots} with plots)` : '');
+}
+
+// ---- sheets ------------------------------------------------------------------------------
+
+function openDetail(layer) {
+  const s = S(), feats = s.project.features(layer.index);
+  const facts = [['Type', layer.type], ['Objects', layer.count], ['Role', { plots: 'Plots', ab_lines: 'AB lines', lines: 'Lines', points: 'Points', other: 'Other' }[layerRole(layer)]]];
+  if (layer.folder) facts.push(['Folder', layer.folder]);
+  if (layer.sourceName !== layer.name) facts.push(['Name in the project', layer.sourceName]);
+  const body = [];
+  const svg = previewSvg(feats, layer.type);
+  if (svg) body.push(h('div', { html: svg }));
+  body.push(h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, facts.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v)))))));
+  const group = s.groups.find((g) => g.key === layer.group);
+  if (group && group.layers.length > 1) {
+    body.push(h('button', { class: 'btn pick', onclick: () => { sheet.close(); openGroup(group.key); } }, `Field: ${groupTitle(group)} (${describeGroup(group.layers)})`));
+  }
+  if (layer.columns.length) {
+    const sample = feats.slice(0, 5);
+    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, `Attributes: ${layer.rows} rows, first ${sample.length} shown`),
+      h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {},
+        h('tr', {}, layer.columns.map((c) => h('th', { title: c.type }, c.name))),
+        sample.map((f) => h('tr', {}, layer.columns.map((c) => h('td', {}, f.attrs[c.name] === null || f.attrs[c.name] === undefined ? '' : String(f.attrs[c.name])))))))));
+  } else body.push(h('p', { class: 'muted' }, 'No attribute table.'));
+  const on = s.selected.has(layer.index);
+  const sheet = openSheet({ title: layer.name, body,
+    foot: [h('button', { class: 'btn primary', id: 'detail-select', onclick: () => { toggle([layer.index]); sheet.close(); } }, on ? 'Unselect' : 'Select')] });
+}
+
+function seg(label, options, value, onPick) {
+  return h('div', { class: 'field' }, h('div', { class: 'lab' }, label),
+    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label }, options.map((o) =>
+      h('button', { class: 'chip', role: 'radio', 'aria-checked': String(o.key === value), 'data-key': o.key, onclick: () => onPick(o.key) }, o.label))));
+}
+
+function pickEpsg(after) {
+  const cur = currentEpsg();
+  const input = h('input', { type: 'text', inputmode: 'numeric', placeholder: 'e.g. 32634', 'aria-label': 'EPSG code', id: 'epsg-other' });
+  const err = h('span', { class: 'error', role: 'alert' });
+  const apply = (code) => {
+    if (!epsgInfo(code)) { err.textContent = 'Supported: UTM zones (EPSG 258xx, 326xx, 327xx) and 4326 / 4258.'; return; }
+    store.set({ epsgChoice: code, epsgOverride: code });
+    savePref('epsg', code);
+    sheet.close();
+    after();
+  };
+  const sheet = openSheet({ title: 'Coordinate system of the project', body: [
+    h('div', { role: 'radiogroup' }, EPSG_CHOICES.map((c) => h('button', { class: 'choice', role: 'radio', 'aria-checked': String(c === cur), 'data-key': c, onclick: () => apply(c) },
+      h('span', {}, h('div', {}, epsgInfo(c).name), h('div', { class: 'sub' }, `EPSG ${c}${c === S().project.epsg ? ' · stored in the project' : ''}`))))),
+    h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Another EPSG code'),
+      h('div', { class: 'row' }, h('label', { class: 'search' }, input), h('button', { class: 'btn', onclick: () => apply(Number(input.value.trim())) }, 'Use')), err),
+  ] });
+}
+
+function openExport() {
+  let sheet = null;
+  const draw = () => {
+    const s = S(), o = s.exportOpts, layers = selectedLayers(), epsg = currentEpsg(), info = epsgInfo(epsg);
+    const setOpt = (patch) => { const next = { ...S().exportOpts, ...patch }; store.set({ exportOpts: next }); savePref('export', next); draw(); };
+    const body = [seg('What to export', EXPORT_MODES, o.mode, (mode) => setOpt({ mode })),
+      h('p', { class: 'muted' }, EXPORT_MODES.find((m) => m.key === o.mode).help)];
+    if (o.mode === 'outlines') {
+      body.push(seg('Outline shape', [{ key: 'corners', label: '4 corners' }, { key: 'hull', label: 'Hull (fields that are not rectangles)' }], o.method, (method) => setOpt({ method })));
+    }
+    if (o.mode === 'plots') {
+      const cols = nameColumns(layers);
+      const options = [{ key: 'label', label: 'Label in MiniGIS', sub: 'the text shown on each plot' },
+        { key: 'number', label: 'Layer name and number' }, ...cols.map((c) => ({ key: `attr:${c}`, label: `Column ${c}` }))];
+      const cur = options.find((x) => x.key === o.nameFrom) || options[0];
+      body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Name each plot by'),
+        h('button', { class: 'btn pick', id: 'pick-name', onclick: () => chooseFrom({ title: 'Name each plot by', options, value: cur.key, onPick: (nameFrom) => setOpt({ nameFrom }) }) }, cur.label)));
+    }
+    const toggles = [h('button', { class: 'chip', 'aria-pressed': String(o.stamp), id: 'opt-stamp', onclick: () => setOpt({ stamp: !o.stamp }) }, 'Export time in file names')];
+    if (o.mode === 'plots') toggles.push(h('button', { class: 'chip', 'aria-pressed': String(o.attrs), id: 'opt-attrs', onclick: () => setOpt({ attrs: !o.attrs }) }, 'Include attributes'));
+    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Options'), h('div', { class: 'seg' }, toggles)));
+    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Coordinate system of the project'),
+      h('button', { class: 'btn pick', id: 'pick-epsg', onclick: () => pickEpsg(draw) }, info ? `${info.name} (EPSG ${epsg})` : 'Choose…')));
+    let fits = true;
+    if (info) {
+      const first = layers.map((l) => s.project.features(l.index).find((f) => f.coords.length)).find(Boolean);
+      if (first) fits = coordsFit(epsg, first.coords[0][0], first.coords[0][1]);
+    }
+    if (!info) body.push(h('p', { class: 'note warn', id: 'epsg-note' }, s.project.epsg
+      ? `The project says EPSG ${s.project.epsg}, which this tool cannot convert. Choose the right one.`
+      : 'The project does not say which coordinate system it uses. Choose it to place the shapes on the map.'));
+    else if (!fits) body.push(h('p', { class: 'note warn', id: 'epsg-note' }, `The coordinates in this project do not look like ${info.name}. Check the coordinate system before exporting.`));
+    body.push(h('p', { class: 'note', id: 'plan' }, exportPlan(layers, o.mode)));
+    const go = h('button', { class: 'btn primary', id: 'export-go', disabled: !info, onclick: () => run(layers, { ...o, epsg }) }, 'Export');
+    if (sheet) { sheet.body.replaceChildren(...body); sheet.el.querySelector('.sheet-foot').replaceChildren(go); }
+    else sheet = openSheet({ title: `Export ${layers.length} layer${layers.length === 1 ? '' : 's'}`, body, foot: [go] });
+  };
+
+  const run = (layers, opts) => {
+    store.set({ busy: 'Exporting…' });
+    setTimeout(() => {
+      let result = null, error = '';
+      const now = new Date();
+      try { result = buildExport(S().project, layers, { ...opts, nameFrom: opts.nameFrom === 'number' ? 'none' : opts.nameFrom, now }); } catch (ex) { error = ex.message; }
+      store.set({ busy: '' });
+      if (error) { sheet.body.prepend(h('p', { class: 'note bad', role: 'alert' }, error)); return; }
+      const save = () => {
+        if (result.files.length === 1) download(result.files[0].name, result.files[0].text, 'application/vnd.google-earth.kml+xml');
+        else if (result.files.length > 1) {
+          const enc = new TextEncoder();
+          const zipName = `${safeFileName(S().project.name || 'project')}_${opts.mode}${opts.stamp ? `_${timeStamp(now)}` : ''}.zip`;
+          download(zipName, makeZip(result.files.map((f) => ({ name: f.name, bytes: enc.encode(f.text) })), now), 'application/zip');
+          return zipName;
+        }
+        return result.files[0]?.name || '';
+      };
+      const saved = save();
+      const list = (title, items, open) => items.length ? h('details', { open }, h('summary', {}, `${title} (${items.length})`), h('ul', { class: 'loglist' }, items.map((t) => h('li', {}, t)))) : null;
+      const n = result.files.length, feats = result.files.reduce((a, f) => a + f.features, 0);
+      sheet.body.replaceChildren(
+        h('p', { class: n ? 'note' : 'note warn', id: 'export-result' }, n
+          ? `${n} file${n === 1 ? '' : 's'} with ${feats} shape${feats === 1 ? '' : 's'}, saved to your downloads as ${saved}.${n > 1 ? ' Unzip it, then import each file in My Maps.' : ''}`
+          : 'Nothing to export: none of the selected layers has shapes for this kind of export.'),
+        ...[list('Check', result.warnings, true), list('Files', result.files.map((f) => `${f.name}: ${f.features}`), n <= 12), list('Left out', result.skipped, false)].filter(Boolean));
+      sheet.el.querySelector('.sheet-foot').replaceChildren(
+        ...(n ? [h('button', { class: 'btn', onclick: save }, 'Save again')] : []),
+        h('button', { class: 'btn', onclick: draw }, 'Change options'),
+        h('button', { class: 'btn primary', id: 'export-done', onclick: () => sheet.close() }, 'Done'));
+    }, 30);
+  };
+  draw();
+}
+
+function openSettings() {
+  const draw = () => {
+    const s = S();
+    const set = (key) => (value) => { store.set({ [key]: value }); savePref(key, value); applyLook(); draw(); };
+    const body = [
+      seg('Theme', [{ key: 'device', label: 'As the device' }, { key: 'day', label: 'Day' }, { key: 'night', label: 'Night' }], s.theme, set('theme')),
+      seg('Size', [{ key: 'auto', label: 'Auto' }, { key: 'compact', label: 'Compact' }, { key: 'comfort', label: 'Comfort' }, { key: 'large', label: 'Large' }], s.size, set('size')),
+      seg('Movement', [{ key: 'full', label: 'Full' }, { key: 'device', label: 'As the device says' }, { key: 'off', label: 'Off' }], s.motion, set('motion')),
+      h('p', { class: 'note' }, 'Project files are read on this device. Nothing is uploaded; exports are saved to your downloads.'),
+      location.protocol === 'file:' ? h('p', { class: 'muted' }, 'This is the offline copy: one file that runs from disk.')
+        : h('p', {}, h('a', { href: 'mgis2x-offline.html', download: 'mgis2x-offline.html', class: 'btn' }, 'Save an offline copy'), h('span', { class: 'muted' }, '  One file. Double-click it to run with no internet.')),
+      h('p', { class: 'muted', id: 'about' }, `MGIS2X Manager web ${APP_VERSION}. Reads MiniGIS .mgis2x projects. KML for Google My Maps never includes AB lines.`),
+    ];
+    if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: 'Settings', body });
+  };
+  let sheet = null;
+  draw();
+}
+
+// ---- events ---------------------------------------------------------------------------------
+
+let suppressClick = 0;
+$('#list').addEventListener('click', (e) => {
+  if (Date.now() < suppressClick) return;
+  if (e.target.closest('[data-more]')) { store.set({ showAll: true }); return; }
+  const row = e.target.closest('.lrow');
+  if (!row) return;
+  const s = S(), isCheck = !!e.target.closest('.check');
+  if (row.dataset.group !== undefined) {
+    const g = s.groups.find((x) => x.key === row.dataset.group);
+    if (isCheck) toggle(g.layers.map((l) => l.index)); else openGroup(g.key);
+  } else {
+    const layer = s.project.layers[Number(row.dataset.layer)];
+    if (isCheck) toggle([layer.index]); else openDetail(layer);
+  }
+});
+
+$('#chips').addEventListener('click', (e) => {
+  const c = e.target.closest('.chip');
+  if (!c) return;
+  const f = { ...S().filters };
+  if (c.dataset.clear !== undefined) { f.types = []; f.attrs = false; f.selected = false; }
+  else if (c.dataset.type) f.types = f.types.includes(c.dataset.type) ? f.types.filter((t) => t !== c.dataset.type) : [...f.types, c.dataset.type];
+  else if (c.dataset.flag) f[c.dataset.flag] = !f[c.dataset.flag];
+  store.set({ filters: f, showAll: false });
+  savePref('types', f.types); savePref('attrs', f.attrs);
+});
+
+for (const t of document.querySelectorAll('[role="tab"]')) t.addEventListener('click', () => setTab(t.dataset.tab));
+$('#search').addEventListener('input', (e) => store.set({ query: e.target.value, showAll: false }));
+$('#search-clear').addEventListener('click', () => { $('#search').value = ''; store.set({ query: '' }); $('#search').focus(); });
+$('#hint-show').addEventListener('click', () => { store.set({ filters: { types: [], attrs: false, selected: false } }); savePref('types', []); savePref('attrs', false); });
+$('#btn-sort').addEventListener('click', () => {
+  const s = S();
+  const options = SORTS.flatMap((x) => x.key === 'index' ? [{ key: 'index:0', label: x.label }]
+    : [{ key: `${x.key}:0`, label: `${x.label}, ${x.key === 'count' ? 'fewest first' : 'A to Z'}` }, { key: `${x.key}:1`, label: `${x.label}, ${x.key === 'count' ? 'most first' : 'Z to A'}` }]);
+  chooseFrom({ title: 'Sort layers by', options, value: `${s.sort}:${s.desc ? 1 : 0}`, onPick: (k) => {
+    const [sort, d] = k.split(':');
+    store.set({ sort, desc: d === '1' });
+    savePref('sort', sort); savePref('desc', d === '1');
+  } });
+});
+$('#btn-back').addEventListener('click', () => store.set({ group: '', query: '' }));
+$('#btn-group-select').addEventListener('click', () => {
+  const g = S().groups.find((x) => x.key === S().group);
+  if (g) toggle(g.layers.map((l) => l.index));
+});
+$('#sel-clear').addEventListener('click', () => store.set({ selected: new Set(), filters: { ...S().filters, selected: false } }));
+$('#sel-all').addEventListener('click', () => {
+  const s = S();
+  const idx = s.tab === 'fields' && !s.group ? shownGroups().flatMap((g) => g.layers.map((l) => l.index)) : shownLayers().shown.map((l) => l.index);
+  toggle(idx, true);
+});
+$('#sel-export').addEventListener('click', openExport);
+$('#btn-settings').addEventListener('click', openSettings);
+$('#btn-pick').addEventListener('click', () => $('#file').click());
+$('#btn-open').addEventListener('click', () => $('#file').click());
+$('#file').addEventListener('change', (e) => { openFile(e.target.files[0]); e.target.value = ''; });
+$('#btn-sample').addEventListener('click', () => openBytes(sampleProject(), 'sample.mgis2x'));
+
+let dragDepth = 0;
+document.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; $('#drop').classList.add('over'); });
+document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('#drop').classList.remove('over'); } });
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  $('#drop').classList.remove('over');
+  openFile(e.dataTransfer?.files?.[0]);
+});
+
+installGestures({
+  topSheet, listEl: $('#list'), motion: motionOn,
+  groupOpen: () => S().tab === 'fields' && !!S().group,
+  back: () => store.set({ group: '', query: '' }),
+  tab: (step) => { const i = TABS.indexOf(S().tab) + step; if (i >= 0 && i < TABS.length) setTab(TABS[i]); },
+  longPress: (row) => {
+    suppressClick = Date.now() + 400;
+    if (row.dataset.group !== undefined) toggle(S().groups.find((g) => g.key === row.dataset.group).layers.map((l) => l.index));
+    else toggle([Number(row.dataset.layer)]);
+    navigator.vibrate?.(15);
+  },
+});
+
+store.subscribe(render);
+render();
+window.mgis2x = { store, openBytes, version: APP_VERSION };
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => { /* the app works without it */ });
+}
+
+return { APP_VERSION };
+})();
+</script>
+</body>
+</html>
