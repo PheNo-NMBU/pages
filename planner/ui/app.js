@@ -23,14 +23,15 @@ import { TractorError, addTractorLines, readZip, tractorLines } from '../tractor
 import { colourScale, sourceName, valueOf } from '../colorby.js';
 import { setupTrials } from './trial.js';
 import { setupExport } from './export.js';
+import * as L from '../layers.js';
 import { convertImage, fingerprint, hasTiles, keepStorage, listImages, openTiles, removeImage, saveImage, storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.13.0';
+export const APP_VERSION = '0.14.0';
 const BYTES_PER_PIXEL = 0.5;   // measured size of the converted copy, for the estimate shown before converting
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
-  ws: M.emptyWorkspace(), images: [], expanded: new Set(), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
+  ws: M.emptyWorkspace(), images: [], expanded: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
   theme: loadPref('theme', 'device'), size: loadPref('size', 'auto'), motion: loadPref('motion', 'full'),
 });
 const S = () => store.get();
@@ -327,26 +328,46 @@ function fieldSub(field) {
 function panelHtml() {
   const s = S(), ws = s.ws;
   let out = `<div class="psum" id="psum">${esc(M.summary(ws, s.images))}</div>`;
-  out += '<div class="psec"><h3>Seasons</h3><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>';
-  if (!ws.groups.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
-  for (const g of ws.groups) {
-    const open = s.expanded.has(g.id);
-    out += `<div class="prow" data-group="${esc(g.id)}">${sw(g.visible, 'g-toggle', g.id, `Show ${g.name}`)}
-      <button class="grow" data-act="g-style" data-id="${esc(g.id)}" title="Colours and labels"><i class="swatch" style="background:${esc(g.style.color)}"></i><span><div class="pname">${esc(g.name)}</div><div class="psub">${g.fields.length} field${g.fields.length === 1 ? '' : 's'}</div></span></button>
-      <button class="iconbtn" data-act="g-expand" data-id="${esc(g.id)}" aria-expanded="${open}" aria-label="Show the fields of ${esc(g.name)}">${CHEVRON}</button>
-      <button class="iconbtn" data-act="g-menu" data-id="${esc(g.id)}" aria-label="More for ${esc(g.name)}">⋯</button></div>`;
-    if (open) {
-      out += `<div class="ptypes" data-types="${esc(g.id)}">${M.TYPE_SWITCHES.map((t) => `<button class="chip" aria-pressed="${g.types[t.key]}" data-act="t-toggle" data-id="${esc(g.id)}" data-type="${t.key}">${t.label}</button>`).join('')}</div>`;
-      for (const id of g.fields) {
-        const f = ws.fields[id];
-        if (!f) continue;
-        out += `<div class="prow sub" data-field="${esc(id)}">${sw(f.visible, 'f-toggle', id, `Show ${f.name}`)}
-          <button class="grow" data-act="f-zoom" data-id="${esc(id)}" title="Zoom to this field"><span><div class="pname">${esc(f.name)}${f.trial ? ` <span class="tag">${f.trial.record.final ? 'Trial, final' : 'Trial'}</span>` : ''}</div><div class="psub">${esc(fieldSub(f))}</div></span></button>
-          <button class="iconbtn" data-act="f-menu" data-id="${esc(id)}" aria-label="More for ${esc(f.name)}">⋯</button></div>`;
-      }
-      if (!g.fields.length) out += '<div class="pnote">No fields in this season yet.</div>';
-    }
+  // search, categories and ticking: the list shows what the search leaves, and the ticked fields take one action together
+  const found = L.findFields(ws, s.query, s.catFilter), filtering = found.active, picking = filtering || s.picking;
+  const ticked = [...s.picked].filter((id) => ws.fields[id]);
+  out += `<div class="psearch"><input type="search" id="p-search" class="textfield" placeholder="Search layers; -word leaves out" value="${esc(s.query)}" data-act="search" aria-label="Search layers" autocomplete="off"><button class="btn small" data-act="pick-mode" aria-pressed="${picking}" ${filtering ? 'disabled' : ''}>Select</button></div>`;
+  const counts = L.categoryCounts(ws);
+  if (counts.length > 1 || s.catFilter.size || counts.some((c) => c.category.id !== L.DEFAULT_CATEGORY)) {
+    out += '<div class="pcats" role="group" aria-label="Categories">';
+    for (const { category: c, count } of counts) out += `<button class="chip" aria-pressed="${s.catFilter.has(c.id)}" data-act="cat-filter" data-id="${esc(c.id)}"><i class="swatch${c.color ? '' : ' none'}" style="background:${esc(c.color || 'transparent')}"></i>${esc(c.name)} <span class="n">${count}</span></button>`;
+    out += '<button class="btn small" data-act="cats-manage">Categories…</button></div>';
   }
+  if (picking) out += `<div class="pbulk" id="p-bulk"><span class="grow" id="p-count">${found.ids.length} shown · ${ticked.length} ticked</span><button class="btn small" data-act="pick-all">Tick all shown</button><button class="btn small" data-act="pick-none" ${ticked.length ? '' : 'disabled'}>None</button><button class="btn small primary" data-act="bulk" ${ticked.length ? '' : 'disabled'}>Actions…</button></div>`;
+  const groupRows = (g) => {
+    const list = filtering ? found.byGroup.get(g.id) || [] : g.fields;
+    if (filtering && !list.length) return '';
+    const open = filtering || s.expanded.has(g.id);
+    let o = `<div class="prow" data-group="${esc(g.id)}">${sw(g.visible, 'g-toggle', g.id, `Show ${g.name}`)}
+      <button class="grow" data-act="g-style" data-id="${esc(g.id)}" title="Colours and labels"><i class="swatch" style="background:${esc(g.style.color)}"></i><span><div class="pname">${esc(g.name)}</div><div class="psub">${filtering ? `${list.length} of ` : ''}${g.fields.length} field${g.fields.length === 1 ? '' : 's'}</div></span></button>
+      <button class="iconbtn" data-act="g-expand" data-id="${esc(g.id)}" aria-expanded="${open}" aria-label="Show the fields of ${esc(g.name)}" ${filtering ? 'disabled' : ''}>${CHEVRON}</button>
+      <button class="iconbtn" data-act="g-menu" data-id="${esc(g.id)}" aria-label="More for ${esc(g.name)}">⋯</button></div>`;
+    if (!open) return o;
+    if (!filtering) o += `<div class="ptypes" data-types="${esc(g.id)}">${M.TYPE_SWITCHES.map((t) => `<button class="chip" aria-pressed="${g.types[t.key]}" data-act="t-toggle" data-id="${esc(g.id)}" data-type="${t.key}">${t.label}</button>`).join('')}</div>`;
+    for (const id of list) {
+      const f = ws.fields[id];
+      if (!f) continue;
+      const cat = L.categoryOf(ws, f), other = cat.id !== L.DEFAULT_CATEGORY;
+      o += `<div class="prow sub" data-field="${esc(id)}">${picking ? `<input type="checkbox" class="ptick" data-act="pick" data-id="${esc(id)}" ${s.picked.has(id) ? 'checked' : ''} aria-label="Tick ${esc(f.name)}">` : ''}${sw(f.visible, 'f-toggle', id, `Show ${f.name}`)}
+        <button class="grow" data-act="f-zoom" data-id="${esc(id)}" title="Zoom to this field">${other ? `<i class="swatch" style="background:${esc(cat.color)}"></i>` : ''}<span><div class="pname">${esc(f.name)}${f.trial ? ` <span class="tag">${f.trial.record.final ? 'Trial, final' : 'Trial'}</span>` : ''}</div><div class="psub">${other ? `${esc(cat.name)} · ` : ''}${esc(fieldSub(f))}</div></span></button>
+        <button class="iconbtn" data-act="f-menu" data-id="${esc(id)}" aria-label="More for ${esc(f.name)}">⋯</button></div>`;
+    }
+    if (!g.fields.length) o += '<div class="pnote">Nothing in here yet.</div>';
+    return o;
+  };
+  const seasons = ws.groups.filter((g) => !g.permanent), permanent = ws.groups.filter((g) => g.permanent);
+  out += '<div class="psec"><h3>Seasons</h3><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>';
+  if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
+  out += seasons.map(groupRows).join('');
+  out += '<div class="psec"><h3>Not tied to a season</h3><button class="btn small" data-act="new-perm">New group</button></div>';
+  if (!permanent.length) out += '<div class="pnote">For what stays from year to year: permanent sensors, reference features, larger boundaries. Move or copy fields here from a season.</div>';
+  out += permanent.map(groupRows).join('');
+  if (filtering && !found.ids.length) out += '<div class="pnote" id="p-nothing">No layer matches the search.</div>';
   if (ws.bin?.length) out += `<div class="bgchips"><button class="btn small" data-act="bin">Bin (${ws.bin.length})</button></div>`;
   out += guides.panelHtml(sw);
   out += '<div class="psec"><h3>My images</h3><button class="btn small" data-act="add-images">Add image</button></div>';
@@ -397,9 +418,10 @@ function render() {
       active.nextElementSibling.textContent = `${active.value} %`;
       continue;
     }
-    const top = el.scrollTop;
+    const top = el.scrollTop, typing = active?.id === 'p-search' && el.contains(active) ? [active.selectionStart, active.selectionEnd] : null;
     el.innerHTML = html;
     el.scrollTop = top;
+    if (typing) { const box = el.querySelector('#p-search'); box.focus(); try { box.setSelectionRange(typing[0], typing[1]); } catch { /* not every input type has a caret */ } }
   }
 }
 
@@ -427,7 +449,16 @@ async function panelAction(e) {
   const t = e.target.closest('[data-act]');
   if (!t || (e.type === 'click' && t.dataset.act === 'i-opacity')) return;
   const { act, id } = t.dataset, s = S(), ws = s.ws;
-  if (act === 'g-toggle') setWs(M.toggleGroup(ws, id));
+  if (act === 'search') return;
+  if (act === 'pick') { const p = new Set(s.picked); p.has(id) ? p.delete(id) : p.add(id); store.set({ picked: p }); }
+  else if (act === 'pick-mode') store.set({ picking: !s.picking, picked: s.picking ? new Set() : s.picked });
+  else if (act === 'pick-all') store.set({ picked: new Set([...s.picked, ...L.findFields(ws, s.query, s.catFilter).ids]) });
+  else if (act === 'pick-none') store.set({ picked: new Set() });
+  else if (act === 'cat-filter') { const c = new Set(s.catFilter); c.has(id) ? c.delete(id) : c.add(id); store.set({ catFilter: c }); }
+  else if (act === 'cats-manage') categoriesSheet();
+  else if (act === 'bulk') bulkSheet([...s.picked].filter((k) => ws.fields[k]));
+  else if (act === 'new-perm') { const name = await nameSheet('New group that is not a season', 'Permanent', 'Create'); if (name) setWs(M.addGroup(S().ws, name, undefined, true)); }
+  else if (act === 'g-toggle') setWs(M.toggleGroup(ws, id));
   else if (act === 'f-toggle') setWs(M.toggleField(ws, id));
   else if (act === 't-toggle') setWs(M.toggleType(ws, id, t.dataset.type));
   else if (act === 'g-expand') { const ex = new Set(s.expanded); ex.has(id) ? ex.delete(id) : ex.add(id); store.set({ expanded: ex }); }
@@ -451,6 +482,7 @@ async function panelAction(e) {
   else if (act === 'zone') { const z = await pickZone('Map coordinate system', ws.zone); if (z && z !== ws.zone) { store.set({ shapesVersion: s.shapesVersion + 1 }); setWs({ ...S().ws, zone: z }); } }
 }
 function panelInput(e) {
+  if (e.target.dataset?.act === 'search') { store.set({ query: e.target.value }); return; }
   const t = e.target.closest('[data-act="i-opacity"]');
   if (t) setImage(t.dataset.id, { opacity: Number(t.value) });
 }
@@ -482,6 +514,90 @@ async function groupMenu(id) {
   }
 }
 
+const renameField = (ws, id, name) => (ws.fields[id]?.trial ? T.renameTrial(ws, id, name) : { ...ws, fields: { ...ws.fields, [id]: { ...ws.fields[id], name } } });
+
+/** Move one field to another season; when its name carries the old season's year, a name for the new season is offered. */
+async function moveFieldAsk(id) {
+  const f = S().ws.fields[id], g = M.groupOfField(S().ws, id), others = S().ws.groups.filter((x) => x.id !== g.id);
+  const to = await ask(`Move "${f.name}" to`, others.map((x) => ({ key: x.id, label: x.name, sub: x.permanent ? 'not a season' : '' })));
+  const target = S().ws.groups.find((x) => x.id === to);
+  if (!target) return;
+  const hint = L.suggestName(f.name, g.name, target.name);
+  let name = f.name;
+  if (hint !== f.name) { name = await nameSheet(`Name in "${target.name}"`, hint, 'Move'); if (!name) return; }
+  store.set({ expanded: new Set([...S().expanded, to]) });
+  setWs(M.moveField(name !== f.name ? renameField(S().ws, id, name) : S().ws, id, to), { style: true });
+}
+
+/** Ask for a category (or make a new one). Resolves to its id, or null. */
+async function pickCategory(title, current = '') {
+  const key = await ask(title, [...L.categoriesOf(S().ws).map((c) => ({ key: c.id, label: c.name, sub: c.id === current ? 'the category now' : (c.color ? '' : 'drawn in the colour of its season') })), { key: '+new', label: 'A new category…' }], current);
+  if (key !== '+new') return key || null;
+  return newCategory();
+}
+
+async function newCategory() {
+  const name = await nameSheet('Name of the new category', '', 'Next');
+  if (!name) return null;
+  const used = new Set(L.categoriesOf(S().ws).map((c) => c.color));
+  const colour = await ask(`Colour of "${name}"`, L.CATEGORY_COLOURS.map((c) => ({ key: c, label: c, sub: used.has(c) ? 'in use' : '' })));
+  if (!colour) return null;
+  try { const ws = L.addCategory(S().ws, name, colour); setWs(ws, { style: true }); return ws.categories.at(-1).id; } catch (e) { toast(e.message, 'bad'); return null; }
+}
+
+/** The categories: the built-in ones, and the user's own to rename, recolour or remove. */
+async function categoriesSheet() {
+  const ws = S().ws, counts = new Map(L.categoryCounts(ws).map((x) => [x.category.id, x.count]));
+  const key = await ask('Categories of layers', [...L.categoriesOf(ws).map((c) => ({ key: c.id, label: c.name, sub: `${counts.get(c.id) || 0} field${counts.get(c.id) === 1 ? '' : 's'}${c.builtin ? '' : ' · your own'}${c.color ? ` · ${c.color}` : ' · the colour of its season'}` })), { key: '+new', label: 'A new category…' }]);
+  if (key === '+new') { await newCategory(); return; }
+  const c = (S().ws.categories || []).find((x) => x.id === key);
+  if (!c) { if (key) toast('A built-in category cannot be changed. Make a category of your own for another name or colour.'); return; }
+  const what = await ask(c.name, [{ key: 'rename', label: 'Rename…' }, { key: 'colour', label: 'Change the colour…' }, { key: 'remove', label: 'Remove…', danger: true }]);
+  if (what === 'rename') { const name = await nameSheet('Rename the category', c.name); if (name) setWs(L.changeCategory(S().ws, c.id, { name })); }
+  else if (what === 'colour') { const colour = await ask(`Colour of "${c.name}"`, L.CATEGORY_COLOURS.map((k) => ({ key: k, label: k })), c.color); if (colour) setWs(L.changeCategory(S().ws, c.id, { color: colour }), { style: true }); }
+  else if (what === 'remove') { if (await confirmSheet('Remove this category?', `The fields of "${c.name}" stay and go back to the category Plots.`, 'Remove')) { store.set({ catFilter: new Set([...S().catFilter].filter((k) => k !== c.id)) }); setWs(L.removeCategory(S().ws, c.id), { style: true }); } }
+}
+
+/** One action for all ticked fields. */
+async function bulkSheet(ids) {
+  if (!ids.length) return;
+  const n = `${ids.length} field${ids.length === 1 ? '' : 's'}`;
+  const key = await ask(`${n} ticked`, [
+    { key: 'export', label: 'Export…', sub: 'Files, Google My Maps KML as plots or as outlines, or a package for a machine' },
+    { key: 'category', label: 'Set the category…' }, { key: 'show', label: 'Show on the map' }, { key: 'hide', label: 'Hide on the map' },
+    { key: 'move', label: 'Move to a season…' }, { key: 'copy', label: 'Copy to a season…' }, { key: 'remove', label: 'Remove…', danger: true }]);
+  const ws = S().ws, groupsOf = new Set(ids.map((id) => M.groupOfField(ws, id)?.id));
+  if (key === 'export') { closeLayerSheet(); groupsOf.size === 1 ? exporter.open([...groupsOf][0], { fields: ids }) : exporter.open(null, { fields: ids, name: 'Ticked layers' }); }
+  else if (key === 'category') { const c = await pickCategory(`Category for ${n}`); if (c) setWs(L.setFieldCategory(S().ws, ids, c), { style: true }); }
+  else if (key === 'show' || key === 'hide') setWs(L.setFieldsVisible(ws, ids, key === 'show'));
+  else if (key === 'copy') await copyFieldsAsk(ids, `Copy ${n} to`, groupsOf.size === 1 ? ws.groups.find((g) => g.id === [...groupsOf][0]) : null);
+  else if (key === 'move') {
+    const to = await ask(`Move ${n} to`, ws.groups.map((x) => ({ key: x.id, label: x.name, sub: x.permanent ? 'not a season' : '' })));
+    const target = S().ws.groups.find((x) => x.id === to);
+    if (!target) return;
+    const hints = ids.map((id) => { const f = S().ws.fields[id]; return [id, f.name, L.suggestName(f.name, M.groupOfField(S().ws, id)?.name, target.name)]; }).filter(([id, a, b]) => a !== b && M.groupOfField(S().ws, id)?.id !== to);
+    const rename = hints.length ? await confirmSheet(`Rename to match "${target.name}"?`, `${hints.length} name${hints.length === 1 ? '' : 's'} would change, for example "${hints[0][1]}" to "${hints[0][2]}". Close this to move without renaming.`, 'Rename and move') : false;
+    let next = S().ws;
+    if (rename) for (const [id, , b] of hints) next = renameField(next, id, b);
+    for (const id of ids) next = M.moveField(next, id, to);
+    store.set({ expanded: new Set([...S().expanded, to]) });
+    setWs(next, { style: true });
+    toast(`Moved ${n} to "${target.name}"${rename ? ` and renamed ${hints.length}` : ''}.`);
+  } else if (key === 'remove') {
+    const trialsIn = ids.filter((id) => ws.fields[id]?.trial).length;
+    if (!(await confirmSheet(`Remove ${n}?`, `They leave this app; files on your disk are not touched.${trialsIn ? ` ${trialsIn} trial${trialsIn === 1 ? ' goes' : 's go'} to the bin and can be brought back.` : ''}`, 'Remove'))) return;
+    let next = S().ws;
+    for (const id of ids) {
+      const f = next.fields[id];
+      if (!f) continue;
+      delete shapes[id];
+      if (f.trial) { mapview.dropField(id); next = T.binTrial(next, id); } else { await dbDelete('fields', id); next = M.removeField(next, id); }
+    }
+    store.set({ picked: new Set() });
+    setWs(next);
+  }
+}
+
 /**
  * Copy fields (trials too) into a season. to: a season id, or null for a new season named newName.
  * A copy keeps its place on the map; in the same season it gets "copy" after its name.
@@ -494,7 +610,8 @@ async function copyFields(ids, to, newName = '') {
   for (const id of ids) {
     const f = S().ws.fields[id];
     if (!f || !shapes[id]) continue;
-    const name = M.freeFieldName({ ...S().ws, fields: { ...S().ws.fields, ...Object.fromEntries(items.map((it) => [it.field.id, it.field])) }, groups: S().ws.groups.map((g) => (g.id === to ? { ...g, fields: [...g.fields, ...items.map((it) => it.field.id)] } : g)) }, to, f.name);
+    const from = M.groupOfField(S().ws, id), target = S().ws.groups.find((x) => x.id === to), hinted = from?.id === to ? f.name : L.suggestName(f.name, from?.name, target?.name);
+    const name = M.freeFieldName({ ...S().ws, fields: { ...S().ws.fields, ...Object.fromEntries(items.map((it) => [it.field.id, it.field])) }, groups: S().ws.groups.map((g) => (g.id === to ? { ...g, fields: [...g.fields, ...items.map((it) => it.field.id)] } : g)) }, to, hinted);
     try { items.push(f.trial ? T.copyTrialField(f, name, when) : { field: M.copyField(f, name), shapes: structuredClone(shapes[id]) }); }
     catch (e) { toast(`${f.name}: ${e.message}`, 'bad'); }
   }
@@ -516,12 +633,14 @@ async function copyFieldsAsk(ids, title, fromGroup) {
 async function fieldMenu(id) {
   const f = S().ws.fields[id], g = M.groupOfField(S().ws, id);
   const others = S().ws.groups.filter((x) => x.id !== g.id);
-  const key = await ask(f.name, [{ key: 'zoom', label: 'Zoom to' }, ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' }, { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
+  const key = await ask(f.name, [{ key: 'zoom', label: 'Zoom to' }, ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' }, { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` }, { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
   if (key === 'copy') { await copyFieldsAsk([id], `Copy "${f.name}" to`, g); return; }
   if (key === 'zoom') { mapview.fit(mapview.fieldExtent(id)); closeLayerSheet(); }
   else if (key === 'move') {
-    const to = await ask(`Move "${f.name}" to`, others.map((x) => ({ key: x.id, label: x.name })));
-    if (to) { store.set({ expanded: new Set([...S().expanded, to]) }); setWs(M.moveField(S().ws, id, to), { style: true }); }
+    await moveFieldAsk(id);
+  } else if (key === 'category') {
+    const c = await pickCategory(`Category of "${f.name}"`, L.categoryOf(S().ws, f).id);
+    if (c) setWs(L.setFieldCategory(S().ws, [id], c), { style: true });
   } else if (key === 'details') {
     openSheet({ title: f.name, body: [h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, [
       ['Season', g.name], ['From file', f.source || '-'], ['Coordinate system', `${zoneName(f.epsg)} (EPSG ${f.epsg})`], ['Conversion to the map', conversionName(f.epsg, S().ws.zone)],
@@ -771,8 +890,8 @@ async function takeHandedOver() {
 }
 
 const guides = setupGuides({ S, setWs, mapview, toast, ask, confirmSheet, nameSheet, closeLayerSheet });
-const exporter = setupExport({ S, toast, shapes: () => shapes });
-const trials = setupTrials({ exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
+const exporter = setupExport({ S, toast, shapes: () => shapes });   // open(null, {fields, name}) exports fields of several seasons as one set
+const trials = setupTrials({ exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
 window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles, trials, guides, copyFields, exporter, importTractorFiles };

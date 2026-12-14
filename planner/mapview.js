@@ -3,6 +3,7 @@
 
 import { ensureProjection, projCode, transformer } from './crs.js';
 import { effectiveStyle, labelText, layerVisible, rgba, switchFor } from './model.js';
+import { fieldColor } from './layers.js';
 import { colourScale, valueOf } from './colorby.js';
 import { nearestSegment, snap } from './guides.js';
 
@@ -291,12 +292,12 @@ export function createMapView(target, cb = {}) {
     for (const [id, layer] of imageLayers) if (!keep.has(id)) { map.removeLayer(layer); imageLayers.delete(id); }
   }
 
-  function styleFor(group, kind, version) {
-    const key = `${group.id}:${kind}:${version}`;
+  function styleFor(group, kind, version, color = null) {
+    const key = `${group.id}:${kind}:${version}:${color || ''}`;
     let s = styleCache.get(key);
     if (s) return s;
     if (styleCache.size > 400) styleCache.clear();
-    const e = effectiveStyle(group, kind);
+    const e = effectiveStyle(group, kind, color);
     if (kind === 'points') {
       const fill = new ol.style.Fill({ color: e.fill }), stroke = new ol.style.Stroke({ color: labelHalo, width: 1.5 });
       const r = e.size / 2;
@@ -428,13 +429,13 @@ export function createMapView(target, cb = {}) {
                 const t = feats[i].label;
                 return t ? textStyle(g, t) : null;
               }
-              const feat = feats[i];
+              const feat = feats[i], cc = fieldColor(ws, ws.fields[fieldId]);   // a field outside the category "plots" is drawn in its category's colour
               if (l.kind === 'plots' && feat.removed) return labelField === fieldId ? removedStyle : null;
               if (shapeOn && l.kind === 'plots') {
                 const by = g.style.colorBy, colour = by ? scaleOf(g).colourOf(valueOf(feat, by)) : null;
-                out.push(colour ? fillStyle(g, colour) : styleFor(g, l.kind, version));
-                if (feat.category && feat.category !== 'research' && by !== 'category') out.push(hatchStyle(effectiveStyle(g, 'plots').stroke));
-              } else if (shapeOn) { const s = styleFor(g, l.kind, version); if (s) out.push(s); }
+                out.push(colour ? fillStyle(g, colour) : styleFor(g, l.kind, version, cc));
+                if (feat.category && feat.category !== 'research' && by !== 'category') out.push(hatchStyle(effectiveStyle(g, 'plots', cc).stroke));
+              } else if (shapeOn) { const s = styleFor(g, l.kind, version, cc); if (s) out.push(s); }
               if (l.kind === 'plots' && g.types.labels && resolution <= v.labelRes) {
                 const t = labelText(g, feats[i], i);
                 if (t) out.push(textStyle(g, t));

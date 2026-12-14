@@ -17,13 +17,17 @@ const STYLE = {
 export function setupExport(app) {
   const { S, toast } = app;
   // kept while the page is open, so the next export starts from the last choices
-  const choice = { tab: 'files', kinds: ['geojson_utm'], inset: { left: '0', right: '0', top: '0', bottom: '0' }, frame: false, lines: false, boundaries: 'none',
+  const choice = { tab: 'files', only: false, kinds: ['geojson_utm'], inset: { left: '0', right: '0', top: '0', bottom: '0' }, frame: false, lines: false, boundaries: 'none',
     machine: { kind: 'wintersteiger', client: '', farm: '', field: '', practice: 'Sowing', tmx: false, outlines: false, swaths: false, firstPoint: false } };
 
   /** @param {string} groupId the season; @param {{fields?: string[], tab?: 'files'|'machine'}} start */
   function open(groupId, start = {}) {
-    const g0 = S().ws.groups.find((x) => x.id === groupId);
-    if (!g0) return null;
+    // fields of several seasons (ticked in the layer list) are exported as one set: a group that exists only on this page
+    const loose = !groupId;
+    if (loose) groupId = '__ticked';
+    const wsNow = () => (loose ? { ...S().ws, groups: [...S().ws.groups, { id: groupId, name: start.name || 'Ticked layers', fields: (start.fields || []).filter((id) => S().ws.fields[id]), style: { color: '#0f766e' } }] } : S().ws);
+    const g0 = wsNow().groups.find((x) => x.id === groupId);
+    if (!g0 || (loose && !g0.fields.length)) return null;
     const o = choice;
     if (start.tab) o.tab = start.tab;
     let picked = new Set((start.fields || g0.fields).filter((id) => g0.fields.includes(id))), lastExtent = '';
@@ -33,7 +37,7 @@ export function setupExport(app) {
     const left = h('div', { class: 'xp-opts' });
     const go = h('button', { class: 'btn primary', id: 'ex-go' }, 'Save the files');
     const key = h('div', { class: 'xp-key' }, h('span', {}, h('i', { class: 'k-plot' }), 'Plots'), h('span', {}, h('i', { class: 'k-line' }), 'Lines'), h('span', {}, h('i', { class: 'k-bound' }), 'Boundaries'));
-    const sheet = openSheet({ title: `Export from ${g0.name}`, body: h('div', { class: 'xp' }, h('div', { class: 'xp-view' }, mapEl, key, summary, err, notes), left), foot: [go], onClose: () => { map.setTarget(null); } });
+    const sheet = openSheet({ title: loose ? `Export ${g0.fields.length} ticked layers` : `Export from ${g0.name}`, body: h('div', { class: 'xp' }, h('div', { class: 'xp-view' }, mapEl, key, summary, err, notes), left), foot: [go], onClose: () => { map.setTarget(null); } });
     sheet.el.classList.add('wide', 'xp-sheet');
     const map = new ol.Map({ target: mapEl, layers: [new ol.layer.Vector({ source, style: (f) => STYLE[f.get('kind')] })],
       controls: [new ol.control.Zoom(), new ol.control.ScaleLine()], view: new ol.View({ projection: new ol.proj.Projection({ code: 'planner-export', units: 'm' }), center: [0, 0], zoom: 2, maxZoom: 30 }) });
@@ -43,9 +47,9 @@ export function setupExport(app) {
 
     const number = (v) => { const n = Number(String(v).trim().replace(',', '.') || 0); if (!Number.isFinite(n)) throw new TrialError('An inset is a number of metres, such as 0.25.'); return n; };
     function build() {
-      const ws = S().ws, machine = o.tab === 'machine' ? { ...o.machine } : null;
+      const ws = wsNow(), machine = o.tab === 'machine' ? { ...o.machine } : null;
       return buildSeasonExport(ws, app.shapes(), groupId, { fields: [...picked], kinds: o.kinds, inset: Object.fromEntries(Object.entries(o.inset).map(([k, v]) => [k, number(v)])),
-        frame: o.frame, lines: o.lines, boundaries: o.boundaries, machine, convert: transformer, now: new Date() });
+        frame: o.frame, lines: o.lines, boundaries: o.boundaries, onlyBoundaries: o.only && o.tab === 'files', machine, convert: transformer, now: new Date() });
     }
     function refresh() {
       let out = null;
@@ -75,7 +79,7 @@ export function setupExport(app) {
       h('input', { class: 'textfield', type: 'text', inputmode: mode, id, value: obj[k], placeholder, autocomplete: 'off', oninput: (e) => { obj[k] = e.target.value; refresh(); } }));
 
     function draw() {
-      const ws = S().ws, g = ws.groups.find((x) => x.id === groupId);
+      const ws = wsNow(), g = ws.groups.find((x) => x.id === groupId);
       if (!g) { sheet.close(); return; }
       const fields = g.fields.map((id) => ws.fields[id]).filter(Boolean), m = o.machine;
       const trials = fields.filter((f) => f.trial && picked.has(f.id));
@@ -83,7 +87,7 @@ export function setupExport(app) {
       if (!hasMachine) m.tmx = false;
       left.replaceChildren(
         seg('xp-tab', 'What for', [{ key: 'files', label: 'Files (GeoJSON, KML, Shapefile)' }, { key: 'machine', label: 'A tractor or a seeder' }], o.tab, (k) => { o.tab = k; }),
-        h('div', { class: 'field' }, h('div', { class: 'lab' }, `Fields of ${g.name}`),
+        h('div', { class: 'field' }, h('div', { class: 'lab' }, loose ? 'The ticked layers' : `Fields of ${g.name}`),
           h('div', { class: 'xp-fields', id: 'xp-fields' }, fields.map((f) => h('label', { class: 'xp-field' },
             h('input', { type: 'checkbox', 'data-field': f.id, checked: picked.has(f.id), onchange: (e) => { e.target.checked ? picked.add(f.id) : picked.delete(f.id); draw(); } }),
             h('span', {}, f.name), f.trial ? h('span', { class: 'tag' }, 'Trial') : null))),
@@ -106,6 +110,7 @@ export function setupExport(app) {
           h('p', { class: 'note warn', id: 'mc-note' }, 'These files are laid out as MiniGIS writes them, but they have not been tried on a machine yet. Try one on the machine before the season depends on it.'),
         ]),
         seg('xp-bounds', o.tab === 'machine' ? 'Field boundaries (Trimble: the Boundary file)' : 'Field boundaries, one polygon per field', BOUNDARY_CHOICES, o.boundaries, (k) => { o.boundaries = k; }),
+        o.tab === 'files' && o.boundaries !== 'none' ? h('div', { class: 'seg' }, chip('xp-only', 'Only the boundaries, no plots (field outlines for Google My Maps)', () => o.only, () => { o.only = !o.only; })) : null,
         h('p', { class: 'muted' }, 'A trial\'s boundary is its frame; another field\'s boundary is the rectangle around its plots. The map shows exactly what is written.'),
       );
       refresh();

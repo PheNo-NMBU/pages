@@ -13,6 +13,7 @@ import { STARTER_DESIGNS } from '../trial/starter.js';
 import { LAYOUTS, OWN_DEFAULT, readPlotData, sizesText } from '../trial/import.js';
 import * as T from '../trials.js';
 import * as M from '../model.js';
+import { setFieldCategory } from '../layers.js';
 import { transformer, zoneName } from '../crs.js';
 import { CATEGORY_NAMES } from '../colorby.js';
 import { FORMATS, buildTrialExport, packExport } from '../trial/export.js';
@@ -680,6 +681,7 @@ export function setupTrials(app) {
       { key: 'zoom', label: 'Zoom to' }, { key: 'rename', label: 'Rename…' },
       ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []),
       { key: 'copy', label: 'Copy to a season…', sub: 'Same design, place and plot data; a history of its own' },
+      { key: 'category', label: 'Category…' },
       { key: 'remove', label: 'Move to the bin…', danger: true },
     ]);
     if (key === 'position') { app.closeLayerSheet(); positionSheet(fieldId); }
@@ -695,7 +697,8 @@ export function setupTrials(app) {
     else if (key === 'final') toggleFinal(fieldId);
     else if (key === 'zoom') { mapview.fit(mapview.fieldExtent(fieldId)); app.closeLayerSheet(); }
     else if (key === 'rename') { const name = await nameSheet('Rename trial', f.name); if (name) setWs(T.renameTrial(S().ws, fieldId, name)); }
-    else if (key === 'move') { const to = await ask(`Move "${f.name}" to`, others.map((x) => ({ key: x.id, label: x.name }))); if (to) { store.set({ expanded: new Set([...S().expanded, to]) }); setWs(M.moveField(S().ws, fieldId, to), { style: true }); } }
+    else if (key === 'move') await app.moveFieldAsk(fieldId);
+    else if (key === 'category') { const c = await app.pickCategory(`Category of "${f.name}"`, f.category || 'plots'); if (c) setWs(setFieldCategory(S().ws, [fieldId], c), { style: true }); }
     else if (key === 'copy') app.copyFieldsAsk([fieldId], `Copy "${f.name}" to`, g);
     else if (key === 'remove') remove(fieldId);
   }

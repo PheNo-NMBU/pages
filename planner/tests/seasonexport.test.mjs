@@ -60,3 +60,13 @@ test('refusals', () => {
   assert.throws(() => buildSeasonExport(ws, shapes, 'g1', { fields: ['s1'], machine: { kind: 'trimble' } }), /at least one trial/);
   assert.throws(() => buildSeasonExport(ws, shapes, 'nope', { fields: ['t1'], kinds: ['kml'] }), /season/);
 });
+
+test('only the boundaries: field outlines as KML for Google My Maps, no plots', () => {
+  const out = buildSeasonExport(ws, shapes, 'g1', { fields: ['t1', 's1'], kinds: ['kml'], boundaries: 'selected', onlyBoundaries: true, now });
+  assert.deepEqual(out.files.map((f) => f.name), ['Season 2027_boundaries_20270503_0930.kml']);
+  const k = text(out.files[0]);
+  assert.equal((k.match(/<Placemark>/g) || []).length, 2);
+  assert.ok(k.includes('<name>Oats</name>') && k.includes('<name>Old field</name>'));
+  assert.deepEqual([out.preview.plots.length, out.preview.boundaries.length], [0, 2]);
+  assert.equal(out.summary, '2 fields, 0 plots, 2 boundaries');
+});

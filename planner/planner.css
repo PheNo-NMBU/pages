@@ -176,3 +176,15 @@ select.textfield { appearance: auto; }
   .xp { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 46%) minmax(0, 1fr); }
   .xp-map { min-height: 120px; }
 }
+
+/* search, categories and ticking in the layer list */
+.psearch { display: flex; gap: 8px; align-items: center; padding: var(--gap) calc(var(--gap) * 1.4) 4px; }
+.psearch .textfield { flex: 1; min-width: 0; }
+.pcats { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px calc(var(--gap) * 1.4); align-items: center; }
+.pcats .chip { display: inline-flex; align-items: center; gap: 6px; }
+.pcats .chip .n { color: var(--muted); font-weight: 400; }
+.swatch.none { border: 1.5px dashed var(--muted); background: none; }
+.pbulk { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px calc(var(--gap) * 1.4); position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); font-size: .87em; }
+.pbulk .grow { flex: 1 1 auto; color: var(--muted); }
+.ptick { width: 1.3em; height: 1.3em; flex: none; margin: 0 8px 0 4px; }
+.pcats .chip[aria-pressed="true"] .n { color: inherit; opacity: .85; }

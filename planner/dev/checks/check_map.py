@@ -217,6 +217,80 @@ with server() as url, browser() as b:
         page.wait_for_function(f"{DEBUG}.vectors.length === 12")
         assert page.evaluate("window.planner.store.get().ws.groups[0].style.point.shape") == 'square'
 
+        # search the layer list, tick what is shown, and act on all of it
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        close_sheets(page)
+        P = panel(page, device)
+        total = page.evaluate("Object.keys(window.planner.store.get().ws.fields).length")
+        page.click(f'{P} #p-search')
+        page.keyboard.type('north')
+        page.wait_for_function("document.querySelector('#p-count') && /^[1-9]\\d* shown/.test(document.querySelector('#p-count').textContent)")
+        assert page.evaluate("document.activeElement.id") == 'p-search', 'typing keeps the caret in the search box'
+        shown = page.locator(f'{P} .prow[data-field] .pname').all_inner_texts()
+        assert 0 < len(shown) < total and all('north' in n.lower() for n in shown), shown
+        page.click(f'{P} [data-act="pick-all"]')
+        page.wait_for_function("n => window.planner.store.get().picked.size === n", arg=len(shown))
+        page.click(f'{P} [data-act="bulk"]')
+        page.click('.choice[data-key="category"]')
+        page.click('.choice[data-key="tractor"]')
+        page.wait_for_function("n => Object.values(window.planner.store.get().ws.fields).filter(f => f.category === 'tractor').length === n", arg=len(shown))
+        P = panel(page, device)
+        page.fill(f'{P} #p-search', '')
+        page.click(f'{P} [data-act="cat-filter"][data-id="tractor"]')
+        page.wait_for_function("n => document.querySelectorAll('.prow[data-field]').length >= n", arg=len(shown))
+        assert page.locator(f'{P} .prow[data-field]').count() == len(shown), 'the category chip narrows the list'
+        assert 'Tractor AB lines' in page.locator(f'{P} .prow[data-field] .psub').first.inner_text()
+        page.wait_for_timeout(250)
+        shot(page, f'{device}-search-categories')
+        page.click(f'{P} [data-act="cat-filter"][data-id="tractor"]')
+        # a category of my own
+        page.click(f'{P} [data-act="cats-manage"]')
+        page.click('.choice[data-key="+new"]')
+        page.fill('#name-input', 'Weather stations')
+        page.click('#name-save')
+        page.click('.choice >> nth=0')
+        page.wait_for_function("(window.planner.store.get().ws.categories || []).length === 1")
+        # moving to another season offers names with that season's year
+        P = panel(page, device)
+        page.click(f'{P} [data-act="new-group"]')
+        page.fill('#name-input', 'Season 2027')
+        page.click('#name-save')
+        page.wait_for_function("window.planner.store.get().ws.groups.some(g => g.name === 'Season 2027')")
+        gid27 = page.evaluate("window.planner.store.get().ws.groups.find(g => g.name === 'Season 2027').id")
+        P = panel(page, device)
+        page.click(f'{P} [data-act="pick-mode"]') if page.locator(f'{P} #p-bulk').count() == 0 else None
+        page.click(f'{P} [data-act="bulk"]')
+        page.click('.choice[data-key="move"]')
+        page.click(f'.choice[data-key="{gid27}"]')
+        page.click('#confirm-yes')
+        page.wait_for_function("id => window.planner.store.get().ws.groups.find(g => g.id === id).fields.length > 0", arg=gid27)
+        moved = page.evaluate("id => { const ws = window.planner.store.get().ws; return ws.groups.find(g => g.id === id).fields.map(f => ws.fields[f].name); }", gid27)
+        assert len(moved) == len(shown) and all(n.startswith('27 ') for n in moved), moved
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        # the ticked fields as field outlines for Google My Maps, with a map of what is written
+        P = panel(page, device)
+        page.click(f'{P} [data-act="bulk"]')
+        page.click('.choice[data-key="export"]')
+        page.wait_for_selector('#xp-fields')
+        for k, want in (('geojson_utm', False), ('kml', True)):
+            if (page.get_attribute(f'#ex-{k}', 'aria-pressed') == 'true') != want:
+                page.click(f'#ex-{k}')
+        page.click('#xp-bounds [data-key="selected"]')
+        page.click('#xp-only')
+        page.wait_for_function("n => document.querySelector('#xp-map').dataset.bounds === String(n) && document.querySelector('#xp-map').dataset.plots === '0'", arg=len(shown))
+        with page.expect_download() as dl:
+            page.click('#ex-go')
+        kml_text = open(dl.value.path(), encoding='utf-8').read()
+        assert dl.value.suggested_filename.endswith('.kml') and kml_text.count('<Placemark>') == len(shown), dl.value.suggested_filename
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        # a group that is not a season
+        P = panel(page, device)
+        page.click(f'{P} [data-act="new-perm"]')
+        page.fill('#name-input', 'Permanent')
+        page.click('#name-save')
+        page.wait_for_function("window.planner.store.get().ws.groups.some(g => g.permanent)")
+        close_sheets(page)
+
         # controls are large enough to hit, and nothing in the top bar is cut off
         small = page.evaluate("""() => [...document.querySelectorAll('button')].filter(b => b.offsetParent && (b.offsetHeight < 28 || b.offsetWidth < 28)).map(b => b.id || b.className || b.textContent.trim().slice(0, 20))""")
         assert not small, small

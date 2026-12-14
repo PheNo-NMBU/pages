@@ -43,11 +43,12 @@ const uniqueName = (name, taken) => {
   return `${base} (${n})`;
 };
 
-export function addGroup(ws, name, id = newId('g')) {
+/** permanent: not a season but a group for what stays from year to year (sensors, reference features, boundaries). */
+export function addGroup(ws, name, id = newId('g'), permanent = false) {
   const group = {
     id, name: uniqueName(name, ws.groups.map((g) => g.name)), visible: true,
     types: { plots: true, lines: true, ab: true, points: true, labels: true },
-    style: defaultStyle(nextColor(ws)), fields: [],
+    style: defaultStyle(nextColor(ws)), fields: [], ...(permanent ? { permanent: true } : {}),
   };
   return { ...ws, groups: [...ws.groups, group] };
 }
@@ -149,8 +150,9 @@ export function rgba(hex, opacityPct) {
  * The drawing style of one layer kind in a group, ready for the map.
  * @returns {{stroke: string, width: number, fill: string|null, dash: number[]|null, size: number, shape: string}}
  */
-export function effectiveStyle(group, kind) {
-  const s = group.style, one = s.mode === 'one';
+/** color: a colour that replaces the season's own for this layer (the colour of the field's category), or null. */
+export function effectiveStyle(group, kind, color = null) {
+  const s = color ? { ...group.style, mode: 'one', color } : group.style, one = s.mode === 'one';
   if (kind === 'plots') {
     const c = one ? s.color : s.polygon.color;
     return { stroke: c, width: s.polygon.width, fill: s.polygon.fill ? rgba(c, s.polygon.opacity) : null, dash: null, size: 0, shape: '' };

@@ -32,7 +32,7 @@ export function fieldBoundary(field, shapes, built = null) {
 /**
  * @param ws workspace; shapesById {fieldId: [{features}]}; groupId the season
  * @param {{fields: string[], kinds?: string[], inset?: object, lines?: boolean, frame?: boolean,
- *          boundaries?: 'none'|'selected'|'season', machine?: null|object, convert?: Function, now?: Date}} o
+ *          boundaries?: 'none'|'selected'|'season', onlyBoundaries?: boolean, machine?: null|object, convert?: Function, now?: Date}} o
  *        machine: {kind: 'wintersteiger'} or {kind: 'trimble', client, farm, practice, tmx, outlines, swaths, firstPoint}
  *        convert(from, to): a function [x, y] -> [x, y] between two EPSG codes, or null when it cannot
  * @returns {{files, notes: string[], summary: string, detail: string (plot sizes, when one trial is exported), zipName: string,
@@ -52,7 +52,8 @@ export function buildSeasonExport(ws, shapesById, groupId, o) {
   const built = {};
   let plotCount = 0, lineCount = 0, detail = '';
 
-  for (const id of picked) {
+  const only = !!o.onlyBoundaries && !machine && o.boundaries && o.boundaries !== 'none';
+  for (const id of only ? [] : picked) {
     const f = ws.fields[id], dir = many ? `${safeFileName(f.name)}/` : '', view = toView(f.epsg);
     if (f.trial) {
       const t = built[id] = builtTrial(f);
@@ -89,6 +90,7 @@ export function buildSeasonExport(ws, shapesById, groupId, o) {
     } else notes.push(`${f.name}: files for a machine are only written for trials made here.`);
   }
 
+  if (only) for (const id of picked) if (ws.fields[id].trial) built[id] = builtTrial(ws.fields[id]);
   // boundaries: one polygon per field, in the workspace's zone
   const want = o.boundaries === 'season' ? g.fields : o.boundaries === 'selected' ? picked : [];
   const bounds = [];
