@@ -27,7 +27,7 @@ import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satellitePro
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.19.0';
+export const APP_VERSION = '0.22.0';
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
