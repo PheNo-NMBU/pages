@@ -15,6 +15,8 @@ import * as T from '../trials.js';
 import * as M from '../model.js';
 import { transformer, zoneName } from '../crs.js';
 import { CATEGORY_NAMES } from '../colorby.js';
+import { FORMATS, buildTrialExport, packExport } from '../trial/export.js';
+import { exportPlots } from '../trial/record.js';
 import { build } from '../trial/design.js';
 
 const CORNER_NAMES = { bl: 'Bottom left (row 1, column 1)', br: 'Bottom right', tr: 'Top right', tl: 'Top left' };
@@ -605,6 +607,46 @@ export function setupTrials(app) {
     return true;
   }
 
+  // ---- export ---------------------------------------------------------------------------------------------
+
+  let exportChoice = { formats: ['geojson_utm'], inset: { left: '0', right: '0', top: '0', bottom: '0' }, frame: false, lines: false };     // kept for the next export
+  function exportSheet(fieldId) {
+    const f = S().ws.fields[fieldId];
+    if (!f) return null;
+    let t;
+    try { t = trialFromRecord(f.trial.design, f.trial.record, { data: f.trial.data }); } catch (e) { toast(e.message, 'bad'); return null; }
+    const o = exportChoice, summary = h('p', { class: 'note', id: 'ex-summary' }), err = h('div', { class: 'tb-err', id: 'ex-err', hidden: true });
+    const inset = () => Object.fromEntries(Object.entries(o.inset).map(([k, v]) => { const n = Number(String(v).trim().replace(',', '.') || 0); if (!Number.isFinite(n)) throw new TrialError('An inset is a number of metres, such as 0.25.'); return [k, n]; }));
+    const go = h('button', { class: 'btn primary', id: 'ex-go', onclick: () => {
+      try {
+        const g = M.groupOfField(S().ws, fieldId), now = new Date();
+        const out = buildTrialExport(t, { id: fieldId, name: f.name }, { formats: o.formats, inset: inset(), frame: o.frame, lines: o.lines, colour: g?.style.color, now });
+        const file = packExport(out.files, f.name, now);
+        download(file.name, file.bytes, file.type);
+        sheet.close();
+        toast([`Saved ${file.name}: ${out.summary}.`, ...out.notes].join(' '), out.notes.length ? 'warn' : '');
+      } catch (e) { err.textContent = e.message; err.hidden = false; }
+    } }, 'Save the files');
+    const update = () => {
+      err.hidden = true;
+      try { summary.textContent = `${exportPlots(t, inset()).summary}.`; go.disabled = !o.formats.length; if (!o.formats.length) { err.textContent = 'Choose at least one kind of file.'; err.hidden = false; } }
+      catch (e) { summary.textContent = ''; err.textContent = e.message; err.hidden = false; go.disabled = true; }
+    };
+    const chip = (id, label, on, flip) => { const b = h('button', { class: 'chip', id, 'aria-pressed': String(on()), onclick: () => { flip(); b.setAttribute('aria-pressed', String(on())); update(); } }, label); return b; };
+    const side = (k, label) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', id: `ex-${k}`, value: o.inset[k], autocomplete: 'off', oninput: (e) => { o.inset[k] = e.target.value; update(); } }));
+    const sheet = openSheet({ title: `Export ${f.name}`, body: [
+      h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Kinds of file'), h('div', { id: 'ex-formats' }, FORMATS.map((fm) => h('div', { class: 'ex-format' },
+        chip(`ex-${fm.key}`, fm.name, () => o.formats.includes(fm.key), () => { o.formats = o.formats.includes(fm.key) ? o.formats.filter((k) => k !== fm.key) : [...o.formats, fm.key]; }), h('span', { class: 'muted' }, fm.help))))),
+      h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Trim each plot (m), for example to keep clear of the edges; a minus sign grows it'),
+        h('div', { class: 'tb-grid' }, side('left', 'Left'), side('right', 'Right'), side('bottom', 'Bottom (towards row 1)'), side('top', 'Top'))),
+      summary, err,
+      h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Also'), h('div', { class: 'seg' }, chip('ex-frame', 'The frame around the trial', () => o.frame, () => { o.frame = !o.frame; }), chip('ex-lines', 'Guidance lines', () => o.lines, () => { o.lines = !o.lines; }))),
+      h('p', { class: 'muted' }, 'Several files are saved together as one zip. Every plot carries its id, number, row, column, block, kind, label and the columns of your plot data. The trial on the map is not changed.') ],
+    foot: [go] });
+    update();
+    return sheet;
+  }
+
   // ---- history, final, bin ----------------------------------------------------------------------------------
 
   function historySheet(fieldId) {
@@ -661,6 +703,7 @@ export function setupTrials(app) {
       { key: 'position', label: 'Position and turning…', sub: 'Typed east, north and bearing; pivot around a corner' },
       ...(final ? [] : [{ key: 'design', label: 'Change the design…' }]),
       { key: 'labels', label: 'Labels and kinds of plot…', sub: 'Label plots, mark border plots, take plots out, see problems' },
+      { key: 'export', label: 'Export…', sub: 'GeoJSON, KML or Shapefile, with plots trimmed if you like' },
       { key: 'history', label: 'History…', sub: `${f.trial.versions.length} version${f.trial.versions.length === 1 ? '' : 's'}` },
       { key: 'final', label: final ? 'Reopen…' : 'Mark final', sub: final ? 'It is frozen now' : 'Freezes the trial until it is reopened' },
       { key: 'zoom', label: 'Zoom to' }, { key: 'rename', label: 'Rename…' },
@@ -670,6 +713,7 @@ export function setupTrials(app) {
     if (key === 'position') { app.closeLayerSheet(); positionSheet(fieldId); }
     else if (key === 'design') { app.closeLayerSheet(); openBuilder(fieldId); }
     else if (key === 'labels') { app.closeLayerSheet(); labelsSheet(fieldId); }
+    else if (key === 'export') exportSheet(fieldId);
     else if (key === 'history') historySheet(fieldId);
     else if (key === 'final') toggleFinal(fieldId);
     else if (key === 'zoom') { mapview.fit(mapview.fieldExtent(fieldId)); app.closeLayerSheet(); }
@@ -681,5 +725,5 @@ export function setupTrials(app) {
   /** The map reports what was done to the frame of the trial being moved. */
   const frame = { edit: (c) => active?.edit(c), pivot: (c) => active?.pivot(c), live: (c) => active?.live(c) };
 
-  return { load, openBuilder, positionSheet, labelsSheet, plotTap, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
+  return { load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
 }

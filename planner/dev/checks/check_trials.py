@@ -1,6 +1,8 @@
 """Trial builder: design, place, position, undo, history, final, bin, reload."""
+import json
 import math
 import sys
+import zipfile
 
 from common import DEVICES, browser, finish, open_page, server, shot, stand_in_tiles
 
@@ -330,6 +332,41 @@ with server() as base, browser() as b:
             page.locator('.sheet [aria-label="Close"]').last.click()
         page.wait_for_timeout(300)
         shot(page, f'trial-colour-by-{device}')
+
+        print('export: kinds of file, inset with a live summary, one zip', flush=True) if TRACE else None
+        # export: kinds of file, inset with a live summary, one zip
+        page.evaluate("id => { planner.trials.exportSheet(id); }", fid)
+        page.wait_for_selector('#ex-summary')
+        assert '48 plots' in page.inner_text('#ex-summary') and 'none collapse' in page.inner_text('#ex-summary')
+        page.fill('#ex-left', '0,25')
+        page.fill('#ex-right', '0.25')
+        page.wait_for_function("document.querySelector('#ex-summary').textContent.includes('2 different sizes')")
+        page.fill('#ex-top', '9')
+        assert page.is_visible('#ex-err') and page.is_disabled('#ex-go')
+        page.fill('#ex-top', '')
+        with page.expect_download() as dl:
+            page.click('#ex-go')
+        name = dl.value.suggested_filename
+        assert name.startswith('Oats 2027_') and name.endswith('_plots_utm32.geojson'), name
+        gj = json.loads(open(dl.value.path(), encoding='utf-8').read())
+        assert len(gj['features']) == 48 and gj['crs']['properties']['name'].endswith('::25832')
+        assert gj['features'][9]['properties']['label'] == 'Check A' and gj['features'][9]['properties']['category'] == 'other'
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        page.evaluate("id => { planner.trials.exportSheet(id); }", fid)
+        assert page.input_value('#ex-left') == '0,25', 'the choices are kept for the next export'
+        page.click('#ex-shp')
+        page.click('#ex-kml')
+        page.click('#ex-frame')
+        page.wait_for_timeout(200)
+        shot(page, f'trial-export-{device}')
+        with page.expect_download() as dl:
+            page.click('#ex-go')
+        assert dl.value.suggested_filename.endswith('.zip')
+        z = zipfile.ZipFile(dl.value.path())
+        exts = sorted(n.rsplit('.', 1)[1] for n in z.namelist())
+        assert exts == sorted(['geojson', 'geojson', 'kml'] + ['shp', 'shx', 'dbf', 'prj', 'cpg'] * 2), exts
+        assert z.testzip() is None
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
 
         print('final: frozen until reopened with a note', flush=True) if TRACE else None
         # final: frozen until reopened with a note
