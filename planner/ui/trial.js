@@ -13,6 +13,8 @@ import { STARTER_DESIGNS } from '../trial/starter.js';
 import { LAYOUTS, OWN_DEFAULT, readPlotData, sizesText } from '../trial/import.js';
 import * as T from '../trials.js';
 import { machineFit } from '../machinefit.js';
+import { fillField, fillFieldBest, longestSideBearing } from '../fillfield.js';
+import { categoryOf } from '../layers.js';
 import { compareFindings, compareWithPlan, tileSampler, tilesFor } from '../emergence.js';
 
 const COVER_COLUMN = 'GREEN_PCT';
@@ -642,6 +644,57 @@ export function setupTrials(app) {
     return sheet;
   }
 
+  // ---- fill the field ------------------------------------------------------------------------------------------
+
+  /** Shapes to stay clear of: polygons and points of layers in the category "Permanent features". */
+  function obstaclesIn(zone, exceptId) {
+    const ws = S().ws, out = [];
+    for (const [id, f] of Object.entries(ws.fields)) {
+      if (id === exceptId || categoryOf(ws, f).id !== 'reference' || ws.outline?.fieldId === id) continue;
+      const tf = transformer(f.epsg, zone);
+      if (!tf) continue;
+      f.layers.forEach((l, n) => { if (l.kind !== 'lines') for (const sh of app.shapes()[id]?.[n]?.features || []) out.push(sh.coords.map((c) => tf(c.slice()))); });
+    }
+    return out;
+  }
+
+  let fillChoice = null;
+  function fillSheet(fieldId) {
+    const f = S().ws.fields[fieldId];
+    if (!f) return null;
+    if (f.trial.record.final) { toast('This trial is marked final. Reopen it to change it.', 'warn'); return null; }
+    const zone = f.trial.record.zone, outline = outlineIn(zone);
+    if (!outline) { toast('Mark a field outline first: tap a polygon of a layer, then "Use as field outline".', 'warn'); return null; }
+    const obstacles = obstaclesIn(zone, fieldId);
+    const o = fillChoice || (fillChoice = { headland: '6', clearance: '2', direction: 'best' });
+    const DIRS = [{ key: 'best', label: "Along the field's longest side", sub: 'Tried both ways round; the one with more plots is taken' }, { key: 'now', label: 'As the trial lies now', sub: 'The direction is kept' }];
+    const n = (v) => { const x = Number(String(v).trim().replace(',', '.')); return Number.isFinite(x) && x >= 0 ? x : 0; };
+    const out = h('p', { id: 'fill-result', class: 'note' }), go = h('button', { class: 'btn primary', id: 'fill-go' }, 'Fill');
+    let found = null;
+    const run = () => {
+      const opts = { headland: n(o.headland), clearance: n(o.clearance), obstacles, maxPlots: MAX_PLOTS }, side = longestSideBearing(outline);
+      found = o.direction === 'now' ? fillField(f.trial.design, f.trial.record, outline, opts) : fillFieldBest(f.trial.design, f.trial.record, outline, opts, [side + 90, side]);
+      go.disabled = !!found.problem;
+      const p = f.trial.design.pattern;
+      out.textContent = found.problem || `${found.rows} rows of ${found.cols} plots fit: ${found.plots} plots on ${found.size[0].toFixed(1)} m by ${found.size[1].toFixed(1)} m (now ${p.rows} rows of ${p.cols}).`
+        + (obstacles.length ? ` ${obstacles.length} permanent feature${obstacles.length === 1 ? ' is' : 's are'} kept clear.` : '');
+    };
+    const input = (id, label, k) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', id, value: o[k], autocomplete: 'off', onchange: (e) => { o[k] = e.target.value; run(); } }));
+    const dir = h('button', { class: 'btn pick', id: 'fill-dir' }, DIRS.find((d) => d.key === o.direction).label);
+    dir.onclick = () => chooseFrom({ title: 'Direction', options: DIRS, value: o.direction, onPick: (k) => { o.direction = k; dir.textContent = DIRS.find((d) => d.key === k).label; run(); } });
+    const sheet = openSheet({ title: `Fill the field with ${f.name}`, body: [
+      h('div', { class: 'tb-grid' }, input('fill-headland', 'Headland kept free (m)', 'headland'), input('fill-clearance', 'Distance to permanent features (m)', 'clearance')),
+      h('label', { class: 'field' }, h('span', { class: 'lab' }, 'Direction'), dir), out,
+      h('p', { class: 'muted' }, 'Rows and columns are set to the largest grid of this design that fits one free rectangle inside the marked outline. Sizes, ways and numbering stay. Layers in the category "Permanent features" count as obstacles. Undo brings the trial back.')],
+      foot: [go] });
+    go.onclick = () => {
+      if (!found || found.problem) return;
+      if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { design: found.design, record: found.record }, 'Filled the field'))) { sheet.close(); toast(`${f.name} now has ${found.rows} rows of ${found.cols} plots. Undo brings the earlier trial back.`); }
+    };
+    run();
+    return sheet;
+  }
+
   // ---- after sowing: a drone picture against the plan ---------------------------------------------------------
 
   /** Read the part of a stored picture that covers the plots and give a colour reader in the trial's zone. */
@@ -759,6 +812,7 @@ export function setupTrials(app) {
       { key: 'labels', label: 'Labels and kinds of plot…', sub: 'Label plots, mark border plots, take plots out, see problems' },
       { key: 'export', label: 'Export…', sub: 'GeoJSON, KML or Shapefile, with a map of what is written; boundaries if you like' },
       { key: 'machine', label: 'Files for a machine…', sub: 'WINTERSTEIGER plot seeder, Trimble display' },
+      ...(final ? [] : [{ key: 'fill', label: 'Fill the field…', sub: 'As many rows and columns as fit inside the field outline, with a headland' }]),
       { key: 'fit', label: 'Does it suit the machine?…', sub: 'Plot widths, ways between rows and headlands against the machine' },
       { key: 'flight', label: 'Compare with a drone picture…', sub: 'After sowing: green in each plot, thin plots, and whether the sowing lies beside the plan' },
       { key: 'history', label: 'History…', sub: `${f.trial.versions.length} version${f.trial.versions.length === 1 ? '' : 's'}` },
@@ -778,6 +832,7 @@ export function setupTrials(app) {
     }
     else if (key === 'export') exportSheet(fieldId);
     else if (key === 'machine') machineSheet(fieldId);
+    else if (key === 'fill') fillSheet(fieldId);
     else if (key === 'fit') fitSheet(fieldId);
     else if (key === 'flight') flightSheet(fieldId);
     else if (key === 'history') historySheet(fieldId);
@@ -793,5 +848,5 @@ export function setupTrials(app) {
   /** The map reports what was done to the frame of the trial being moved. */
   const frame = { edit: (c) => active?.edit(c), pivot: (c) => active?.pivot(c), live: (c) => active?.live(c) };
 
-  return { fitSheet, flightSheet, load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
+  return { fitSheet, fillSheet, flightSheet, load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
 }
