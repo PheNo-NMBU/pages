@@ -24,9 +24,10 @@ import { colourScale, sourceName, valueOf } from '../colorby.js';
 import { setupTrials } from './trial.js';
 import { setupExport } from './export.js';
 import * as L from '../layers.js';
+import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
 import { convertImage, fingerprint, hasTiles, keepStorage, listImages, openTiles, removeImage, saveImage, storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.14.0';
+export const APP_VERSION = '0.15.0';
 const BYTES_PER_PIXEL = 0.5;   // measured size of the converted copy, for the estimate shown before converting
 const DEFAULT_BACKGROUNDS = [];
 
@@ -796,6 +797,37 @@ function openLayerSheet() {
   panel.innerHTML = panelHtml();
 }
 
+/** Settings: where satellite pictures come from. The choice and its key stay in this browser. */
+let satDraft = null;
+function satelliteSettings(redraw) {
+  const saved = { ...EMPTY_SATELLITE, ...loadPref('satellite', EMPTY_SATELLITE) };
+  const d = satDraft || (satDraft = { ...saved }), p = SAT_PRESETS.find((x) => x.id === d.preset) || SAT_PRESETS[0];
+  const field = (id, label, k, placeholder = '', type = 'text') => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label),
+    h('input', { class: 'textfield', type, id, value: d[k] || '', placeholder, autocomplete: 'off', spellcheck: 'false', oninput: (e) => { d[k] = e.target.value; check(); } }));
+  const problem = h('div', { class: 'tb-err', id: 'sat-problem' });
+  const save = h('button', { class: 'btn primary', id: 'sat-save', onclick: () => {
+    savePref('satellite', d);
+    const list = withSatellite(S().backgrounds, d), ws = S().ws, sat = satelliteBackground(d);
+    render.bg = null;      // the same id may now stand for another source
+    store.set({ backgrounds: list });
+    setWs({ ...ws, background: sat ? SAT_ID : (ws.background === SAT_ID ? (list[0]?.id || 'none') : ws.background) });
+    toast(sat ? `"${sat.name}" is now among the backgrounds and is shown.` : 'Satellite imagery is off.');
+    redraw();
+  } }, 'Use this');
+  const check = () => { const why = satelliteProblem(d); problem.textContent = why; problem.hidden = !why; save.disabled = !!why; };
+  const box = h('div', { class: 'field', id: 'sat-settings' }, h('div', { class: 'lab' }, 'Satellite imagery'),
+    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Satellite imagery', id: 'sat-preset' }, SAT_PRESETS.map((x) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(x.id === d.preset), 'data-key': x.id, onclick: () => { d.preset = x.id; redraw(); } }, x.name))),
+    p.help ? h('p', { class: 'muted' }, p.help) : null,
+    p.custom ? field('sat-url', p.kind === 'wms' ? 'Address of the service' : 'Tile address', 'url', p.kind === 'wms' ? 'https://…/wms' : 'https://…/{z}/{x}/{y}.jpg?key={key}') : null,
+    p.kind === 'wms' ? field('sat-layers', 'Layer', 'layers', p.layers || '') : null,
+    p.needsKey || p.custom ? field('sat-key', p.keyName || (p.custom ? 'Key (if the address has {key})' : 'Key'), 'key', '', 'password') : null,
+    p.custom ? field('sat-name', 'Name in the list of backgrounds', 'name', 'Satellite') : null,
+    problem, h('div', { class: 'seg' }, save),
+    h('p', { class: 'muted' }, 'The pictures come straight from the source you choose, so that source sees which area you look at. The key is kept in this browser only and is not written to workspace files.'));
+  check();
+  return box;
+}
+
 function settingsSheet() {
   let sheet = null;
   const draw = async () => {
@@ -806,11 +838,12 @@ function settingsSheet() {
       seg('Theme', [{ key: 'device', label: 'As the device' }, { key: 'day', label: 'Day' }, { key: 'night', label: 'Night' }], s.theme, set('theme')),
       seg('Size', [{ key: 'auto', label: 'Auto' }, { key: 'compact', label: 'Compact' }, { key: 'comfort', label: 'Comfort' }, { key: 'large', label: 'Large' }], s.size, set('size')),
       seg('Movement', [{ key: 'full', label: 'Full' }, { key: 'device', label: 'As the device says' }, { key: 'off', label: 'Off' }], s.motion, set('motion')),
+      satelliteSettings(draw),
       h('p', { class: 'note', id: 'storage-note' }, `Converted images take ${fmtBytes(imgBytes)}.` + (space.quota ? ` This browser allows about ${fmtBytes(space.quota)} for all PheNo tools; ${fmtBytes(space.used)} is used.` : '')),
       h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the converted images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
       h('p', { class: 'muted', id: 'about' }, `Field planner ${APP_VERSION}. Map view with layers, seasons and images, and the trial builder.`),
     ];
-    if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: 'Settings', body });
+    if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: 'Settings', body, onClose: () => { satDraft = null; } });
   };
   draw();
 }
@@ -863,6 +896,7 @@ async function start() {
     for (const g of ws.groups) g.fields = g.fields.filter((f) => ws.fields[f] && shapes[f]);
     await trials.load();
   } catch { toast('This browser does not let the app keep data. What you add is gone when the page closes.', 'warn', true); }
+  backgrounds = withSatellite(backgrounds, { ...EMPTY_SATELLITE, ...loadPref('satellite', EMPTY_SATELLITE) });
   if (!backgrounds.some((b) => b.id === ws.background)) ws.background = backgrounds.length && ws.background !== 'none' ? backgrounds[0].id : 'none';
   let images = [];
   try {

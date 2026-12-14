@@ -291,6 +291,37 @@ with server() as url, browser() as b:
         page.wait_for_function("window.planner.store.get().ws.groups.some(g => g.permanent)")
         close_sheets(page)
 
+        # satellite imagery: a source with a key becomes a background; the key stays out of the workspace
+        page.click('#btn-settings')
+        page.wait_for_selector('#sat-settings')
+        page.click('#sat-preset [data-key="maptiler"]')
+        page.wait_for_selector('#sat-key')
+        assert page.is_disabled('#sat-save') and 'key is needed' in page.inner_text('#sat-problem')
+        page.click('#sat-preset [data-key="custom_xyz"]')
+        page.fill('#sat-url', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png?k={key}')
+        page.fill('#sat-key', 'K1secret')
+        page.fill('#sat-name', 'Farm satellite')
+        assert page.is_enabled('#sat-save')
+        n_tiles = len(tiles)
+        page.click('#sat-save')
+        page.wait_for_function("window.planner.store.get().ws.background === 'satellite'")
+        close_sheets(page)
+        page.wait_for_function(f"{DEBUG}.background === true")
+        page.wait_for_timeout(700)
+        assert any('k=K1secret' in u for u in tiles[n_tiles:]), 'tiles are asked for with the key'
+        assert 'K1secret' not in page.evaluate("JSON.stringify(window.planner.store.get().ws)")
+        P = panel(page, device)
+        assert page.locator(f'{P} [data-act="bg"][data-id="satellite"]').inner_text() == 'Farm satellite'
+        close_sheets(page)
+        page.reload()
+        page.wait_for_function("window.planner && window.planner.store.get().ready && window.planner.store.get().backgrounds.some(b => b.id === 'satellite')")
+        page.click('#btn-settings')
+        page.click('#sat-preset [data-key="none"]')
+        page.click('#sat-save')
+        page.wait_for_function("!window.planner.store.get().backgrounds.some(b => b.id === 'satellite') && window.planner.store.get().ws.background !== 'satellite'")
+        close_sheets(page)
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+
         # controls are large enough to hit, and nothing in the top bar is cut off
         small = page.evaluate("""() => [...document.querySelectorAll('button')].filter(b => b.offsetParent && (b.offsetHeight < 28 || b.offsetWidth < 28)).map(b => b.id || b.className || b.textContent.trim().slice(0, 20))""")
         assert not small, small

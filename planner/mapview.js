@@ -239,7 +239,9 @@ export function createMapView(target, cb = {}) {
   /** @param {{url: string, maxZoom?: number, attribution?: string}|null} cfg */
   function setBackground(cfg) {
     if (!cfg) { background.setVisible(false); background.setSource(null); return; }
-    background.setSource(new ol.source.XYZ({ url: cfg.url, maxZoom: cfg.maxZoom || 18, attributions: cfg.attribution || '', crossOrigin: 'anonymous', transition: 0 }));
+    background.setSource(cfg.wms
+      ? new ol.source.TileWMS({ url: cfg.url, params: { LAYERS: cfg.wms.layers, FORMAT: 'image/jpeg' }, attributions: cfg.attribution || '', crossOrigin: 'anonymous', transition: 0 })
+      : new ol.source.XYZ({ url: cfg.url, maxZoom: cfg.maxZoom || 18, attributions: cfg.attribution || '', crossOrigin: 'anonymous', transition: 0 }));
     background.setVisible(true);
   }
 
