@@ -622,7 +622,7 @@ export function setupTrials(app) {
     const go = h('button', { class: 'btn primary', id: 'ex-go', onclick: () => {
       try {
         const g = M.groupOfField(S().ws, fieldId), now = new Date();
-        const out = buildTrialExport(t, { id: fieldId, name: f.name }, { formats: o.formats, inset: inset(), frame: o.frame, lines: o.lines, colour: g?.style.color, now });
+        const out = buildTrialExport(t, { id: fieldId, name: f.name }, { formats: o.formats, design: f.trial.design, inset: inset(), frame: o.frame, lines: o.lines, colour: g?.style.color, now });
         const file = packExport(out.files, f.name, now);
         download(file.name, file.bytes, file.type);
         sheet.close();

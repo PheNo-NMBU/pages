@@ -18,7 +18,9 @@ export const FORMATS = [
   { key: 'geojson_lonlat', name: 'GeoJSON, longitude and latitude', help: 'For web maps and drone software.' },
   { key: 'kml', name: 'KML', help: 'For Google My Maps and Google Earth.' },
   { key: 'shp', name: 'Shapefile', help: 'For QGIS, ArcGIS and older programs. Four files; column names are cut to 10 characters.' },
+  { key: 'mgis2x', name: 'Trial file for MiniGIS', help: 'MGIS2X Manager on the PC puts it into a copy of a MiniGIS project, as a plot layer and a line layer. Always the whole plots and all guidance lines.' },
 ];
+export const TRIAL_FILE_SCHEMA = 'pheno-trial-file';
 const BUILT_IN = ['||', 'ROW', 'COL', 'DATE', 'TIME', 'ID', 'NAME', 'AREA', 'NUMBER', 'BLOCK'];
 
 /** The properties of one plot, the same in every format. */
@@ -156,12 +158,31 @@ export function shapefile(items, zone, when = new Date()) {
   return { ...writeShapefile(line ? 'line' : 'polygon', items.map((it) => it.coords), fields, rows, when), prj: enc.encode(prjText(zone)), cpg: enc.encode('UTF-8') };
 }
 
+// ---- the trial file -------------------------------------------------------------------------------------
+
+/**
+ * A trial as one JSON file for MGIS2X Manager, which writes it into a MiniGIS project: every plot that is
+ * not taken out, with the columns MiniGIS gives a plot, and every guidance line with its code. The design
+ * and the placement record come along so the trial can be worked out again from its numbers.
+ */
+export function trialFile(t, trial, design, now = new Date()) {
+  const r3 = ([x, y]) => [round(x, 3), round(y, 3)];
+  const plots = t.plots.filter((f) => !f.removed);
+  return JSON.stringify({
+    schema: TRIAL_FILE_SCHEMA, version: 1, name: trial.name, id: trial.id, method: METHOD, epsg: t.record.zone, saved: now.toISOString(),
+    design: design || null, record: t.record,
+    plot_columns: t.plotColumns, line_columns: t.lineColumns,
+    plots: plots.map((f) => ({ id: f.id, label: f.label || '', category: f.category || 'research', attrs: f.attrs, coords: f.coords.map(r3) })),
+    lines: t.lines.map((f, i) => ({ type: t.lineTypes[i], attrs: f.attrs, coords: f.coords.map(r3) })),
+  });
+}
+
 // ---- the whole export -----------------------------------------------------------------------------------
 
 /**
  * @param t a placed trial (record.js trialFromRecord, with its data)
  * @param {{id: string, name: string}} trial
- * @param {{formats: string[], inset?: {left?, right?, top?, bottom?}, frame?: boolean, lines?: boolean, colour?: string, now?: Date}} o
+ * @param {{formats: string[], design?: object, inset?: {left?, right?, top?, bottom?}, frame?: boolean, lines?: boolean, colour?: string, now?: Date}} o
  *        frame: also the trial's outer frame as one polygon; lines: also the guidance lines (not in KML)
  * @returns {{files: {name: string, bytes: Uint8Array}[], summary: string, notes: string[]}}
  */
@@ -183,6 +204,8 @@ export function buildTrialExport(t, trial, o) {
       add(`${stem}_plots_${tail}.geojson`, geojson(trial.name, items, zone, utm));
       if (frame.length) add(`${stem}_frame_${tail}.geojson`, geojson(`${trial.name} frame`, frame, zone, utm));
       if (lines.length) add(`${stem}_lines_${tail}.geojson`, geojson(`${trial.name} lines`, lines, zone, utm));
+    } else if (key === 'mgis2x') {
+      add(`${stem}.trial.json`, trialFile(t, trial, o.design, now));
     } else if (key === 'kml') {
       const docs = kml(trial.name, [...frame, ...items], zone, o.colour);
       docs.forEach((d, i) => add(`${stem}${docs.length > 1 ? `_part${i + 1}` : ''}.kml`, d.text));

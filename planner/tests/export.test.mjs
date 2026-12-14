@@ -80,3 +80,22 @@ test('one file downloads as it is; several as a zip', () => {
   assert.equal(z.name, 'Oats_20270503_0930.zip');
   assert.deepEqual([...z.bytes.slice(0, 4)], [0x50, 0x4b, 3, 4]);
 });
+
+test('the trial file for MiniGIS: live plots with their MiniGIS columns, lines with codes, design and record', () => {
+  const out = buildTrialExport(t, { id: 'f1', name: 'Oats' }, { formats: ['mgis2x'], design, inset: { left: 0.5 }, now });
+  assert.deepEqual(out.files.map((f) => f.name), ['Oats_20270503_0930.trial.json']);
+  const j = JSON.parse(text(out.files[0]));
+  assert.equal(j.schema, 'pheno-trial-file');
+  assert.equal(j.version, 1);
+  assert.equal(j.epsg, 25832);
+  assert.equal(j.method, 'trial/1');
+  assert.deepEqual(j.design, design);
+  assert.equal(j.record.zone, 25832);
+  assert.equal(j.plots.length, 5, 'the place without a plot is left out');
+  assert.deepEqual(j.plots[0].coords, [[600000, 6614010], [600002, 6614010], [600002, 6614000], [600000, 6614000]], 'whole plot, no inset');
+  assert.equal(j.plots[0].label, 'Odin');
+  assert.equal(j.plots[0].attrs.Variety, 'Ødin');
+  assert.equal(j.plots[0].attrs.ROW, 1);
+  assert.ok(j.plot_columns.includes('ROW') && j.plot_columns.includes('Variety'));
+  assert.ok(j.lines.length > 0 && j.lines.every((l) => l.coords.length === 2 && typeof l.type === 'string'));
+});

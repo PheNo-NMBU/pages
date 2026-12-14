@@ -1,5 +1,6 @@
 """Trial builder: design, place, position, undo, history, final, bin, reload."""
 import json
+import os
 import math
 import sys
 import zipfile
@@ -356,6 +357,7 @@ with server() as base, browser() as b:
         assert page.input_value('#ex-left') == '0,25', 'the choices are kept for the next export'
         page.click('#ex-shp')
         page.click('#ex-kml')
+        page.click('#ex-mgis2x')
         page.click('#ex-frame')
         page.wait_for_timeout(200)
         shot(page, f'trial-export-{device}')
@@ -364,7 +366,11 @@ with server() as base, browser() as b:
         assert dl.value.suggested_filename.endswith('.zip')
         z = zipfile.ZipFile(dl.value.path())
         exts = sorted(n.rsplit('.', 1)[1] for n in z.namelist())
-        assert exts == sorted(['geojson', 'geojson', 'kml'] + ['shp', 'shx', 'dbf', 'prj', 'cpg'] * 2), exts
+        assert exts == sorted(['geojson', 'geojson', 'kml', 'json'] + ['shp', 'shx', 'dbf', 'prj', 'cpg'] * 2), exts
+        tf = json.loads(z.read(next(n for n in z.namelist() if n.endswith('.trial.json'))).decode('utf-8'))
+        assert tf['schema'] == 'pheno-trial-file' and tf['epsg'] == 25832 and len(tf['plots']) == 48 and tf['lines'], 'trial file for MiniGIS'
+        if os.environ.get('KEEP_TRIAL_FILE'):
+            open(os.environ['KEEP_TRIAL_FILE'], 'w', encoding='utf-8').write(json.dumps(tf))
         assert z.testzip() is None
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
 
