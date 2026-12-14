@@ -520,6 +520,43 @@ with server() as base, browser() as b:
         assert kept == len(info['plots']), (kept, len(info['plots']))
         page.click('.sheet [aria-label="Close"]')
 
+        print('fill the field: the largest grid inside the outline, undone again', flush=True) if TRACE else None
+        # fill the field: the largest grid inside the outline, undone again
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        ring = [[cx - 70, cy - 45], [cx + 70, cy - 45], [cx + 70, cy + 45], [cx - 70, cy + 45]]
+        gj = json.dumps({'type': 'FeatureCollection', 'crs': {'type': 'name', 'properties': {'name': f"EPSG:{info['zone']}"}},
+                         'features': [{'type': 'Feature', 'properties': {'name': 'Field'}, 'geometry': {'type': 'Polygon', 'coordinates': [ring + ring[:1]]}}]})
+        n_f = len(field_ids(page))
+        page.evaluate("t => { window.__imp = planner.importLayerFiles([new File([t], 'Whole field.geojson')]); }", gj)
+        page.wait_for_selector('.sheet .choice')
+        page.locator('.sheet .choice').nth(1).click()
+        page.evaluate("window.__imp")
+        page.wait_for_function(f"Object.keys(planner.store.get().ws.fields).length === {n_f + 1}")
+        page.evaluate("""() => { const s = planner.store.get(), id = Object.keys(s.ws.fields).find(k => s.ws.fields[k].name === 'Whole field');
+          planner.store.set({ ws: { ...s.ws, outline: { fieldId: id, layer: 0, index: 0 } } }); }""")
+        before = page.evaluate("id => { const p = planner.store.get().ws.fields[id].trial.design.pattern; return [p.rows, p.cols]; }", fid)
+        page.evaluate("id => { planner.trials.fillSheet(id); }", fid)
+        page.wait_for_function("/plots fit/.test(document.querySelector('#fill-result')?.textContent || '')")
+        page.wait_for_timeout(500)
+        shot(page, f'trial-fill-field-{device}')
+        page.click('#fill-go')
+        page.wait_for_selector('#fill-go', state='detached')
+        filled = page.evaluate("""id => { const s = planner.store.get(), f = s.ws.fields[id], p = f.trial.design.pattern, o = s.ws.outline;
+          const ring = planner.shapes()[o.fieldId][0].features[0].coords, xs = ring.map(c => c[0]), ys = ring.map(c => c[1]);
+          const all = planner.shapes()[id][0].features.flatMap(q => q.coords);
+          return { rows: p.rows, cols: p.cols, n: planner.shapes()[id][0].features.length,
+            margin: Math.min(...all.map(c => Math.min(c[0] - Math.min(...xs), Math.max(...xs) - c[0], c[1] - Math.min(...ys), Math.max(...ys) - c[1]))) }; }""", fid)
+        assert filled['rows'] * filled['cols'] == filled['n'] and filled['n'] > before[0] * before[1], (filled, before)
+        assert filled['margin'] >= 6, filled
+        page.wait_for_timeout(600)
+        shot(page, f'trial-filled-{device}')
+        page.evaluate("id => { planner.trials.positionSheet(id); }", fid)
+        page.click('#pos-undo')
+        page.wait_for_function("([id, r, c]) => { const p = planner.store.get().ws.fields[id].trial.design.pattern; return p.rows === r && p.cols === c; }", arg=[fid, before[0], before[1]])
+        page.click('.sheet [aria-label="Close"]')
+        page.evaluate("""() => { const s = planner.store.get(), id = s.ws.outline.fieldId, fields = { ...s.ws.fields }; delete fields[id];
+          planner.store.set({ ws: { ...s.ws, outline: null, fields, groups: s.ws.groups.map(g => ({ ...g, fields: g.fields.filter(x => x !== id) })) } }); }""")
+
         print('final: frozen until reopened with a note', flush=True) if TRACE else None
         # final: frozen until reopened with a note
         page.evaluate("id => { planner.trials.trialMenu(id); }", fid)
