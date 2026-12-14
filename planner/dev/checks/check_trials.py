@@ -1,4 +1,5 @@
 """Trial builder: design, place, position, undo, history, final, bin, reload."""
+import math
 import sys
 
 from common import DEVICES, browser, finish, open_page, server, shot, stand_in_tiles
@@ -178,6 +179,93 @@ with server() as base, browser() as b:
         assert record(page, fid)['origin_e_mm'] == k0['origin_e_mm']
         page.click('.sheet [aria-label="Close"]')
         assert page.evaluate("planner.mapview.debug().frame") is None
+
+        print('guide lines: draw with snapping, parallel and right-angle lines, lay the trial along them', flush=True) if TRACE else None
+        # guide lines: draw with snapping, parallel and right-angle lines, lay the trial along them
+        def map_px(coord):
+            return page.evaluate("c => { const m = planner.mapview.map, r = m.getTargetElement().getBoundingClientRect(), p = m.getPixelFromCoordinate(c); return [p[0] + r.left, p[1] + r.top]; }", coord)
+
+        def guides():
+            return page.evaluate("planner.store.get().ws.guides")
+
+        size = DEVICES[device]['viewport']
+        page.evaluate("id => planner.mapview.fit(planner.mapview.fieldExtent(id), false, [60, 0, 0, 0])", fid)
+        page.wait_for_timeout(300)
+        bl = page.evaluate("id => planner.shapes()[id][0].features[0].coords[3]", fid)     # first plot's bottom-left corner
+        page.evaluate("() => { planner.guides.draw(); }")
+        assert 'starts' in page.inner_text('#modebar-text')
+        page.keyboard.press('Escape')
+        assert page.is_hidden('#modebar') and page.evaluate("planner.mapview.debug().mode") is None, 'Escape gives up drawing'
+        page.evaluate("() => { planner.guides.draw(); }")
+        p0 = map_px(bl)
+        page.mouse.click(p0[0] + 4, p0[1] - 3)        # a little off the corner: it catches the corner
+        page.wait_for_function("planner.mapview.debug().mode === 'draw:2'")
+        assert 'ends' in page.inner_text('#modebar-text')
+        page.mouse.move(p0[0] - 30, p0[1] - 100)
+        page.mouse.click(p0[0] - 60, p0[1] - 200)
+        page.wait_for_function("planner.store.get().ws.guides.length === 1")
+        g1 = guides()[0]
+        assert abs(g1['a'][0] - bl[0]) < 1e-6 and abs(g1['a'][1] - bl[1]) < 1e-6, 'the first point snapped to the plot corner'
+        assert page.evaluate("planner.mapview.debug().guides") == 1 and page.is_hidden('#modebar')
+        page.wait_for_timeout(600)       # the tap that ended the line must not open anything
+        assert page.locator('.sheet').count() == 0
+        for key, value in (('parallel', '-5'), ('perp-a', '-40')):
+            page.evaluate("id => { planner.guides.guideSheet(id); }", g1['id'])
+            page.click(f'.choice[data-key="{key}"]')
+            page.fill('#name-input', value)
+            page.click('#name-save')
+        page.wait_for_function("planner.store.get().ws.guides.length === 3")
+        g2, g3 = guides()[1:]
+        gap = abs((g2['a'][0] - g1['a'][0]) * (g1['b'][1] - g1['a'][1]) - (g2['a'][1] - g1['a'][1]) * (g1['b'][0] - g1['a'][0])) / math.hypot(g1['b'][0] - g1['a'][0], g1['b'][1] - g1['a'][1])
+        assert abs(gap - 5) < 1e-6, gap
+        dot = (g3['b'][0] - g3['a'][0]) * (g1['b'][0] - g1['a'][0]) + (g3['b'][1] - g3['a'][1]) * (g1['b'][1] - g1['a'][1])
+        assert abs(dot) < 1e-6 and g3['a'] == g1['a']
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+
+        # lay the trial along the parallel line
+        page.evaluate("id => { planner.trials.positionSheet(id); }", fid)
+        page.wait_for_selector('#pos-align1')
+        v0 = page.evaluate("id => planner.store.get().ws.fields[id].trial.versions.length", fid)
+        xs, ys = [g['a'][0] for g in (g1, g2, g3)] + [g['b'][0] for g in (g1, g2, g3)], [g['a'][1] for g in (g1, g2, g3)] + [g['b'][1] for g in (g1, g2, g3)]
+        cover = [70, 0, int(size['height'] * 0.5), 0] if size['width'] < 1000 else [70, 0, 0, 480]
+        page.evaluate("([e, c]) => planner.mapview.fit(e, false, c)", [[min(xs), min(ys), max(xs), max(ys)], cover])
+        page.wait_for_timeout(300)
+        mid = lambda g, k=0.6: map_px([g['a'][0] + (g['b'][0] - g['a'][0]) * k, g['a'][1] + (g['b'][1] - g['a'][1]) * k])
+        page.click('#pos-align1')
+        m = mid(g2)
+        page.mouse.click(m[0], m[1])
+        page.wait_for_selector('#al-edge')
+        r = record(page, fid)
+        want = math.degrees(math.atan2(g2['b'][0] - g2['a'][0], g2['b'][1] - g2['a'][1])) % 360
+        assert abs(r['bearing_udeg'] / 1e6 - want) < 1e-5, (r, want)
+        assert r['corner'] == 'bl' and abs(r['origin_e_mm'] / 1000 - g2['a'][0]) < 0.001 and abs(r['origin_n_mm'] / 1000 - g2['a'][1]) < 0.001
+        page.click('#al-edge [data-key="left"]')
+        assert record(page, fid)['corner'] == 'tl'
+        page.click('#al-flip [data-key="true"]')
+        page.fill('#al-offset', '2,5')
+        page.wait_for_timeout(200)
+        shot(page, f'trial-along-line-{device}')
+        r = record(page, fid)
+        off = abs((r['origin_e_mm'] / 1000 - g2['a'][0]) * (g2['b'][1] - g2['a'][1]) - (r['origin_n_mm'] / 1000 - g2['a'][1]) * (g2['b'][0] - g2['a'][0])) / math.hypot(g2['b'][0] - g2['a'][0], g2['b'][1] - g2['a'][1])
+        assert abs(off - 2.5) < 0.002, off
+        page.click('#al-done')
+        assert page.evaluate("id => planner.store.get().ws.fields[id].trial.versions.length", fid) == v0 + 1, 'the choices are one version'
+
+        # into the corner of two lines
+        page.click('#pos-align2')
+        m = mid(g1)
+        page.mouse.click(m[0], m[1])
+        page.wait_for_function("document.querySelector('#modebar-text').textContent.includes('second')")
+        page.wait_for_timeout(600)
+        m = mid(g3)
+        page.mouse.click(m[0], m[1])
+        page.wait_for_function("([id, n]) => planner.store.get().ws.fields[id].trial.versions.length === n", arg=[fid, v0 + 2])
+        r = record(page, fid)
+        assert abs(r['origin_e_mm'] / 1000 - g1['a'][0]) < 0.001 and abs(r['origin_n_mm'] / 1000 - g1['a'][1]) < 0.001, 'a corner sits where the lines meet'
+        page.wait_for_timeout(300)
+        shot(page, f'trial-two-lines-{device}')
+        page.locator('.sheet.side [aria-label="Close"]').click()
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
 
         print('final: frozen until reopened with a note', flush=True) if TRACE else None
         # final: frozen until reopened with a note

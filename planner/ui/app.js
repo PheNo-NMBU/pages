@@ -16,10 +16,11 @@ import { ZONE_CHOICES, conversionName, datumOf, zoneFor, zoneName } from '../crs
 import { createMapView } from '../mapview.js';
 import { dbAll, dbClear, dbDelete, dbGet, dbPut } from '../db.js';
 import * as T from '../trials.js';
+import { setupGuides } from './guides.js';
 import { setupTrials } from './trial.js';
 import { convertImage, fingerprint, hasTiles, keepStorage, listImages, openTiles, removeImage, saveImage, storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '0.5.0';
 const BYTES_PER_PIXEL = 0.5;   // measured size of the converted copy, for the estimate shown before converting
 const DEFAULT_BACKGROUNDS = [];
 
@@ -34,6 +35,7 @@ let layerSheet = null;
 const wide = () => matchMedia('(min-width: 1000px)').matches;
 
 const mapview = createMapView($('#map'), { onTap: (hit) => { if (hit) featureSheet(hit); },
+  onGuideTap: (id) => guides.guideSheet(id),
   onFrameEdit: (c) => trials.frame.edit(c), onFramePivot: (c) => trials.frame.pivot(c), onFrameDrag: (c) => trials.frame.live(c) });
 
 // ---- small helpers ---------------------------------------------------------------------
@@ -314,6 +316,7 @@ function panelHtml() {
     }
   }
   if (ws.bin?.length) out += `<div class="bgchips"><button class="btn small" data-act="bin">Bin (${ws.bin.length})</button></div>`;
+  out += guides.panelHtml();
   out += '<div class="psec"><h3>My images</h3><button class="btn small" data-act="add-images">Add image</button></div>';
   if (!s.images.length) out += '<div class="pnote">Orthomosaics (GeoTIFF) are converted once and then stay here until you remove them.</div>';
   for (const r of s.images) {
@@ -343,7 +346,7 @@ function render() {
   if (!s.ready) return;
   const ws = s.ws;
   $('#subtitle').textContent = ws.groups.length || s.images.length ? M.summary(ws, s.images) : 'Field layers and your images on one map';
-  $('#empty').hidden = !!(ws.groups.length || s.images.length);
+  $('#empty').hidden = !!(ws.groups.length || s.images.length || ws.guides?.length || guides.busy());
   $('#btn-fit').hidden = !(ws.groups.length || s.images.length);
 
   mapview.setZone(ws.zone || 25832);
@@ -351,6 +354,7 @@ function render() {
   if (render.bg !== (bg?.id || 'none')) { render.bg = bg?.id || 'none'; mapview.setBackground(bg || null); }
   mapview.syncImages(s.images.filter((r) => r.status !== 'missing'), tilesById);
   mapview.syncVectors(ws, shapes, s.styleVersion);
+  mapview.syncGuides(ws.guides || []);
 
   const html = panelHtml();
   for (const el of [$('#panel'), layerSheet?.panel]) {
@@ -381,6 +385,8 @@ async function panelAction(e) {
   else if (act === 'f-menu') (ws.fields[id]?.trial ? trials.trialMenu(id) : fieldMenu(id));
   else if (act === 'new-trial') { closeLayerSheet(); trials.openBuilder(); }
   else if (act === 'bin') trials.binSheet();
+  else if (act === 'new-guide') guides.draw();
+  else if (act === 'l-menu') guides.guideSheet(id);
   else if (act === 'f-zoom') { mapview.fit(mapview.fieldExtent(id)); closeLayerSheet(); }
   else if (act === 'i-toggle') setImage(id, { visible: s.images.find((r) => r.id === id).visible === false });
   else if (act === 'i-zoom') { mapview.fit(mapview.imageExtent(id)); closeLayerSheet(); }
@@ -544,6 +550,7 @@ function addSheet() {
   const act = (fn) => () => { sheet.close(); fn(); };
   const sheet = openSheet({ title: 'Add to the map', body: h('div', {},
     h('button', { class: 'choice', id: 'add-trial', onclick: act(() => trials.openBuilder()) }, h('span', {}, h('div', {}, 'New trial…'), h('div', { class: 'sub' }, 'Design a plot or spray trial and place it on the map'))),
+    h('button', { class: 'choice', id: 'add-guide', onclick: act(() => guides.draw()) }, h('span', {}, h('div', {}, 'Guide line…'), h('div', { class: 'sub' }, 'Draw a line on the map to lay trials along'))),
     h('button', { class: 'choice', id: 'add-layers', onclick: act(() => $('#file-layers').click()) }, h('span', {}, h('div', {}, 'Layers or a project…'), h('div', { class: 'sub' }, 'MiniGIS project (.mgis2x), GeoJSON, KML'))),
     h('button', { class: 'choice', id: 'add-images', onclick: act(() => $('#file-images').click()) }, h('span', {}, h('div', {}, 'Orthomosaics…'), h('div', { class: 'sub' }, 'GeoTIFF, 8-bit colour. Converted once, then kept'))),
     h('button', { class: 'choice', id: 'add-workspace', onclick: act(() => $('#file-workspace').click()) }, h('span', {}, h('div', {}, 'Open a workspace file…'), h('div', { class: 'sub' }, 'Seasons, fields and styles saved from this app'))),
@@ -644,10 +651,11 @@ async function start() {
   if (ws.groups.length || images.length) setTimeout(() => mapview.fit(mapview.allExtent(), false), 80);
 }
 
-const trials = setupTrials({ S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, closeLayerSheet, dbGet, dbPut });
+const guides = setupGuides({ S, setWs, mapview, toast, ask, confirmSheet, nameSheet, closeLayerSheet });
+const trials = setupTrials({ S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
-window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles, trials };
+window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles, trials, guides };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

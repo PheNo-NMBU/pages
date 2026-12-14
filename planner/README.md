@@ -2,13 +2,15 @@
 
 Field layers and the user's own orthomosaics on one map, grouped by season. Runs in the browser; files are read on the device.
 
-Built so far: the map view, the trial builder, and placing a trial by typed position and by turning around a corner. Not built yet: drawing and snapping to lines, Label and Export modes.
+Built so far: the map view, the trial builder, and placing a trial by typed position and by turning around a corner. Not built yet: Label and Export modes.
 
 ## What it does
 
 - **Layers:** MiniGIS projects (`.mgis2x`), GeoJSON and KML. A project becomes one season; its plots are grouped with their AB lines.
 - **Seasons:** one switch per season, per layer type (plots, lines, AB lines, points, labels) and per field. Create, rename, reorder, remove; move fields between seasons.
 - **Style per season:** one colour or separate colours for plots, lines and points; fill on or off with opacity; widths, point shape, label text and size.
+- **Guide lines:** *Draw a line* takes two taps; a point near a plot corner or a line end catches it. A line's menu adds a parallel line at a typed distance and a line at a right angle, turns its direction around, renames and deletes. Guide lines are kept with the workspace.
+- **Trials along lines:** in a trial's position sheet, *Along one line* lays an edge of the trial on a tapped line (a guide line, or a line or AB line of any field), with the edge, the side, the start and a distance to choose; *Into the corner of two lines* puts a corner where two lines meet. While a trial is dragged, a corner that comes near a corner or line end goes onto it.
 - **Trials:** *New trial* opens the builder: starter designs and your own, a live drawing with plot numbers, rows and columns, sizes as one number or a repeating sequence (`8 4`), blocks, numbering rule, machine, maintenance lines, spray lane. The drawing fills its box and zooms and pans (wheel, pinch, drag, or the buttons). *Plot data* takes cells pasted from a spreadsheet, a table with `row` and `column` in its header (a plan saved as CSV, a FielDHub field book), a Schlingmann, Haldrup, piaf or WINTERSTEIGER file, or a layout of your own; it sets the rows and columns, labels the plots, leaves out places without a plot, and uses the sizes the file gives. *Place on the map* puts it in a season as a field. Its menu has position (east, north, bearing, for any corner; turn around that corner; on the map a frame to drag: inside moves, a corner turns around the marked corner, a tap on a corner marks it; arrow keys move 1 m and comma and full stop turn 1°, Alt for 0.1 and Shift for 10; Escape gives up a drag and *Cancel changes* goes back to where the trial was), change of design, history with every version, undo and redo, final mark, and a bin. A trial is stored as numbers (method `trial/1`); its plots are worked out from them.
 - **Orthomosaics:** 8-bit GeoTIFF or BigTIFF (grey, RGB, RGBA; none, LZW, Deflate, PackBits, JPEG; strips or tiles). Converted once in a background worker into a tile pyramid kept in the browser. The same file is recognised and shown at once next time. An entry stays until removed. The original is only read.
 - **Background:** Kartverket topographic or greyscale, OpenStreetMap, or none (`config.json`). With none, nothing is requested from the internet.
@@ -35,6 +37,7 @@ It cannot run from a file on disk: converted images need the browser's private s
 | `trial/record.js` | A stored trial: design with blocks and numbering, the placement record in whole millimetres and micro-degrees (method `trial/1`), ground or grid metres, plot data, inset, problems shown |
 | `trial/import.js` | Plot data from pasted cells or a delimited file, in the layouts MiniGIS reads plus a found-by-header table |
 | `trial/form.js`, `trial/preview.js` | The builder's form to a design and back; the drawing (SVG) and the summary line |
+| `guides.js`, `ui/guides.js` | Guide lines: add, parallel, right angle, nearest piece, snapping (pure); drawing, picking and the list |
 | `trials.js` | Trials in the workspace: versions, undo, final mark, bin (pure) |
 | `ui/trial.js` | Builder, position, history and bin sheets |
 | `trial/starter.js` | Starter designs, written from MGIS2X Manager |

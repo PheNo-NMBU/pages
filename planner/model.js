@@ -16,7 +16,7 @@ let counter = 0;
 export const newId = (prefix) => `${prefix}-${Date.now().toString(36)}-${(counter++).toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
 export function emptyWorkspace() {
-  return { zone: null, background: 'topo', groups: [], fields: {}, bin: [] };
+  return { zone: null, background: 'topo', groups: [], fields: {}, bin: [], guides: [] };
 }
 
 export function defaultStyle(color) {

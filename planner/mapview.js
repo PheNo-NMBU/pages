@@ -3,6 +3,7 @@
 
 import { ensureProjection, projCode, transformer } from './crs.js';
 import { effectiveStyle, labelText, layerVisible, switchFor } from './model.js';
+import { nearestSegment, snap } from './guides.js';
 
 const CLEAR_PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const KIND_ORDER = { plots: 0, lines: 1, ab: 1, points: 2, labels: 3 };
@@ -28,6 +29,9 @@ export function createMapView(target, cb = {}) {
   // a tap picks a point first, then the plot under the finger, and a line only when nothing else is there
   const TAP_RANK = { points: 0, labels: 1, plots: 2, lines: 3, ab: 3 };
   map.on('singleclick', (e) => {
+    if (mode || Date.now() - modeTap < 500) return;      // that tap drew or picked a line
+    const guide = map.forEachFeatureAtPixel(e.pixel, (f) => f.get('guide'), { hitTolerance: 8, layerFilter: (l) => l === guideLayer });
+    if (guide && !(frame && frameHit(e.pixel, 12))) { cb.onGuideTap?.(guide); return; }
     let hit = null, rank = 9;
     map.forEachFeatureAtPixel(e.pixel, (f, layer) => {
       const ref = layer?.get('ref');
@@ -71,7 +75,15 @@ export function createMapView(target, cb = {}) {
   }
   /** The change a drag stands for so far: {kind: 'move', dx, dy} in metres of the map, or {kind: 'turn', by} degrees clockwise. */
   function dragChange(coordinate) {
-    if (drag.mode === 'move') return { kind: 'move', dx: coordinate[0] - drag.start[0], dy: coordinate[1] - drag.start[1] };
+    if (drag.mode === 'move') {
+      let dx = coordinate[0] - drag.start[0], dy = coordinate[1] - drag.start[1], snapped = false;
+      const reach = 10 * map.getView().getResolution();
+      for (const k of FRAME_ORDER) {          // a corner that comes near a corner or line end on the map goes onto it
+        const c = [frame.corners[k][0] + dx, frame.corners[k][1] + dy], s = snap(c, drag.targets, reach);
+        if (s.snapped) { dx += s.point[0] - c[0]; dy += s.point[1] - c[1]; snapped = true; break; }
+      }
+      return { kind: 'move', dx, dy, snapped };
+    }
     const o = frame.corners[frame.pivot], a0 = Math.atan2(drag.start[1] - o[1], drag.start[0] - o[0]), a1 = Math.atan2(coordinate[1] - o[1], coordinate[0] - o[0]);
     let by = ((a0 - a1) * 180) / Math.PI;
     by = ((by + 540) % 360) - 180;
@@ -87,9 +99,9 @@ export function createMapView(target, cb = {}) {
   }
   map.addInteraction(new ol.interaction.Pointer({
     handleDownEvent(e) {
-      const touch = e.originalEvent?.pointerType === 'touch', hit = frame && !frame.locked ? frameHit(e.pixel, touch ? 26 : 14) : null;
+      const touch = e.originalEvent?.pointerType === 'touch', hit = frame && !frame.locked && !mode ? frameHit(e.pixel, touch ? 26 : 14) : null;
       if (!hit) return false;
-      drag = { mode: hit === 'inside' || hit === frame.pivot ? 'move' : 'turn', corner: hit === 'inside' ? null : hit, start: e.coordinate, pixel: e.pixel, moved: false, last: null };
+      drag = { mode: hit === 'inside' || hit === frame.pivot ? 'move' : 'turn', corner: hit === 'inside' ? null : hit, start: e.coordinate, pixel: e.pixel, moved: false, last: null, targets: snapTargets(frame.fieldId) };
       return true;
     },
     handleDragEvent(e) {
@@ -114,6 +126,86 @@ export function createMapView(target, cb = {}) {
     const hit = frameHit(e.pixel, 14);
     map.getTargetElement().style.cursor = !hit ? '' : hit === 'inside' || hit === frame.pivot ? 'move' : 'grab';
   });
+  // ---- guide lines, drawing one, and picking a line ----
+  const GUIDE = '#d97706';
+  const guideSource = new ol.source.Vector(), modeSource = new ol.source.Vector();
+  const guideStyles = [new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#ffffff', width: 5 }) }), new ol.style.Style({ stroke: new ol.style.Stroke({ color: GUIDE, width: 2.5 }) }),
+    new ol.style.Style({ geometry: (f) => new ol.geom.MultiPoint(f.getGeometry().getCoordinates()), image: new ol.style.Circle({ radius: 4, fill: new ol.style.Fill({ color: GUIDE }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 1.5 }) }) })];
+  const guideLayer = new ol.layer.Vector({ source: guideSource, zIndex: 8000, style: guideStyles });
+  const modeLayer = new ol.layer.Vector({ source: modeSource, zIndex: 9500, updateWhileInteracting: true, style: (f) => {
+    if (f.getGeometry().getType() === 'LineString') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: GUIDE, width: 2.5, lineDash: [6, 6] }) });
+    const on = f.get('snapped');
+    return new ol.style.Style({ image: new ol.style.Circle({ radius: on ? 9 : 5, fill: new ol.style.Fill({ color: on ? 'rgba(219,39,119,0.25)' : GUIDE }), stroke: new ol.style.Stroke({ color: on ? '#db2777' : '#ffffff', width: on ? 3 : 1.5 }) }) });
+  } });
+  map.addLayer(guideLayer); map.addLayer(modeLayer);
+  let guideList = [];
+  /** Draw the workspace's guide lines. */
+  function syncGuides(guides) {
+    if (guides === guideList && guideSource.get('zone') === zone) return;
+    guideList = guides; guideSource.set('zone', zone, true);
+    guideSource.clear();
+    for (const g of guides || []) {
+      const tf = transformer(g.zone, zone);
+      if (!tf) continue;
+      const f = new ol.Feature(new ol.geom.LineString([tf(g.a.slice()), tf(g.b.slice())]));
+      f.set('guide', g.id, true);
+      guideSource.addFeature(f);
+    }
+  }
+  /** Every corner and line end on the map, as x, y, x, y, ... in the map's zone; `except` leaves one field out. */
+  function snapTargets(except = null) {
+    const out = [];
+    for (const f of guideSource.getFeatures()) out.push(...f.getGeometry().getFlatCoordinates());
+    for (const v of vectorLayers.values()) {
+      if (v.fieldId === except || !v.layer.getVisible() || out.length > 400000) continue;
+      for (const f of v.layer.getSource().getFeatures()) { const c = f.getGeometry().getFlatCoordinates(); for (let i = 0; i < c.length; i++) out.push(c[i]); }
+    }
+    return out;
+  }
+  let modeTap = 0, mode = null;     // {kind: 'draw', a, targets, onStage, onDone} or {kind: 'pick', onPick, onMiss}
+  const reachOf = (e) => (e.originalEvent?.pointerType === 'touch' ? 22 : 12) * map.getView().getResolution();
+  function drawMode(point, snapped, moving) {
+    modeSource.clear();
+    if (mode.a) { const f = new ol.Feature(new ol.geom.Point(mode.a)); f.set('snapped', mode.aSnapped, true); modeSource.addFeature(f); }
+    if (!point) return;
+    if (mode.a && moving) modeSource.addFeature(new ol.Feature(new ol.geom.LineString([mode.a, point])));
+    const f = new ol.Feature(new ol.geom.Point(point)); f.set('snapped', snapped, true); modeSource.addFeature(f);
+  }
+  map.on('pointermove', (e) => {
+    if (mode?.kind !== 'draw' || e.dragging || e.originalEvent?.pointerType === 'touch') return;
+    const s = snap(e.coordinate, mode.targets, reachOf(e));
+    drawMode(s.point, s.snapped, true);
+  });
+  map.on('click', (e) => {
+    if (!mode) return;
+    modeTap = Date.now();
+    if (mode.kind === 'draw') {
+      const s = snap(e.coordinate, mode.targets, reachOf(e));
+      if (!mode.a) { mode.a = s.point; mode.aSnapped = s.snapped; drawMode(null); mode.onStage?.(2, s.snapped); return; }
+      const m = mode;
+      stopMode();
+      m.onDone?.(m.a, s.point);
+      return;
+    }
+    let best = null;
+    map.forEachFeatureAtPixel(e.pixel, (f, layer) => {
+      const g = f.getGeometry();
+      if (g.getType() !== 'LineString') return false;
+      const seg = nearestSegment(g.getCoordinates(), e.coordinate);
+      if (seg && (!best || seg.distance < best.distance)) best = seg;
+      return false;
+    }, { hitTolerance: e.originalEvent?.pointerType === 'touch' ? 18 : 10, layerFilter: (l) => l === guideLayer || ['lines', 'ab'].includes(vectorLayers.get(`${l.get('ref')?.fieldId}:${l.get('ref')?.n}`)?.kind) });
+    if (!best) { mode.onMiss?.(); return; }
+    const m = mode;
+    stopMode();
+    m.onPick?.([best.a.slice(), best.b.slice()]);
+  });
+  /** Draw a line with two taps; points snap to corners and line ends. onStage(2, snapped) after the first tap, onDone(a, b) after the second. */
+  function startDraw(o) { stopMode(); mode = { kind: 'draw', a: null, targets: snapTargets(), ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
+  /** The next tap picks a line: a guide line, or a line or AB line of a field. onPick([a, b]) gets the piece that was tapped. */
+  function startPick(o) { stopMode(); mode = { kind: 'pick', ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
+  function stopMode() { mode = null; modeSource.clear(); map.getTargetElement().style.cursor = ''; }
+
   /** Show (or with null, take away) the frame of the trial being moved. Corners are in the map's zone. */
   function setFrame(next) {
     frame = next; drag = null;
@@ -330,7 +422,7 @@ export function createMapView(target, cb = {}) {
   }
 
   return {
-    map, setZone, setBackground, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag,
+    map, setZone, setBackground, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, syncGuides, startDraw, startPick, stopMode,
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
@@ -338,7 +430,7 @@ export function createMapView(target, cb = {}) {
     getZone: () => zone,
     /** For checks: what is drawn now. */
     debug: () => ({
-      zone, background: background.getVisible(), frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag } : null,
+      zone, background: background.getVisible(), guides: guideSource.getFeatures().length, mode: mode ? mode.kind + (mode.a ? ':2' : '') : null, frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag } : null,
       images: [...imageLayers].map(([id, l]) => ({ id, visible: l.getVisible(), opacity: l.getOpacity(), z: l.getZIndex() })),
       vectors: [...vectorLayers].map(([key, v]) => ({ key, kind: v.kind, visible: v.layer.getVisible(), z: v.layer.getZIndex(), n: v.layer.getSource().getFeatures().length })),
     }),
