@@ -1,0 +1,93 @@
+// What changed in each release, newest first, in words for the people who use the planner.
+// The app's version and release time are read from the first entry, and "What is new" shows
+// the entries a user has not seen yet.
+//
+// With every release: add one entry AT THE TOP. `date` is the time of the release (UTC, ISO 8601).
+// `items` are one to four short sentences about what the user can now do, not about the code;
+// `guide` is the anchor of the section in guide.html that says more ('' when there is none).
+
+export const RELEASES = [
+  { version: '0.36.0', date: '2026-12-15T19:30:00Z', items: [
+    { text: 'Backup and restore can share everything into one OneDrive or Teams folder; colleagues open that folder and take what is new.', guide: '' },
+    { text: 'Backup and restore writes seasons as MiniGIS project files: one season, every season, or everything in one file.', guide: '' },
+  ] },
+  { version: '0.34.0', date: '2026-12-15T17:45:00Z', items: [
+    { text: 'The ? button at the top opens help: the guide with a search box, and a one-minute tour of the screen.', guide: '' },
+    { text: 'Try the sample now holds a finished trial with varieties, a field boundary and a guide line.', guide: 'start' },
+    { text: 'A trial\'s menu and the Add list are sorted under headings, so things are quicker to find.', guide: 'words' },
+    { text: 'After an update this list tells you what is new. Settings shows the version and when it was released.', guide: '' },
+  ] },
+  { version: '0.33.1', date: '2026-12-15T17:03:00Z', items: [
+    { text: 'A new trial goes to the latest season unless you choose another.', guide: 'build' },
+    { text: 'A season can be protected, so that nothing in it is changed by accident.', guide: 'tidy' },
+  ] },
+  { version: '0.33.0', date: '2026-12-15T16:49:00Z', items: [
+    { text: 'Drone pictures named with the date first are listed by season, by location or by drone.', guide: 'tidy' },
+    { text: 'The trial builder asks which season the new trial goes to.', guide: 'build' },
+  ] },
+  { version: '0.31.1', date: '2026-12-15T16:30:00Z', items: [
+    { text: 'The planner is now called Field Trial Planner.', guide: '' },
+  ] },
+  { version: '0.31.0', date: '2026-12-15T14:33:00Z', items: [
+    { text: 'Shapes that landed far away from the rest are found and can be put right.', guide: 'tidy' },
+  ] },
+  { version: '0.30.0', date: '2026-12-15T14:18:00Z', items: [
+    { text: 'A field opens to show the layers inside it, each with its own switch.', guide: 'tidy' },
+    { text: 'On a phone, a long press on a row opens its menu.', guide: 'words' },
+  ] },
+  { version: '0.29.0', date: '2026-12-15T14:11:00Z', items: [
+    { text: 'A file that is added twice is noticed and asked about.', guide: 'tidy' },
+    { text: 'A backup can take the drone pictures along, in a folder for another computer.', guide: 'tidy' },
+  ] },
+  { version: '0.28.0', date: '2026-12-15T14:00:00Z', items: [
+    { text: 'Draw areas, lines and points by hand, into layers of your own.', guide: 'tidy' },
+  ] },
+  { version: '0.27.0', date: '2026-12-15T13:43:00Z', items: [
+    { text: 'A tapped shape shows its size and what can be done with it.', guide: 'tidy' },
+    { text: 'Guide lines have a switch and a colour each.', guide: 'place' },
+  ] },
+  { version: '0.26.0', date: '2026-12-15T13:35:00Z', items: [
+    { text: 'Every layer has a table: type in the cells, add and fill columns.', guide: 'tidy' },
+  ] },
+  { version: '0.25.0', date: '2026-12-15T13:22:00Z', items: [
+    { text: 'Sort seasons and layers by name and lock their order.', guide: 'tidy' },
+    { text: 'Rename many layers at once, also through a spreadsheet.', guide: 'tidy' },
+  ] },
+  { version: '0.24.0', date: '2026-12-15T13:14:00Z', items: [
+    { text: 'Every row has a tick box, and a right click opens its menu.', guide: 'tidy' },
+  ] },
+  { version: '0.23.0', date: '2026-12-15T13:05:00Z', items: [
+    { text: 'The search looks at layer names only, so a year no longer brings up a whole season.', guide: 'tidy' },
+  ] },
+];
+
+export const APP_VERSION = RELEASES[0].version;
+export const RELEASED = RELEASES[0].date;
+
+/** -1, 0 or 1 for two versions such as "0.9.0" and "0.10.1"; parts count as numbers. */
+export function compareVersions(a, b) {
+  const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
+ * The releases to tell a user about, newest first.
+ * `seen` is the version they last opened ('' or null: never noted). Someone who has never been here
+ * and has nothing on the map gets none; someone with data from before versions were noted gets the
+ * latest `fallback` releases.
+ */
+export function newsSince(seen, hasData, list = RELEASES, fallback = 3) {
+  if (!seen) return hasData ? list.slice(0, fallback) : [];
+  return list.filter((r) => compareVersions(r.version, seen) > 0);
+}
+
+/** "15 December 2026, 18:30" in the user's own time zone and language settings. */
+export function releaseTime(iso, locale) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString(locale, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
