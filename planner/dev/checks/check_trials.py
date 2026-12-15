@@ -655,8 +655,14 @@ with server() as base, browser() as b:
         page.locator('#tb-data-status').scroll_into_view_if_needed()
         shot(page, f'trial-data-{device}')
         page.fill('#tb-name', 'Seeder plan')
+        # the season it goes to is shown and chosen in the builder: the one that is there, or a new one
+        gid = page.evaluate("planner.store.get().ws.groups[0].id")
+        assert page.input_value('#tb-season') == gid and page.locator('#tb-season option').count() == 2
+        assert page.evaluate("planner.store.get().ws.groups[0].name") in page.inner_text('#tb-place')
+        page.select_option('#tb-season', '+new')
+        assert 'new "Season' in page.inner_text('#tb-place')
+        page.select_option('#tb-season', gid)
         page.click('#tb-place')
-        page.click('.choice:not([data-key="+new"])')      # into the season that is there
         page.wait_for_function("Object.values(planner.store.get().ws.fields).filter(f => f.trial).length === 2")
         fid2 = [f for f in field_ids(page) if f != fid][0]
         page.wait_for_selector('#pos-e')

@@ -46,6 +46,9 @@ noov = os.path.join(tmp, 'Without overviews.tif')
 tifffile.imwrite(noov, ramp, tile=(256, 256), compression='zlib', photometric='rgb', extratags=GEO(0.05, 600300.0, 6615300.0))
 copy = os.path.join(tmp, 'Field A 2026-06-01.tif')
 shutil.copy2(fx('tiles-deflate.tif'), copy)
+dated = [os.path.join(tmp, n) for n in ('20260703 Vollebekk M3M.tif', '20260520 Vollebekk P4.tif', '20250612 Staur P4.tif')]
+for d in dated:
+    shutil.copy2(withov, d)
 before = {p: (sha(p), os.path.getsize(p), os.path.getmtime(p)) for p in (copy, slow, detail, withov)}
 
 
@@ -491,6 +494,44 @@ with server() as url, browser() as b:
             again = page.evaluate("document.querySelector('#bk-status').textContent")
             assert 'pictures copied' not in again and 'picture copied' not in again, again
             close_sheets(page)
+
+        # names that start with a date: the list goes by season, with a switch for each season
+        n0 = page.evaluate(f"{DEBUG}.images.length")
+        for k, d in enumerate(dated):
+            add(page, d, n0 + k + 1)
+        clear_toasts(page)
+        P = panel(page, device)
+        page.wait_for_selector(f'{P} .igroup[data-igroup="2026"]')
+        labels = page.locator(f'{P} .igroup .pname').all_inner_texts()
+        assert labels == ['2026', '2025', 'No date in the name'], labels
+        assert page.locator(f'{P} .draghandle').count() == 0
+        assert '3 Jul 2026 · Vollebekk · M3M' in page.inner_text(f'{P} .pimg:has-text("20260703 Vollebekk M3M.tif")') or page.evaluate("window.planner.store.get().imagesCompact")
+        vis_of = lambda year: page.evaluate(f"{IMAGES}.filter(r => r.name.startsWith('{year}')).map(r => r.visible !== false)")
+        page.click(f'{P} [data-act="i-gtoggle"][data-id="2026"]')
+        page.wait_for_function(f"{IMAGES}.filter(r => r.name.startsWith('2026')).every(r => r.visible === false)")
+        assert vis_of('2025') == [True]
+        page.click(f'{P} [data-act="i-gtoggle"][data-id="2026"]')
+        page.wait_for_function(f"{IMAGES}.filter(r => r.name.startsWith('2026')).every(r => r.visible !== false)")
+        page.wait_for_timeout(300)
+        shot(page, f'{device}-images-seasons')
+        page.click(f'{P} [data-act="i-gmenu"][data-id="2026"]')
+        page.click('.choice[data-key="newest"]')
+        page.wait_for_function(f"JSON.stringify({IMAGES}.filter(r => r.name.startsWith('2026')).map(r => [r.name.slice(0, 8), r.visible !== false]).sort()) === JSON.stringify([['20260520', false], ['20260703', true]])")
+        P = panel(page, device)
+        page.click(f'{P} [data-act="i-gexpand"][data-id="2026"]')
+        page.wait_for_function("!document.querySelector('.pimg[data-image] .pname')?.textContent.startsWith('2026')")
+        assert page.locator(f'{P} .pimg:has-text("20260703 Vollebekk M3M.tif")').count() == 0
+        page.click(f'{P} [data-act="i-group"]')
+        page.click('.choice[data-key="location"]')
+        P = panel(page, device)
+        page.wait_for_selector(f'{P} .igroup[data-igroup="vollebekk"]')
+        assert page.locator(f'{P} .igroup .pname').all_inner_texts() == ['Staur', 'Vollebekk', 'No location in the name']
+        page.click(f'{P} [data-act="i-group"]')
+        page.click('.choice[data-key="list"]')
+        P = panel(page, device)
+        page.wait_for_selector(f'{P} .draghandle')
+        assert page.locator(f'{P} .igroup').count() == 0
+        close_sheets(page)
         ctx.close()
 
 # the user's files are exactly as they were

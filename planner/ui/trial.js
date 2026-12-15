@@ -55,6 +55,7 @@ export function setupTrials(app) {
   }
   /** Run a change of a trial; problems are shown, not thrown. Returns true when it was made. */
   function change(fieldId, fn) {
+    if (app.protectedName?.(fieldId)) { app.tellProtected(app.protectedName(fieldId)); return false; }
     try {
       const res = fn(S().ws);
       if (!res) return false;
@@ -66,8 +67,19 @@ export function setupTrials(app) {
   // ---- the builder ----------------------------------------------------------------------------------------
 
   /** @param {string|null} fieldId a placed trial whose design is changed, or null for a new trial */
-  function openBuilder(fieldId = null) {
+  function openBuilder(fieldId = null, where = {}) {
     const editing = fieldId ? S().ws.fields[fieldId] : null;
+    // the season a new trial goes to: chosen here, shown all the time, so placing asks nothing
+    const NEW_SEASON = `Season ${new Date().getFullYear()}`;
+    const seasonChoices = () => { const g = S().ws.groups.filter((x) => !x.protected); return [...g.filter((x) => !x.permanent), ...g.filter((x) => x.permanent)]; };
+    const ownGroup = (id) => S().ws.groups.find((g) => g.fields.includes(id));
+    // usually a new trial is for the latest season; a season whose menu was used wins
+    const startSeason = () => { const list = seasonChoices(), has = (id) => id && list.some((g) => g.id === id); return has(where.groupId) ? where.groupId : M.latestSeason(S().ws) || '+new'; };
+    const seasonSel = editing ? null : h('select', { class: 'textfield', id: 'tb-season', 'aria-label': 'Season the trial goes to' },
+      seasonChoices().map((g) => h('option', { value: g.id }, g.permanent ? `${g.name} (not tied to a season)` : g.name)), h('option', { value: '+new' }, `New season: ${NEW_SEASON}`));
+    if (seasonSel) seasonSel.value = startSeason();
+    const seasonEl = h('label', { class: 'field tb-f wide', id: 'tb-season-field' }, h('span', { class: 'lab' }, editing ? 'Season' : 'Goes to the season'),
+      editing ? h('div', { id: 'tb-season-now' }, ownGroup(fieldId)?.name || '-') : seasonSel);
     let form = formFromDesign(editing ? editing.trial.design : { pattern: STARTER_DESIGNS[0].pattern });
     if (editing) form.name = editing.name;
     let design = null, problem = null, current = editing ? '' : STARTER_DESIGNS[0].pattern.name;
@@ -161,7 +173,7 @@ export function setupTrials(app) {
     }
 
     const formEl = h('div', { class: 'tb-form' },
-      section('Trial', null, h('div', { class: 'tb-grid' }, input('name', 'Name', { mode: 'text', width: 'wide' })),
+      section('Trial', null, h('div', { class: 'tb-grid' }, input('name', 'Name', { mode: 'text', width: 'wide' }), seasonEl),
         segs('Type', [{ key: 'plot', label: 'Plot trial' }, { key: 'spray', label: 'Spray trial' }], () => form.kind, (k) => { form.kind = k; }, 'tb-kind'),
         h('div', { class: 'tb-grid' }, input('rows', 'Rows', { mode: 'numeric' }), input('cols', 'Columns', { mode: 'numeric' }))),
       section('Sizes', 'Metres. One number, or a sequence that repeats, such as "8 4".',
@@ -326,7 +338,8 @@ export function setupTrials(app) {
       let made;
       try { made = T.newTrialField(name, { design, data: plotData, record: T.recordAtCenter(design, zone, mapview.viewCenter()) }); } catch (e) { toast(e.message, 'bad'); return; }
       sheet.close();
-      const g = await app.addFieldsToGroup([made], `Season ${new Date().getFullYear()}`, true);
+      const to = seasonSel.value !== '+new' && S().ws.groups.some((x) => x.id === seasonSel.value) ? seasonSel.value : null;
+      const g = await app.addFieldsToGroup([made], NEW_SEASON, false, to);
       if (!g) return;
       toast(`"${name}" is on the map in "${g.name}", in the middle of the view. Open its menu to set its position.`);
       positionSheet(made.field.id);
@@ -342,7 +355,9 @@ export function setupTrials(app) {
         toast(`${got.length} design${got.length === 1 ? '' : 's'} read from ${file.name}.`);
       } catch (ex) { toast(`${file.name}: ${ex.message}`, 'bad'); }
     } });
-    const placeBtn = h('button', { class: 'btn primary', id: 'tb-place', onclick: place }, editing ? 'Apply to the trial' : 'Place on the map');
+    const placeLabel = () => (editing ? 'Apply to the trial' : `Place in ${seasonSel.value === '+new' ? `new "${NEW_SEASON}"` : `"${S().ws.groups.find((g) => g.id === seasonSel.value)?.name || NEW_SEASON}"`}`);
+    const placeBtn = h('button', { class: 'btn primary', id: 'tb-place', onclick: place }, placeLabel());
+    if (seasonSel) seasonSel.onchange = () => { placeBtn.textContent = placeLabel(); };
     const saveBtn = h('button', { class: 'btn', id: 'tb-save', onclick: saveDesign }, 'Save design…');
     const moreBtn = h('button', { class: 'btn', id: 'tb-more', onclick: async () => {
       const key = await ask('Design files', [{ key: 'open', label: 'Read designs from a file…', sub: 'A trial design file from this app or from MGIS2X Manager' },

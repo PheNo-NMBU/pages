@@ -34,7 +34,7 @@ import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satellitePro
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.32.0';
+export const APP_VERSION = '0.34.0';
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
@@ -108,10 +108,22 @@ const pickZone = (title, current) => ask(title, ZONE_CHOICES.map((c) => ({ key: 
 // ---- saving ------------------------------------------------------------------------------
 
 let saveTimer = 0;
-function setWs(ws, { style = false } = {}) {
+let protectedTold = 0;
+function tellProtected(name) {
+  if (Date.now() - protectedTold < 1500) return;
+  protectedTold = Date.now();
+  toast(`"${name}" is protected from changes. Open its menu and choose "Allow changes again" first.`, 'warn');
+}
+/** The name of the protected season a field is in, or ''. */
+const protectedName = (fieldId) => { const g = M.groupOfField(S().ws, fieldId); return g?.protected ? g.name : ''; };
+/** Put a changed workspace in place. Returns false, and says why, when the change would touch a protected season. */
+function setWs(ws, { style = false, force = false } = {}) {
+  const hit = force ? '' : M.protectedChange(S().ws, ws);
+  if (hit) { tellProtected(hit); return false; }
   store.set({ ws, styleVersion: S().styleVersion + (style ? 1 : 0) });
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => dbPut('kv', { id: 'workspace', value: S().ws }).catch(() => toast('Could not save the workspace in this browser.', 'bad')), 400);
+  return true;
 }
 
 // ---- adding layers ---------------------------------------------------------------------------
@@ -142,11 +154,12 @@ async function withoutDoubles(items) {
 async function addFieldsToGroup(items, groupName, askGroup, toGroupId = null) {
   let ws = S().ws, groupId = toGroupId;
   if (!groupId && askGroup && ws.groups.length) {
-    const key = await ask('Add to which season?', [{ key: '+new', label: `New season: ${groupName}` }, ...ws.groups.map((g) => ({ key: g.id, label: g.name, sub: `${g.fields.length} field${g.fields.length === 1 ? '' : 's'}` }))]);
+    const key = await ask('Add to which season?', [{ key: '+new', label: `New season: ${groupName}` }, ...ws.groups.filter((g) => !g.protected).map((g) => ({ key: g.id, label: g.name, sub: `${g.fields.length} field${g.fields.length === 1 ? '' : 's'}` }))]);
     if (!key) return null;
     ws = S().ws;
     if (key !== '+new') groupId = key;
   }
+  if (groupId && ws.groups.find((g) => g.id === groupId)?.protected) { tellProtected(ws.groups.find((g) => g.id === groupId).name); return null; }
   if (!groupId) { ws = M.addGroup(ws, groupName); groupId = ws.groups.at(-1).id; }
   for (const it of items) { shapes[it.field.id] = it.shapes; if (!it.field.trial) await dbPut('fields', { id: it.field.id, layers: it.shapes }); }   // a trial's shapes are worked out, never stored
   ws = M.addFields(ws, groupId, items.map((it) => it.field));
@@ -260,7 +273,7 @@ async function applyWorkspace(parsed) {
   for (const [id, layers] of Object.entries(shapes)) await dbPut('fields', { id, layers });
   addTrialShapes(parsed.workspace);
   store.set({ shapesVersion: S().shapesVersion + 1, expanded: new Set() });
-  setWs(parsed.workspace, { style: true });
+  setWs(parsed.workspace, { style: true, force: true });
   setTimeout(() => mapview.fit(mapview.allExtent()), 80);
 }
 
@@ -307,7 +320,7 @@ function panelHtml() {
     const allTicked = list.length > 0 && list.every((id) => s.picked.has(id));
     let o = `<div class="prow" data-group="${esc(g.id)}"><input type="checkbox" class="ptick" data-act="pick-group" data-id="${esc(g.id)}" ${allTicked ? 'checked' : ''} ${list.length ? '' : 'disabled'} aria-label="Tick every layer of ${esc(g.name)}" title="Tick every layer shown here">${sw(g.visible, 'g-toggle', g.id, `Show ${g.name}`)}
       <button class="swbtn" data-act="g-style" data-id="${esc(g.id)}" title="Colours and labels" aria-label="Colours and labels of ${esc(g.name)}"><i class="swatch" style="background:${esc(g.style.color)}"></i></button>
-      <button class="grow" data-act="g-zoom" data-id="${esc(g.id)}" title="Zoom to everything in it"><span><div class="pname">${esc(g.name)}${g.locked ? ' <span class="tag" title="The order of this group and of its layers is locked">Locked</span>' : ''}</div><div class="psub">${filtering ? `${list.length} of ` : ''}${g.fields.length} field${g.fields.length === 1 ? '' : 's'}</div></span></button>
+      <button class="grow" data-act="g-zoom" data-id="${esc(g.id)}" title="Zoom to everything in it"><span><div class="pname">${esc(g.name)}${g.protected ? ' <span class="tag" title="Its layers cannot be changed until you allow it in its menu">Protected</span>' : ''}${g.locked ? ' <span class="tag" title="The order of this group and of its layers is locked">Locked</span>' : ''}</div><div class="psub">${filtering ? `${list.length} of ` : ''}${g.fields.length} field${g.fields.length === 1 ? '' : 's'}</div></span></button>
       <button class="iconbtn" data-act="g-expand" data-id="${esc(g.id)}" aria-expanded="${open}" aria-label="Show the fields of ${esc(g.name)}" ${filtering ? 'disabled' : ''}>${CHEVRON}</button>
       <button class="iconbtn" data-act="g-menu" data-id="${esc(g.id)}" aria-label="More for ${esc(g.name)}">⋯</button></div>`;
     if (!open) return o;
@@ -559,6 +572,7 @@ async function groupMenu(id) {
   const key = await ask(g.name, [
     { key: 'style', label: 'Colours and labels…' }, { key: 'rename', label: 'Rename…' }, { key: 'zoom', label: 'Zoom to' },
     ...(g.fields.length ? [{ key: 'showall', label: 'Show every layer', sub: 'Switches each of its layers on, one by one' }, { key: 'hideall', label: 'Hide every layer', sub: 'Switches each layer off; the season itself stays on' }] : []),
+    ...(g.permanent ? [] : [{ key: 'trial', label: 'New trial here…', sub: 'Design a trial that goes to this season' }]),
     { key: 'draw', label: 'Draw a new layer here…', sub: 'An area, a line or a point, drawn by hand' },
     ...(g.fields.length ? [{ key: 'export', label: 'Export…', sub: 'Files or a package for a machine, for all or some of its fields, with boundaries if you like' }] : []),
     ...(g.fields.length ? [{ key: 'copy', label: 'Copy the season…', sub: 'All its fields and trials, into a new season or another one' }] : []),
@@ -566,16 +580,19 @@ async function groupMenu(id) {
     ...(i < n - 1 && !g.locked ? [{ key: 'down', label: 'Move down' }] : []),
     ...(g.fields.length > 1 && !g.locked ? [{ key: 'sortaz', label: 'Sort its layers by name' }] : []),
     ...(g.fields.some((k) => S().ws.fields[k]?.style) ? [{ key: 'clearstyle', label: "Use the group's colours and text for every layer", sub: 'Takes away what single layers were given of their own' }] : []),
+    { key: 'protect', label: g.protected ? 'Allow changes again' : 'Protect from changes', sub: g.protected ? 'Its layers can be changed, moved and removed again' : 'For a season that is over: its layers cannot be changed, renamed, moved or removed by accident. Looking, colours and export stay.' },
     { key: 'lock', label: g.locked ? 'Unlock the order' : 'Lock the order', sub: g.locked ? 'It and its layers can be moved and sorted again' : 'It keeps its place, and its layers keep theirs' },
     ...(g.fields.length ? [{ key: 'names', label: 'Layer names to a CSV file', sub: 'Fill the column new_name in a spreadsheet, then read the file back' }, { key: 'names-in', label: 'Update layer names from a CSV file…' }] : []),
     { key: 'remove', label: 'Remove…', danger: true },
   ]);
+  if (key === 'trial') { draw.noteAction('new-trial'); closeLayerSheet(); trials.openBuilder(null, { groupId: id }); return; }
   if (key === 'draw') { draw.start(null, { groupId: id }); return; }
   if (['export', 'copy', 'remove', 'names-in'].includes(key)) draw.noteAction(key);
   if (key === 'export') { closeLayerSheet(); exporter.open(id); return; }
   if (key === 'copy') { await copyFieldsAsk([...g.fields], `Copy the fields of "${g.name}" to`, g); return; }
   if (key === 'clearstyle') { setWs(L.clearLayerStyles(S().ws, id), { style: true }); return; }
   if (key === 'sortaz') { setWs(M.sortFields(S().ws, id)); return; }
+  if (key === 'protect') { setWs(M.protectGroup(S().ws, id)); toast(g.protected ? `"${g.name}" can be changed again.` : `"${g.name}" is protected: its layers cannot be changed until you allow it here.`); return; }
   if (key === 'lock') { setWs(M.lockGroup(S().ws, id)); return; }
   if (key === 'names') { const name = `layer-names_${safeName(g.name)}_${timeStamp(new Date())}.csv`; download(name, L.namesCsv(S().ws, id), 'text/csv'); toast(`Saved ${name}. Fill the column new_name and read the file back from this menu.`); return; }
   if (key === 'names-in') { namesFromFile(); return; }
@@ -585,6 +602,7 @@ async function groupMenu(id) {
   else if (key === 'zoom') zoomToGroup(id);
   else if (key === 'up' || key === 'down') setWs(M.moveGroup(S().ws, id, key === 'up' ? -1 : 1));
   else if (key === 'remove') {
+    if (g.protected) { tellProtected(g.name); return; }
     const text = g.fields.length ? `"${g.name}" and its ${g.fields.length} field${g.fields.length === 1 ? '' : 's'} are removed from this app. Files on your disk are not touched.` : `"${g.name}" is removed.`;
     if (!(await confirmSheet('Remove this season?', text, 'Remove'))) return;
     const [ws, removed] = M.removeGroup(S().ws, id);
@@ -700,6 +718,7 @@ async function applyNamesCsv(text, fileName = 'the file') {
 function updateLayer(fieldId, n, { features, columns }) {
   const f = S().ws.fields[fieldId];
   if (!f || f.trial || !shapes[fieldId]?.[n]) return false;
+  if (protectedName(fieldId)) { tellProtected(protectedName(fieldId)); return false; }
   shapes[fieldId] = shapes[fieldId].map((x, i) => (i === n ? { ...x, features } : x));
   dbPut('fields', { id: fieldId, layers: shapes[fieldId] }).catch(() => toast('The change could not be kept in this browser.', 'bad'));
   const layers = f.layers.map((l, i) => (i === n ? { ...l, columns: columns || l.columns, count: features.length } : l));
@@ -712,6 +731,8 @@ const setLayerStyle = (fieldId, patch) => setWs(L.setLayerStyle(S().ws, fieldId,
 
 /** A new layer with one hand-drawn shape; returns the id of its field. */
 async function addDrawnField(groupId, name, kind, epsg, feature) {
+  const pg = S().ws.groups.find((g) => g.id === groupId);
+  if (pg?.protected) { tellProtected(pg.name); return null; }
   const item = M.fieldFromLayers(M.freeFieldName(S().ws, groupId, name), { epsg, layers: [{ name, kind, columns: [], features: [feature] }] }, DRAWN_SOURCE);
   shapes[item.field.id] = item.shapes;
   try { await dbPut('fields', { id: item.field.id, layers: item.shapes }); } catch { toast('The shape could not be kept in this browser.', 'bad'); }
@@ -742,6 +763,7 @@ async function layerColourSheet(fieldId) {
 async function moveShapes(fieldId, n, rows, copy = false) {
   const ws = S().ws, f = ws.fields[fieldId], l = f?.layers[n], g = M.groupOfField(ws, fieldId);
   if (!f || !l || !g || f.trial || !rows.length) return false;
+  if (g.protected) { tellProtected(g.name); return false; }
   if (l.kind === 'plots') { toast('Plots stay with their field: only lines and points go to another layer.', 'warn'); return false; }
   const kinds = l.kind === 'points' ? ['points'] : ['lines', 'ab'], targets = [];
   for (const id of g.fields) { const o = ws.fields[id]; if (!o || o.trial || o.epsg !== f.epsg) continue; o.layers.forEach((ol2, i) => { if (kinds.includes(ol2.kind) && !(id === fieldId && i === n)) targets.push({ key: `${id}|${i}`, label: o.layers.length > 1 ? `${o.name}: ${ol2.name}` : o.name, sub: `${ol2.count} ${KIND_NOUN[ol2.kind]}${ol2.count === 1 ? '' : 's'}` }); }); }
@@ -780,6 +802,7 @@ async function bulkSheet(ids) {
     { key: 'category', label: 'Set the category…' }, { key: 'show', label: 'Show on the map' }, { key: 'hide', label: 'Hide on the map' },
     { key: 'move', label: 'Move to a season…' }, { key: 'copy', label: 'Copy to a season…' }, { key: 'remove', label: 'Remove…', danger: true }]);
   const ws = S().ws, groupsOf = new Set(ids.map((id) => M.groupOfField(ws, id)?.id));
+  if (key && ['move', 'remove', 'rename'].includes(key)) { const shut = ids.map(protectedName).find(Boolean); if (shut) { tellProtected(shut); return; } }
   if (key === 'export') { closeLayerSheet(); groupsOf.size === 1 ? exporter.open([...groupsOf][0], { fields: ids }) : exporter.open(null, { fields: ids, name: 'Ticked layers' }); }
   else if (key === 'rename') renameManySheet(ids);
   else if (key === 'category') { const c = await pickCategory(`Category for ${n}`); if (c) setWs(L.setFieldCategory(S().ws, ids, c), { style: true }); }
@@ -855,6 +878,7 @@ async function fieldMenu(id) {
     ...(g.fields.indexOf(id) > 0 && !g.locked ? [{ key: 'up', label: 'Move up', sub: 'Of two layers of a kind, the higher one is drawn on top' }] : []), ...(g.fields.indexOf(id) < g.fields.length - 1 && !g.locked ? [{ key: 'down', label: 'Move down' }] : []),
     ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' }, { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` }, { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
   if (key === 'copy') { await copyFieldsAsk([id], `Copy "${f.name}" to`, g); return; }
+  if (key && g.protected && !['zoom', 'export', 'table', 'colour', 'copy', 'details', 'category', 'strays'].includes(key)) { tellProtected(g.name); return; }
   if (key === 'draw') { draw.editLayer(id); return; }
   if (key && !['zoom', 'colour', 'details', 'category', 'rename', 'up', 'down'].includes(key) && !(key === 'table' && draw.editing()?.fieldId === id)) draw.noteAction(key === 'table' ? 'table-other' : key);
   if (key === 'table') { closeLayerSheet(); openTable(id); return; }
@@ -887,6 +911,8 @@ function duplicatesSheet() {
   let sheet = null;
   const again = () => { sheet.close(); duplicatesSheet(); };
   const removeFields = async (list) => {
+    const shut = list.find((x) => protectedName(x.id));
+    if (shut) { tellProtected(protectedName(shut.id)); return; }
     for (const x of list) { delete shapes[x.id]; await dbDelete('fields', x.id); }
     let ws = S().ws;
     for (const x of list) ws = M.removeField(ws, x.id);
@@ -1250,7 +1276,7 @@ const backup = setupBackup({ S, toast, confirmSheet, shapes: () => shapes, image
     for (const k of ['theme', 'size', 'motion']) if (typeof p?.[k] === 'string') { store.set({ [k]: p[k] }); savePref(k, p[k]); }
     if (p?.satellite && !loadPref('satellite', null)) savePref('satellite', { ...p.satellite, key: '' });
   } });
-const trials = setupTrials({ openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
+const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
 window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, duplicatesSheet, straysSheet, straysOf };

@@ -24,7 +24,7 @@ export function serializeBackup(ws, shapesById, images = [], prefs = {}, app = '
   const used = new Set();
   const list = [...images].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((r, i) => ({
     name: r.name, size: r.size, file: `${IMAGE_DIR}/${freeFileName(used, r.name)}`, opacity: r.opacity ?? 100, visible: r.visible !== false, order: i,
-    ...(r.geo?.epsg ? { epsg: r.geo.epsg } : {}), ...(r.width ? { width: r.width, height: r.height } : {}) }));
+    ...(r.season ? { season: String(r.season) } : {}), ...(r.geo?.epsg ? { epsg: r.geo.epsg } : {}), ...(r.width ? { width: r.width, height: r.height } : {}) }));
   return JSON.stringify({ schema: BACKUP_SCHEMA, version: 1, saved: when.toISOString(), app, workspace: JSON.parse(serializeWorkspace(ws, shapesById, when)), images: list, prefs });
 }
 
