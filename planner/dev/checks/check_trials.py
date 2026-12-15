@@ -257,7 +257,8 @@ with server() as base, browser() as b:
 
         # into the corner of two lines
         page.click('#pos-align2')
-        m = mid(g1)
+        # a spot on the line that no button on the map covers
+        m = next(q for q in (mid(g1, k) for k in (0.6, 0.5, 0.7, 0.4, 0.8, 0.3)) if page.evaluate("p => !document.elementFromPoint(p[0], p[1])?.closest('button')", q))
         page.mouse.click(m[0], m[1])
         page.wait_for_function("document.querySelector('#modebar-text').textContent.includes('second')")
         page.wait_for_timeout(600)

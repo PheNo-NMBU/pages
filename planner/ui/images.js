@@ -22,7 +22,7 @@ const SORTS = [
   { key: 'new', label: 'Added last, first' }, { key: 'old', label: 'Added first, first' },
 ];
 const GRIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></g></svg>';
-export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw }) {
+export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw, shiftImage, unshiftImage }) {
   const tiles = new Map();          // image id -> opened image (see imagestore.openTiles)
   const files = new Map();          // image id -> the file it is read from now
   const live = h('div', { class: 'sronly', 'aria-live': 'polite', id: 'images-live' });
@@ -216,6 +216,16 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   const CHEV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const groupOf = (key) => O.groupImages(S().images, grouping()).find((g) => g.key === key);
 
+  /** Change one picture's record; a value of null takes the key away. */
+  async function patch(id, change) {
+    const r = find(id);
+    if (!r) return;
+    const next = { ...r, ...change };
+    for (const [k, v] of Object.entries(change)) if (v === null) delete next[k];
+    store.set({ images: S().images.map((x) => (x.id === id ? next : x)) });
+    await saveImage(next);
+  }
+
   async function setMany(ids, patch) {
     const set = new Set(ids), images = S().images.map((r) => (set.has(r.id) ? { ...r, ...(typeof patch === 'function' ? patch(r) : patch) } : r));
     store.set({ images });
@@ -228,7 +238,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     let out = `<div class="pimg${grouped ? ' ingroup' : ''}" data-image="${esc(r.id)}"><div class="prow">
         ${n > 1 && !grouped ? `<button class="draghandle" data-act="i-drag" data-id="${esc(r.id)}" data-own-touch aria-label="Move ${esc(r.name)}: drag, or press the up or down arrow key" title="Drag to change the order">${GRIP}</button>` : ''}
         ${sw(r.visible !== false && ready, 'i-toggle', r.id, `Show ${r.name}`, ready ? '' : 'disabled')}
-        <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="Zoom to this image"><span><div class="pname">${esc(r.name)}${r.preview ? ' <span class="tag" title="A light picture from a backup; the full file is not on this device">Preview</span>' : ''}</div>
+        <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="Zoom to this image"><span><div class="pname">${esc(r.name)}${r.shift ? ' <span class="tag" title="Moved into place by hand; the file is unchanged">Moved</span>' : ''}${r.preview ? ' <span class="tag" title="A light picture from a backup; the full file is not on this device">Preview</span>' : ''}</div>
           ${s.imagesCompact ? '' : `<div class="psub">${facts ? `${esc(facts)} · ` : ''}${fmtInt(r.width)} × ${fmtInt(r.height)} · ${esc(zoneName(r.geo.epsg))}</div>`}
           ${r.status === 'missing' ? '<div class="pwarn">Choose the file again to show it.</div>' : ''}
           ${r.status === 'locked' ? '<div class="pwarn">The browser asks before it reads the file again.</div>' : ''}
@@ -336,10 +346,14 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       ...(r.kept ? [{ key: 'unkeep', label: 'Delete the copy kept in this browser…', sub: fmtBytes(r.size) }] : []),
       ...(i > 0 ? [{ key: 'top', label: 'Move to the top', sub: 'Images higher in the list are drawn on top' }, { key: 'up', label: 'Move up' }] : []),
       ...(i < n - 1 ? [{ key: 'down', label: 'Move down' }, { key: 'bottom', label: 'Move to the bottom' }] : []),
+      ...(ready && shiftImage ? [{ key: 'shift', label: 'Move it into place…', sub: 'For a picture that sits a little off: tap a spot on it, then where that spot really is' }] : []),
+      ...(r.shift ? [{ key: 'unshift', label: 'Put it back where the file says', sub: 'Takes the move by hand away' }] : []),
       { key: 'season', label: 'Season…', sub: r.season ? `Set by hand: ${r.season}` : O.parseOrthoName(r.name) ? `${O.seasonOf(r)}, from the date in the name` : 'The name has no date: set the year by hand' },
       { key: 'remove', label: 'Remove…', danger: true },
     ]);
     if (key === 'full') { pick(); return; }
+    if (key === 'shift') { shiftImage(id); return; }
+    if (key === 'unshift') { unshiftImage(id); return; }
     if (key === 'season') {
       const now = new Date().getFullYear(), years = Array.from({ length: 8 }, (_, k) => String(now + 1 - k));
       const y = await ask(`Season of "${r.name}"`, [{ key: '-', label: 'From the name', sub: O.parseOrthoName(r.name)?.year || 'no date in the name' }, ...years.map((x) => ({ key: x, label: x }))], r.season ? String(r.season) : '-');
@@ -518,10 +532,10 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   /** Give images the opacity, visibility and place in the list a backup holds for them (matched by name and size). */
   async function restoreSettings(saved) {
     const key = (r) => `${String(r.name).toLowerCase()}|${r.size}`, by = new Map(saved.map((r) => [key(r), r]));
-    const list = S().images.map((r) => { const b = by.get(key(r)); return b ? { ...r, opacity: b.opacity ?? r.opacity, visible: b.visible !== false, order: b.order ?? r.order, ...(b.season ? { season: String(b.season) } : {}) } : { ...r, order: (r.order ?? 0) + saved.length }; });
+    const list = S().images.map((r) => { const b = by.get(key(r)); return b ? { ...r, opacity: b.opacity ?? r.opacity, visible: b.visible !== false, order: b.order ?? r.order, ...(b.season ? { season: String(b.season) } : {}), ...(Array.isArray(b.shift) ? { shift: b.shift.slice(0, 2).map(Number) } : {}) } : { ...r, order: (r.order ?? 0) + saved.length }; });
     list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
     await setOrder(list);
   }
 
-  return { tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
+  return { tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
 }

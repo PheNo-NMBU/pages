@@ -41,5 +41,6 @@ export function canPreview(entry) {
 export function previewRecord(entry, when = new Date()) {
   return { id: previewId(entry.name, entry.size), preview: true, previewData: entry.preview, name: entry.name, size: entry.size, width: entry.width, height: entry.height,
     geo: { epsg: entry.geo.epsg, originX: entry.geo.originX, originY: entry.geo.originY, resX: entry.geo.resX, resY: entry.geo.resY },
-    opacity: entry.opacity ?? 100, visible: entry.visible !== false, order: entry.order ?? 0, added: when.toISOString(), ...(entry.season ? { season: String(entry.season) } : {}) };
+    opacity: entry.opacity ?? 100, visible: entry.visible !== false, order: entry.order ?? 0, added: when.toISOString(), ...(entry.season ? { season: String(entry.season) } : {}),
+    ...(Array.isArray(entry.shift) ? { shift: entry.shift.slice(0, 2).map(Number) } : {}) };
 }
