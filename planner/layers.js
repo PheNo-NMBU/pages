@@ -28,6 +28,37 @@ export const categoryOf = (ws, field) => categoriesOf(ws).find((c) => c.id === (
 /** The colour a field is drawn in because of its category, or null when it takes its season's colour. */
 export const fieldColor = (ws, field) => categoryOf(ws, field).color || null;
 
+/** Colours handed out one per layer when a group asks for a colour of its own for each: far apart, in a fixed order. */
+export const LAYER_COLOURS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647', '#0e7490', '#a16207', '#be185d', '#4d7c0f'];
+
+/**
+ * The colour one layer is drawn in, or null for the colour of its group: the colour chosen for the
+ * layer itself, else its own colour when the group gives every layer one, else its category's colour.
+ */
+export function layerColor(ws, group, field) {
+  if (field?.style?.color) return field.style.color;
+  if (group?.style?.unique) { const i = group.fields.indexOf(field.id); return LAYER_COLOURS[(i < 0 ? 0 : i) % LAYER_COLOURS.length]; }
+  return fieldColor(ws, field);
+}
+
+/** Change what one layer overrides of its group's style: {color?, label?, colorBy?}; an empty value takes the override away. */
+export function setLayerStyle(ws, fieldId, patch) {
+  const f = ws.fields[fieldId];
+  if (!f) return ws;
+  const style = { ...(f.style || {}) };
+  for (const [k, v] of Object.entries(patch)) { if (v === '' || v === null || v === undefined) delete style[k]; else style[k] = v; }
+  const next = { ...f };
+  if (Object.keys(style).length) next.style = style; else delete next.style;
+  return { ...ws, fields: { ...ws.fields, [fieldId]: next } };
+}
+
+/** Take the overrides of every layer of a group away, so the group's own style counts again. */
+export function clearLayerStyles(ws, groupId) {
+  const g = ws.groups.find((x) => x.id === groupId), fields = { ...ws.fields };
+  for (const id of g?.fields || []) if (fields[id]?.style) { fields[id] = { ...fields[id] }; delete fields[id].style; }
+  return { ...ws, fields };
+}
+
 export function addCategory(ws, name, color, id = newId('c')) {
   const n = String(name || '').trim();
   if (!n) throw new Error('A category needs a name.');

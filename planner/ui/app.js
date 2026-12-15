@@ -23,11 +23,13 @@ import { colourScale, sourceName, valueOf } from '../colorby.js';
 import { setupTrials } from './trial.js';
 import { setupExport } from './export.js';
 import * as L from '../layers.js';
+import * as A from '../attrs.js';
+import { setupTable } from './table.js';
 import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.25.0';
+export const APP_VERSION = '0.26.0';
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
@@ -83,11 +85,12 @@ function confirmSheet(title, text, yesLabel) {
   });
 }
 
-function nameSheet(title, initial, saveLabel = 'Save') {
+/** Ask for a short text. Resolves to it, or null when given up; with `allowEmpty` an empty text is an answer too (''). */
+function nameSheet(title, initial, saveLabel = 'Save', allowEmpty = false) {
   return new Promise((resolve) => {
     let result = null;
-    const input = h('input', { class: 'textfield', type: 'text', value: initial, maxlength: '60', 'aria-label': title, id: 'name-input' });
-    const done = () => { result = input.value.trim() || null; sheet.close(); };
+    const input = h('input', { class: 'textfield', type: 'text', value: initial, maxlength: allowEmpty ? '250' : '60', 'aria-label': title, id: 'name-input' });
+    const done = () => { result = input.value.trim() || (allowEmpty ? '' : null); sheet.close(); };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(); });
     const sheet = openSheet({ title, onClose: () => resolve(result), body: input,
       foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'name-save', onclick: done }, saveLabel)] });
@@ -441,12 +444,14 @@ async function groupMenu(id) {
     ...(i > 0 && !g.locked ? [{ key: 'up', label: 'Move up', sub: 'Groups higher in the list are drawn on top' }] : []),
     ...(i < n - 1 && !g.locked ? [{ key: 'down', label: 'Move down' }] : []),
     ...(g.fields.length > 1 && !g.locked ? [{ key: 'sortaz', label: 'Sort its layers by name' }] : []),
+    ...(g.fields.some((k) => S().ws.fields[k]?.style) ? [{ key: 'clearstyle', label: "Use the group's colours and text for every layer", sub: 'Takes away what single layers were given of their own' }] : []),
     { key: 'lock', label: g.locked ? 'Unlock the order' : 'Lock the order', sub: g.locked ? 'It and its layers can be moved and sorted again' : 'It keeps its place, and its layers keep theirs' },
     ...(g.fields.length ? [{ key: 'names', label: 'Layer names to a CSV file', sub: 'Fill the column new_name in a spreadsheet, then read the file back' }, { key: 'names-in', label: 'Update layer names from a CSV file…' }] : []),
     { key: 'remove', label: 'Remove…', danger: true },
   ]);
   if (key === 'export') { closeLayerSheet(); exporter.open(id); return; }
   if (key === 'copy') { await copyFieldsAsk([...g.fields], `Copy the fields of "${g.name}" to`, g); return; }
+  if (key === 'clearstyle') { setWs(L.clearLayerStyles(S().ws, id), { style: true }); return; }
   if (key === 'sortaz') { setWs(M.sortFields(S().ws, id)); return; }
   if (key === 'lock') { setWs(M.lockGroup(S().ws, id)); return; }
   if (key === 'names') { const name = `layer-names_${safeName(g.name)}_${timeStamp(new Date())}.csv`; download(name, L.namesCsv(S().ws, id), 'text/csv'); toast(`Saved ${name}. Fill the column new_name and read the file back from this menu.`); return; }
@@ -566,6 +571,70 @@ async function applyNamesCsv(text, fileName = 'the file') {
   toast(`Renamed ${out.changes.length} layer${out.changes.length === 1 ? '' : 's'}.`);
 }
 
+// ---- the table of a layer, and what one layer draws differently from its group ---------------------------------
+
+/** Store changed shapes or columns of one layer of a field that came from a file, and draw them again. */
+function updateLayer(fieldId, n, { features, columns }) {
+  const f = S().ws.fields[fieldId];
+  if (!f || f.trial || !shapes[fieldId]?.[n]) return false;
+  shapes[fieldId] = shapes[fieldId].map((x, i) => (i === n ? { ...x, features } : x));
+  dbPut('fields', { id: fieldId, layers: shapes[fieldId] }).catch(() => toast('The change could not be kept in this browser.', 'bad'));
+  const layers = f.layers.map((l, i) => (i === n ? { ...l, columns: columns || l.columns, count: features.length } : l));
+  mapview.dropField(fieldId);
+  store.set({ shapesVersion: S().shapesVersion + 1 });
+  setWs({ ...S().ws, fields: { ...S().ws.fields, [fieldId]: { ...S().ws.fields[fieldId], layers } } }, { style: true });
+  return true;
+}
+const setLayerStyle = (fieldId, patch) => setWs(L.setLayerStyle(S().ws, fieldId, patch), { style: true });
+
+async function openTable(fieldId, n = null, start = {}) {
+  const f = S().ws.fields[fieldId];
+  if (!f) return;
+  if (n === null && f.layers.length > 1) { const k = await ask(`Which layer of "${f.name}"`, f.layers.map((l, i) => ({ key: String(i), label: l.name, sub: `${l.count} ${KIND_NOUN[l.kind]}${l.count === 1 ? '' : 's'}` }))); if (k === null || k === undefined || k === '') return; n = Number(k); }
+  table.open(fieldId, n ?? 0, start);
+}
+
+async function layerColourSheet(fieldId) {
+  const f = S().ws.fields[fieldId], cur = f.style?.color || '';
+  const key = await ask(`Colour of "${f.name}"`, [{ key: '-', label: 'The colour of its group or category', sub: cur ? '' : 'as it is now' }, ...L.LAYER_COLOURS.map((c) => ({ key: c, label: c, sub: c === cur ? 'as it is now' : '' }))], cur || '-');
+  if (key) setLayerStyle(fieldId, { color: key === '-' ? '' : key });
+}
+
+/**
+ * Move or copy shapes (lines or points, never plots) to another layer of the same kind in the same group, or to a new layer there.
+ * @returns {Promise<boolean>} true when it was done
+ */
+async function moveShapes(fieldId, n, rows, copy = false) {
+  const ws = S().ws, f = ws.fields[fieldId], l = f?.layers[n], g = M.groupOfField(ws, fieldId);
+  if (!f || !l || !g || f.trial || !rows.length) return false;
+  if (l.kind === 'plots') { toast('Plots stay with their field: only lines and points go to another layer.', 'warn'); return false; }
+  const kinds = l.kind === 'points' ? ['points'] : ['lines', 'ab'], targets = [];
+  for (const id of g.fields) { const o = ws.fields[id]; if (!o || o.trial || o.epsg !== f.epsg) continue; o.layers.forEach((ol2, i) => { if (kinds.includes(ol2.kind) && !(id === fieldId && i === n)) targets.push({ key: `${id}|${i}`, label: o.layers.length > 1 ? `${o.name}: ${ol2.name}` : o.name, sub: `${ol2.count} ${KIND_NOUN[ol2.kind]}${ol2.count === 1 ? '' : 's'}` }); }); }
+  const what = `${rows.length} ${KIND_NOUN[l.kind]}${rows.length === 1 ? '' : 's'}`;
+  const key = await ask(`${copy ? 'Copy' : 'Move'} ${what} to a layer of "${g.name}"`, [{ key: '+new', label: 'A new layer…', sub: `In "${g.name}"` }, ...targets]);
+  if (!key) return false;
+  const from = shapes[fieldId][n].features;
+  if (key === '+new') {
+    const name = await nameSheet('Name of the new layer', '', 'Create');
+    if (!name) return false;
+    const out = A.moveRows(from, [], rows, copy), cols = A.columnsOf(l.columns, out.to);
+    const item = M.fieldFromLayers(M.freeFieldName(S().ws, g.id, name), { epsg: f.epsg, layers: [{ name, kind: l.kind, columns: cols, features: out.to }] }, 'made here');
+    if (f.category) item.field.category = f.category;
+    if (!copy) updateLayer(fieldId, n, { features: out.from });
+    shapes[item.field.id] = item.shapes;
+    await dbPut('fields', { id: item.field.id, layers: item.shapes });
+    store.set({ shapesVersion: S().shapesVersion + 1 });
+    setWs(M.addFields(S().ws, g.id, [item.field]), { style: true });
+    toast(`${copy ? 'Copied' : 'Moved'} ${what} to the new layer "${item.field.name}".`);
+    return true;
+  }
+  const [toId, toN] = key.split('|'), ti = Number(toN), out = A.moveRows(from, shapes[toId][ti].features, rows, copy);
+  if (!copy) updateLayer(fieldId, n, { features: out.from });
+  updateLayer(toId, ti, { features: out.to, columns: A.columnsOf(S().ws.fields[toId].layers[ti].columns, out.to) });
+  toast(`${copy ? 'Copied' : 'Moved'} ${what} to "${S().ws.fields[toId].name}".`);
+  return true;
+}
+
 /** One action for all ticked fields. */
 async function bulkSheet(ids) {
   if (!ids.length) return;
@@ -644,9 +713,13 @@ async function fieldMenu(id) {
   const f = S().ws.fields[id], g = M.groupOfField(S().ws, id);
   const others = S().ws.groups.filter((x) => x.id !== g.id);
   const key = await ask(f.name, [{ key: 'zoom', label: 'Zoom to' }, { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile, or a package for a tractor or seeder' }, { key: 'rename', label: 'Rename…' },
+    { key: 'table', label: 'Table…', sub: 'Every shape with its label and columns; type in the cells, add columns, find a shape on the map' },
+    { key: 'colour', label: 'Colour…', sub: f.style?.color ? `Its own: ${f.style.color}` : 'Now the colour of its group or category' },
     ...(g.fields.indexOf(id) > 0 && !g.locked ? [{ key: 'up', label: 'Move up', sub: 'Of two layers of a kind, the higher one is drawn on top' }] : []), ...(g.fields.indexOf(id) < g.fields.length - 1 && !g.locked ? [{ key: 'down', label: 'Move down' }] : []),
     ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' }, { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` }, { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
   if (key === 'copy') { await copyFieldsAsk([id], `Copy "${f.name}" to`, g); return; }
+  if (key === 'table') { closeLayerSheet(); openTable(id); return; }
+  if (key === 'colour') { layerColourSheet(id); return; }
   if (key === 'up' || key === 'down') { setWs(M.stepField(S().ws, id, key === 'up' ? -1 : 1), { style: true }); return; }
   if (key === 'export') { closeLayerSheet(); exporter.open(g.id, { fields: [id] }); return; }
   if (key === 'rename') { const name = await nameSheet('Rename the layer', f.name); if (name && name !== f.name) setWs(renameField(S().ws, id, name)); return; }
@@ -704,6 +777,7 @@ function styleSheet(groupId) {
       h('div', { html: prev }),
       seg('Colours', [{ key: 'one', label: 'One colour for everything' }, { key: 'separate', label: 'Separate for plots, lines, points' }], st.mode, (mode) => set({ mode })),
       sep ? null : colours('Colour', st.color, (color) => set({ color }), 'all'),
+      h('div', { class: 'seg' }, h('button', { class: 'chip', 'aria-pressed': String(!!st.unique), id: 'style-unique', onclick: () => set({ unique: !st.unique }) }, 'A colour of its own for every layer'), h('span', { class: 'muted' }, 'Handed out in list order; a layer\'s menu changes its colour')),
       h('h3', { class: 'lab' }, 'Plots'),
       sep ? colours('Plot colour', st.polygon.color, (color) => set({ polygon: { color } }), 'polygon') : null,
       range('Outline width', st.polygon.width, 1, 6, 1, '', (width) => set({ polygon: { width } }), 'polygon-width'),
@@ -747,7 +821,8 @@ function featureSheet(hit) {
   const feat = shapes[hit.fieldId]?.[hit.layer]?.features[hit.index], layer = f.layers[hit.layer], g = M.groupOfField(S().ws, hit.fieldId);
   if (!feat) return;
   const rows = [['Field', f.name], ['Season', g?.name || ''], ['Layer', layer.name], ...Object.entries(feat.attrs || {}).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])];
-  openSheet({ title: feat.label || `${layer.name} ${hit.index + 1}`, body: [h('div', { class: 'tablewrap', 'data-own-touch': true, id: 'feature-table' }, h('table', {}, rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v))))),
+  mapview.setPicked([{ kind: layer.kind, coords: feat.coords, epsg: f.epsg }]);
+  openSheet({ title: feat.label || `${layer.name} ${hit.index + 1}`, onClose: () => { if (!document.querySelector('#at-wrap')) mapview.setPicked(null); }, body: [h('div', { class: 'tablewrap', 'data-own-touch': true, id: 'feature-table' }, h('table', {}, rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v))))),
     !f.trial && layer.kind === 'plots' ? (() => {
       const o = S().ws.outline, is = o && o.fieldId === hit.fieldId && o.layer === hit.layer && o.index === hit.index;
       return h('div', { class: 'row' }, h('button', { class: 'btn', id: 'feature-outline', onclick: () => {
@@ -756,8 +831,9 @@ function featureSheet(hit) {
         toast(is ? 'No field outline is set now.' : 'This shape is the field outline. A trial says which of its plots lie outside it, and can be cut on it.');
       } }, is ? 'Stop using as the field outline' : 'Use as the field outline'));
     })() : null,
+    h('div', { class: 'row' }, h('button', { class: 'btn', id: 'feature-table', onclick: () => { topSheet()?.close(); closeLayerSheet(); openTable(hit.fieldId, hit.layer, { row: hit.index }); } }, 'Open in the table…')),
     f.trial ? h('div', { class: 'row' }, h('button', { class: 'btn', id: 'feature-position', onclick: () => { topSheet()?.close(); trials.positionSheet(hit.fieldId); } }, 'Position of the trial…'))
-      : h('p', { class: 'muted' }, 'Layers from files are shown as they are; they cannot be moved or changed here.')].filter(Boolean) });
+      : h('p', { class: 'muted' }, 'The label and the columns of a shape from a file are changed in the table. Its place on the map is not changed here.')].filter(Boolean) });
 }
 
 function addSheet() {
@@ -907,13 +983,14 @@ async function takeHandedOver() {
 }
 
 const guides = setupGuides({ S, setWs, mapview, toast, ask, confirmSheet, nameSheet, closeLayerSheet });
+const table = setupTable({ S, toast, ask, nameSheet, confirmSheet, shapes: () => shapes, mapview, updateLayer, setLayerStyle, moveShapes });
 const exporter = setupExport({ S, toast, shapes: () => shapes, background: () => S().backgrounds.find((b) => b.id === S().ws.background) || null });   // open(null, {fields, name}) exports fields of several seasons as one set
 const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw });
 images.bind($('#panel'));
 const trials = setupTrials({ openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
-window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv };
+window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

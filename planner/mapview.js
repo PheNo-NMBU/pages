@@ -4,7 +4,7 @@
 import { ensureProjection, projCode, transformer } from './crs.js';
 import { levelScales } from './pyramid.js';
 import { effectiveStyle, labelText, layerVisible, rgba, switchFor } from './model.js';
-import { fieldColor } from './layers.js';
+import { layerColor } from './layers.js';
 import { colourScale, valueOf } from './colorby.js';
 import { nearestSegment, snap } from './guides.js';
 
@@ -379,6 +379,38 @@ export function createMapView(target, cb = {}) {
     scaleCache.set(g.id, sc);
     return sc;
   }
+  /** The colour scale of one layer that is coloured by a column of its own. */
+  function scaleOfField(fieldId, by) {
+    const key = `f:${fieldId}:${by}`;
+    let sc = scaleCache.get(key);
+    if (sc) return sc;
+    const values = [];
+    for (const layer of shapesRef[fieldId] || []) for (const f of layer.features || []) if (!f.removed) values.push(valueOf(f, by));
+    sc = colourScale(values, by);
+    scaleCache.set(key, sc);
+    return sc;
+  }
+  // the selected shapes, drawn over everything else of the layers
+  const pickedSource = new ol.source.Vector();
+  map.addLayer(new ol.layer.Vector({ source: pickedSource, zIndex: 8500, updateWhileInteracting: true, style: (f) => {
+    const t = f.getGeometry().getType();
+    if (t === 'Point') return new ol.style.Style({ image: new ol.style.Circle({ radius: 10, fill: new ol.style.Fill({ color: 'rgba(250,204,21,0.45)' }), stroke: new ol.style.Stroke({ color: '#ca8a04', width: 3 }) }) });
+    return [new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#ffffff', width: 7 }) }), new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#eab308', width: 4 }), fill: t === 'Polygon' ? new ol.style.Fill({ color: 'rgba(250,204,21,0.3)' }) : undefined })];
+  } }));
+  /**
+   * Mark shapes as selected. @param {{kind: string, coords: number[][], epsg: number}[]|null} list
+   * @param {boolean} show bring them into view
+   */
+  function setPicked(list, show = false, cover = [0, 0, 0, 0]) {
+    pickedSource.clear();
+    for (const s of list || []) {
+      const tf = transformer(s.epsg, zone);
+      if (!tf) continue;
+      const c = s.coords.map((p) => tf(p.slice()));
+      pickedSource.addFeature(new ol.Feature(s.kind === 'plots' ? new ol.geom.Polygon([[...c, c[0]]]) : s.kind === 'points' || c.length === 1 ? new ol.geom.Point(c[0]) : new ol.geom.LineString(c)));
+    }
+    if (show && !pickedSource.isEmpty()) { const ex = ol.extent.buffer(pickedSource.getExtent(), 5); fit(ex, true, cover); }
+  }
   function fillStyle(g, colour) {
     const w = g.style.polygon.width, key = `${colour}:${w}`;
     let s = fillCache.get(key);
@@ -476,15 +508,18 @@ export function createMapView(target, cb = {}) {
                 const t = feats[i].label;
                 return t ? textStyle(g, t) : null;
               }
-              const feat = feats[i], cc = fieldColor(ws, ws.fields[fieldId]);   // a field outside the category "plots" is drawn in its category's colour
+              const feat = feats[i], fld = ws.fields[fieldId], fst = fld.style || {};
+              let cc = layerColor(ws, g, fld);   // the layer's own colour, or its category's; null is the colour of its group
+              if (fst.colorBy) cc = scaleOfField(fieldId, fst.colorBy).colourOf(valueOf(feat, fst.colorBy)) || cc;
               if (l.kind === 'plots' && feat.removed) return labelField === fieldId ? removedStyle : null;
               if (shapeOn && l.kind === 'plots') {
-                const by = g.style.colorBy, colour = by ? scaleOf(g).colourOf(valueOf(feat, by)) : null;
+                const by = fst.colorBy ? '' : g.style.colorBy, colour = by ? scaleOf(g).colourOf(valueOf(feat, by)) : null;
                 out.push(colour ? fillStyle(g, colour) : styleFor(g, l.kind, version, cc));
                 if (feat.category && feat.category !== 'research' && by !== 'category') out.push(hatchStyle(effectiveStyle(g, 'plots', cc).stroke));
               } else if (shapeOn) { const s = styleFor(g, l.kind, version, cc); if (s) out.push(s); }
-              if (l.kind === 'plots' && g.types.labels && resolution <= v.labelRes) {
-                const t = labelText(g, feats[i], i);
+              // text: plots by the season's setting or the layer's own; lines and points only when the layer asks for it
+              if (g.types.labels && (l.kind === 'plots' ? resolution <= v.labelRes : !!fst.label)) {
+                const t = labelText(fst.label ? { style: { label: { source: fst.label } } } : g, feats[i], i);
                 if (t) out.push(textStyle(g, t));
               }
               return out.length ? out : null;
@@ -520,7 +555,7 @@ export function createMapView(target, cb = {}) {
   }
 
   return {
-    map, setZone, setBackground, setPosition, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, stopMode,
+    map, setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, stopMode,
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
@@ -529,7 +564,7 @@ export function createMapView(target, cb = {}) {
     /** For checks: what is drawn now. */
     debug: () => ({
       zone, background: background.getVisible(), guides: guideSource.getFeatures().length, mode: mode ? mode.kind + (mode.a ? ':2' : '') : null, frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag } : null,
-      here: hereSource.getFeatures().map((f) => f.get('what')),
+      here: hereSource.getFeatures().map((f) => f.get('what')), picked: pickedSource.getFeatures().length,
       images: [...imageLayers].map(([id, l]) => ({ id, visible: l.getVisible(), opacity: l.getOpacity(), z: l.getZIndex() })), tiles: { ...stats },
       vectors: [...vectorLayers].map(([key, v]) => ({ key, kind: v.kind, visible: v.layer.getVisible(), z: v.layer.getZIndex(), n: v.layer.getSource().getFeatures().length })),
     }),
