@@ -152,3 +152,17 @@ test('order: seasons and layers are sorted and moved, a locked group stays', () 
   assert.equal(M.moveGroup(locked, 'b', 1), locked);
   assert.deepEqual(M.lockGroups(w, false, true).groups.map((g) => !!g.locked), [true, false, true, true]);
 });
+
+test('one layer inside a field is switched off and on again', () => {
+  const g = { id: 'g', name: 'S', visible: true, types: { plots: true, lines: true, ab: true, points: true, labels: true }, fields: ['a'] };
+  const f = { id: 'a', name: 'North', visible: true, layers: [{ name: 'Plots', kind: 'plots', count: 2 }, { name: 'AB', kind: 'ab', count: 1 }] };
+  let ws = { groups: [g], fields: { a: f } };
+  ws = M.toggleLayer(ws, 'a', 1);
+  assert.deepEqual(ws.fields.a.off, [1]);
+  assert.equal(M.layerVisible(ws, g, ws.fields.a, ws.fields.a.layers[1]), false);
+  assert.equal(M.layerVisible(ws, g, ws.fields.a, ws.fields.a.layers[0]), true);
+  ws = M.toggleLayer(ws, 'a', 1);
+  assert.equal('off' in ws.fields.a, false);
+  assert.equal(M.layerVisible(ws, g, ws.fields.a, ws.fields.a.layers[1]), true);
+  assert.equal(M.toggleLayer(ws, 'a', 7), ws);
+});

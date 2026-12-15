@@ -494,6 +494,34 @@ with server() as url, browser() as b:
         page.wait_for_function("window.planner.store.get().ws.groups.filter(g => g.permanent).every(g => g.visible)")
         close_sheets(page)
 
+        # the layers inside a field: opened in the list, one of them switched off on its own
+        P = panel(page, device)
+        if page.evaluate("window.planner.store.get().ws.groups.some(g => window.planner.store.get().expanded.has(g.id))"):
+            page.click(f'{P} [data-act="expand-all"]')
+            page.wait_for_function("window.planner.store.get().expanded.size === 0")
+        page.click(f'{P} [data-act="expand-all"]')
+        page.wait_for_function("window.planner.store.get().expanded.size === window.planner.store.get().ws.groups.length")
+        P = panel(page, device)
+        two = page.evaluate("Object.values(window.planner.store.get().ws.fields).find(f => !f.trial && f.layers.length > 1 && f.layers[1].kind === 'ab').id")
+        ab_before = vis(page, 'ab')
+        page.click(f'{P} [data-act="f-expand"][data-id="{two}"]')
+        page.wait_for_selector(f'{P} .prow.sub2[data-field="{two}"]')
+        assert page.locator(f'{P} .prow.sub2[data-field="{two}"]').count() == 2
+        page.wait_for_timeout(200)
+        shot(page, f'{device}-sublayers')
+        page.click(f'{P} [data-act="fl-toggle"][data-id="{two}|1"]')
+        page.wait_for_function(f"{DEBUG}.vectors.filter(v => v.kind === 'ab' && v.visible).length === {ab_before - 1}")
+        page.click(f'{P} [data-act="fl-toggle"][data-id="{two}|1"]')
+        page.wait_for_function(f"{DEBUG}.vectors.filter(v => v.kind === 'ab' && v.visible).length === {ab_before}")
+        # one tick for every layer of all seasons
+        page.click(f'{P} [data-act="pick-section"][data-id="seasons"]')
+        want = page.evaluate("(() => { const w = window.planner.store.get().ws; return w.groups.filter(g => !g.permanent).flatMap(g => g.fields).length; })()")
+        assert page.evaluate("window.planner.store.get().picked.size") == want and want > 0
+        P = panel(page, device)
+        page.click(f'{P} [data-act="pick-section"][data-id="seasons"]')
+        assert page.evaluate("window.planner.store.get().picked.size") == 0
+        close_sheets(page)
+
         # drawing by hand: an area into a new layer of the permanent group, then a second one straight into the same layer
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
         box = page.locator('#map').bounding_box()

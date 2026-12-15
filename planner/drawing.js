@@ -84,7 +84,7 @@ export function nextLabel(kind, features) {
 // What the user does while a layer is being added to. Looking around, switching things on and off and styling
 // belong to drawing; starting other work ends it. Menus are neither: what is picked from them decides.
 const KEEPS = new Set(['search', 'pick', 'pick-mode', 'pick-all', 'pick-none', 'pick-group', 'g-zoom', 'f-zoom', 'g-expand', 'g-toggle', 'f-toggle', 't-toggle', 'perm-toggle',
-  'i-compact', 'i-toggle', 'i-opacity', 'i-zoom', 'cat-filter', 'g-style', 'g-menu', 'f-menu', 'l-menu', 'lg-menu', 'lg-toggle', 'l-toggle', 'lg-all', 'bg', 'draw', 'draw-done']);
+  'i-compact', 'i-toggle', 'i-opacity', 'i-zoom', 'cat-filter', 'g-style', 'g-menu', 'f-menu', 'l-menu', 'lg-menu', 'lg-toggle', 'l-toggle', 'lg-all', 'bg', 'draw', 'draw-done', 'pick-section', 'expand-all', 'f-expand', 'fl-toggle']);
 const ENDS = new Set(['new-trial', 'new-guide', 'bin', 'bulk', 'order', 'cats-manage', 'zone', 'export', 'import', 'workspace', 'builder', 'table-other', 'remove', 'move', 'copy', 'names-in', 'flight', 'fill', 'stake']);
 /** Does adding to a layer go on after this action? Unknown actions do not end it: better to stay than to drop the user's work mode. */
 export function keepsEditing(act) {

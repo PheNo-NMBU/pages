@@ -163,9 +163,19 @@ export function switchFor(layer) {
   return 'points';
 }
 
+/** Switch one of a field's layers (its plots, its AB lines, ...) off or on; the field itself stays as it is. */
+export function toggleLayer(ws, fieldId, n, on = null) {
+  const f = ws.fields[fieldId];
+  if (!f || !f.layers[n]) return ws;
+  const off = new Set(f.off || []), want = on === null ? off.has(n) : on;
+  if (want) off.delete(n); else off.add(n);
+  const { off: _, ...rest } = f;
+  return { ...ws, fields: { ...ws.fields, [fieldId]: off.size ? { ...rest, off: [...off].sort((a, b) => a - b) } : rest } };
+}
+
 /** Is this layer drawn now? */
 export function layerVisible(ws, group, field, layer) {
-  return !!(group && group.visible && field.visible && group.types[switchFor(layer)]);
+  return !!(group && group.visible && field.visible && group.types[switchFor(layer)] && !(field.off?.length && field.off.includes(field.layers.indexOf(layer))));
 }
 
 export function rgba(hex, opacityPct) {

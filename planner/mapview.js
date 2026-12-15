@@ -545,7 +545,7 @@ export function createMapView(target, cb = {}) {
             vectorLayers.set(key, v);
             map.addLayer(layer);
           }
-          v.layer.setVisible(layerVisible(ws, group, field, l) || (l.kind === 'plots' && group.visible && field.visible && group.types.labels));
+          v.layer.setVisible(layerVisible(ws, group, field, l) || (l.kind === 'plots' && group.visible && field.visible && group.types.labels && !field.off?.includes(n)));
           // seasons higher in the list lie on top; inside a season points lie over lines over plots, and of two layers of a kind the higher one in the list
           v.layer.setZIndex(1000 + (groups.length - gi) * 10 + KIND_ORDER[l.kind] + Math.max(0, 999 - group.fields.indexOf(fieldId)) / 1000);
           if (group.style.colorBy && l.kind === 'plots') v.layer.changed();      // the scale may have changed with another field's values

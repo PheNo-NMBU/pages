@@ -33,11 +33,11 @@ import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satellitePro
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.29.0';
+export const APP_VERSION = '0.30.0';
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
-  ws: M.emptyWorkspace(), images: [], expanded: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, imagesCompact: false, styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
+  ws: M.emptyWorkspace(), images: [], expanded: new Set(), openFields: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, imagesCompact: false, styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
   theme: loadPref('theme', 'device'), size: loadPref('size', 'auto'), motion: loadPref('motion', 'full'),
 });
 const S = () => store.get();
@@ -315,16 +315,23 @@ function panelHtml() {
       const cat = L.categoryOf(ws, f), other = cat.id !== L.DEFAULT_CATEGORY;
       o += `<div class="prow sub${s.selField === id ? ' sel' : ''}" data-field="${esc(id)}">${picking ? `<input type="checkbox" class="ptick" data-act="pick" data-id="${esc(id)}" ${s.picked.has(id) ? 'checked' : ''} aria-label="Tick ${esc(f.name)}">` : ''}${sw(f.visible, 'f-toggle', id, `Show ${f.name}`)}
         <button class="grow" data-act="f-zoom" data-id="${esc(id)}" title="Zoom to this field">${other ? `<i class="swatch" style="background:${esc(cat.color)}"></i>` : ''}<span><div class="pname">${esc(f.name)}${f.trial ? ` <span class="tag">${f.trial.record.final ? 'Trial, final' : 'Trial'}</span>` : ''}</div><div class="psub">${other ? `${esc(cat.name)} · ` : ''}${esc(fieldSub(f))}</div></span></button>
+        ${f.layers.length > 1 ? `<button class="iconbtn" data-act="f-expand" data-id="${esc(id)}" aria-expanded="${s.openFields.has(id)}" aria-label="Show the layers inside ${esc(f.name)}" title="The layers inside it">${CHEVRON}</button>` : ''}
         <button class="iconbtn" data-act="f-menu" data-id="${esc(id)}" aria-label="More for ${esc(f.name)}">⋯</button></div>`;
+      if (f.layers.length > 1 && s.openFields.has(id)) f.layers.forEach((l, n) => {
+        o += `<div class="prow sub2" data-field="${esc(id)}" data-layer="${n}">${sw(!f.off?.includes(n), 'fl-toggle', `${id}|${n}`, `Show ${l.name} of ${f.name}`)}
+          <button class="grow" data-act="fl-table" data-id="${esc(id)}|${n}" title="Open its table"><span><div class="pname">${esc(l.name)}</div><div class="psub">${l.count} ${KIND_NOUN[l.kind]}${l.count === 1 ? '' : 's'}</div></span></button></div>`;
+      });
     }
     if (!g.fields.length) o += '<div class="pnote">Nothing in here yet.</div>';
     return o;
   };
   const seasons = ws.groups.filter((g) => !g.permanent), permanent = ws.groups.filter((g) => g.permanent);
-  out += '<div class="psec"><h3>Seasons</h3><button class="btn small" data-act="order" data-id="seasons" title="Sort and lock the order">Order</button><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>';
+  const sectionTick = (list, key, what) => { const ids = list.flatMap((g) => (filtering ? found.byGroup.get(g.id) || [] : g.fields)); return ids.length ? `<input type="checkbox" class="ptick" data-act="pick-section" data-id="${key}" ${ids.every((id) => s.picked.has(id)) ? 'checked' : ''} aria-label="Tick every layer of ${what}" title="Tick every layer of ${what}">` : ''; };
+  const anyOpen = ws.groups.some((g) => s.expanded.has(g.id));
+  out += `<div class="psec">${sectionTick(seasons, 'seasons', 'all seasons')}<h3>Seasons</h3>${ws.groups.length > 1 ? `<button class="btn small" data-act="expand-all" title="Open or close every season and group in the list">${anyOpen ? 'Close all' : 'Open all'}</button>` : ''}<button class="btn small" data-act="order" data-id="seasons" title="Sort and lock the order">Order</button><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>`;
   if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
   out += seasons.map(groupRows).join('');
-  out += `<div class="psec"><h3>Not tied to a season</h3>${permanent.length ? `<button class="btn small" data-act="perm-toggle" aria-pressed="${permanent.some((g) => g.visible)}" title="Show or hide every group here on the map">${permanent.some((g) => g.visible) ? 'Hide all' : 'Show all'}</button>` : ''}${permanent.length > 1 ? '<button class="btn small" data-act="order" data-id="permanent" title="Sort and lock the order">Order</button>' : ''}<button class="btn small" data-act="draw" id="p-draw" title="Draw an area, a line or a point by hand">Draw</button><button class="btn small" data-act="new-perm">New group</button></div>`;
+  out += `<div class="psec">${sectionTick(permanent, 'permanent', 'the groups not tied to a season')}<h3>Not tied to a season</h3>${permanent.length ? `<button class="btn small" data-act="perm-toggle" aria-pressed="${permanent.some((g) => g.visible)}" title="Show or hide every group here on the map">${permanent.some((g) => g.visible) ? 'Hide all' : 'Show all'}</button>` : ''}${permanent.length > 1 ? '<button class="btn small" data-act="order" data-id="permanent" title="Sort and lock the order">Order</button>' : ''}<button class="btn small" data-act="draw" id="p-draw" title="Draw an area, a line or a point by hand">Draw</button><button class="btn small" data-act="new-perm">New group</button></div>`;
   if (!permanent.length) out += '<div class="pnote">For what stays from year to year: permanent sensors, reference features, larger boundaries. Move or copy fields here from a season.</div>';
   out += permanent.map(groupRows).join('');
   if (filtering && !found.ids.length) out += '<div class="pnote" id="p-nothing">No layer matches the search.</div>';
@@ -409,6 +416,16 @@ async function panelAction(e) {
     for (const k of list) all ? p.delete(k) : p.add(k);
     store.set({ picked: p });
   }
+  else if (act === 'pick-section') {
+    const found = L.findFields(ws, s.query, s.catFilter), list = ws.groups.filter((g) => !!g.permanent === (id === 'permanent')).flatMap((g) => (found.active ? found.byGroup.get(g.id) || [] : g.fields));
+    const p = new Set(s.picked), all = list.every((k) => p.has(k));
+    for (const k of list) all ? p.delete(k) : p.add(k);
+    store.set({ picked: p });
+  }
+  else if (act === 'expand-all') store.set({ expanded: ws.groups.some((g) => s.expanded.has(g.id)) ? new Set() : new Set(ws.groups.map((g) => g.id)) });
+  else if (act === 'f-expand') { const o = new Set(s.openFields); o.has(id) ? o.delete(id) : o.add(id); store.set({ openFields: o }); }
+  else if (act === 'fl-toggle') { const [fid, n] = id.split('|'); setWs(M.toggleLayer(ws, fid, Number(n))); }
+  else if (act === 'fl-table') { const [fid, n] = id.split('|'); closeLayerSheet(); openTable(fid, Number(n)); }
   else if (act === 'g-zoom') { zoomToGroup(id, false); store.set({ expanded: new Set([...S().expanded, id]) }); }
   else if (act === 'perm-toggle') { const on = !ws.groups.some((g) => g.permanent && g.visible); let next = ws; for (const g of ws.groups) if (g.permanent) next = M.toggleGroup(next, g.id, on); setWs(next); }
   else if (act === 'order') orderSheet(id === 'permanent');
@@ -1062,6 +1079,25 @@ function settingsSheet() {
 }
 
 // ---- events and start -----------------------------------------------------------------------------------------------------
+
+// a long press with a finger is a right click: the same menus on a phone
+let pressTimer = 0, pressAt = null, nativeMenu = 0;
+document.addEventListener('contextmenu', (e) => { if (e.isTrusted) { nativeMenu = Date.now(); clearTimeout(pressTimer); } }, true);
+document.addEventListener('touchstart', (e) => {
+  clearTimeout(pressTimer);
+  const t = e.touches.length === 1 ? e.touches[0] : null, el = t && e.target.closest?.('.prow, #map');
+  if (!el || e.target.closest('.draghandle, input, .switch')) return;
+  pressAt = [t.clientX, t.clientY];
+  pressTimer = setTimeout(() => {
+    if (Date.now() - nativeMenu < 900) return;       // the browser made a right click of it itself
+    swallowClick = true;                             // lifting the finger must not also press what lies under it
+    e.target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: pressAt[0], clientY: pressAt[1] }));
+  }, 650);
+}, { passive: true });
+let swallowClick = false;
+document.addEventListener('click', (e) => { if (swallowClick) { swallowClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
+document.addEventListener('touchmove', (e) => { const t = e.touches[0]; if (pressAt && t && Math.hypot(t.clientX - pressAt[0], t.clientY - pressAt[1]) > 10) clearTimeout(pressTimer); }, { passive: true });
+for (const type of ['touchend', 'touchcancel']) document.addEventListener(type, () => { clearTimeout(pressTimer); if (swallowClick) setTimeout(() => { swallowClick = false; }, 400); }, { passive: true });
 
 $('#panel').addEventListener('click', panelAction);
 $('#panel').addEventListener('contextmenu', panelContext);

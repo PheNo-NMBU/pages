@@ -267,3 +267,5 @@ td.fs-edit:hover { background: color-mix(in srgb, var(--accent) 10%, transparent
 .duprow { display: flex; align-items: center; gap: 6px; }
 .duprow .dupname { flex: 1; min-width: 0; }
 .duprow .sub { font-size: .87em; color: var(--muted); }
+.prow.sub2 { min-height: calc(var(--row) * .74); padding-left: calc(var(--ctl) * 1.6); background: color-mix(in srgb, var(--panel) 45%, transparent); font-size: .94em; }
+.psec .ptick { margin-right: 6px; }
