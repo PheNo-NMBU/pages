@@ -619,6 +619,7 @@ export function createMapView(target, cb = {}) {
   function fit(extent, animate = true, cover = [0, 0, 0, 0]) {
     if (!extent) return;
     const size = map.getSize() || [800, 600], pad = Math.round(Math.min(size[0], size[1]) * 0.08);
+    map.getView().cancelAnimations();      // of two zooms in a row the last one counts
     map.getView().fit(extent, { padding: cover.map((c) => c + pad), duration: animate ? 350 : 0, maxZoom: 28 });
   }
 

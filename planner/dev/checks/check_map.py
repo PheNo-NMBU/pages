@@ -738,6 +738,7 @@ with server() as url, browser() as b:
         close_sheets(page)
 
         # misplaced shapes: one at 0, 0 and one in degrees do not drag the zoom out to Africa, and can be put right
+        page.wait_for_timeout(600)      # the zoom to everything that follows a restore is over
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
         op = page.evaluate("Object.values(window.planner.store.get().ws.fields).find(f => f.name === 'Old plots').id")
         page.evaluate(f"(() => {{ const f = window.planner.shapes()['{op}'][0].features; window.planner.updateLayer('{op}', 0, {{ features: [...f, {{ coords: [[0, 0], [0, 0], [0, 0]], label: 'Z', attrs: {{}} }}, {{ coords: [[10.7800, 59.7000], [10.7801, 59.7000], [10.7801, 59.7001]], label: 'D', attrs: {{}} }}] }}); }})()")
