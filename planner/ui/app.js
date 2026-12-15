@@ -35,6 +35,9 @@ import * as Y from '../strays.js';
 import { SNAP_KINDS, snapOptions } from '../snapping.js';
 import { setupTools } from './tools.js';
 import { setupShapeTools } from './shapetools.js';
+import { setupNotes } from './notes.js';
+import { setupPrint } from './print.js';
+import { noteTitle } from '../notes.js';
 import { DRAWN_SOURCE } from '../drawing.js';
 import * as D from '../drawing.js';
 import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
@@ -59,6 +62,7 @@ const mapview = createMapView($('#map'), { onTap: (hit) => { if (hit && !trials.
   // a right click on a shape opens the menu of its layer; on empty map, what can be added
   onMenu: (hit) => { if (!hit) { addSheet(); return; } store.set({ selField: hit.fieldId }); (S().ws.fields[hit.fieldId]?.trial ? trials.trialMenu(hit.fieldId) : fieldMenu(hit.fieldId)); },
   onGuideTap: (id) => guides.guideSheet(id),
+  onNoteTap: (id) => notes.noteSheet(id),
   onImageError: (id) => images.lost(id),
   onFrameEdit: (c) => trials.frame.edit(c), onFramePivot: (c) => trials.frame.pivot(c), onFrameDrag: (c) => trials.frame.live(c) });
 
@@ -389,6 +393,7 @@ function render() {
   mapview.syncImages(s.images.filter((r) => r.status === 'ready'), images.tiles);
   mapview.syncVectors(ws, shapes, s.styleVersion);
   mapview.syncGuides(shownGuides(ws));
+  mapview.syncNotes(shownNotes(ws));
 
   drawLegend();
   const html = panelHtml();
@@ -752,6 +757,15 @@ async function addDrawnField(groupId, name, kind, epsg, feature) {
   if (!ws.zone) ws = { ...ws, zone: epsg };
   setWs(M.addFields(ws, groupId, [item.field]), { style: true });
   return item.field.id;
+}
+
+const shownNoteCache = new WeakMap();
+/** What the map shows of the notes now: null when hidden or none. */
+function shownNotes(ws) {
+  if (ws.notesOff || !ws.notes?.length) return null;
+  let list = shownNoteCache.get(ws.notes);
+  if (!list) { list = ws.notes.map((n) => ({ id: n.id, at: n.at, epsg: n.epsg, title: noteTitle(n.text, 28), done: !!n.done })); shownNoteCache.set(ws.notes, list); }
+  return list;
 }
 
 /** Coordinates of a layer in the map's zone, and back. null when the systems cannot be converted. */
@@ -1464,8 +1478,11 @@ const draw = setupDraw({ S, setWs, store, mapview, toast, ask, shapes: () => sha
 const table = setupTable({ S, toast, ask, nameSheet, confirmSheet, shapes: () => shapes, mapview, updateLayer, setLayerStyle, moveShapes });
 const exporter = setupExport({ S, toast, shapes: () => shapes, background: () => S().backgrounds.find((b) => b.id === S().ws.background) || null });   // open(null, {fields, name}) exports fields of several seasons as one set
 const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw, shiftImage: (id) => mapTools.shiftImage(id), unshiftImage: (id) => mapTools.unshiftImage(id) });
-const mapTools = setupTools({ S, store, mapview, toast, ask, closeLayerSheet, snapSheet, patchImage: (id, patch) => images.patch(id, patch), zoneShapes, outlineRing, keepArea });
+const mapTools = setupTools({ S, store, mapview, toast, ask, closeLayerSheet, snapSheet, patchImage: (id, patch) => images.patch(id, patch), zoneShapes, outlineRing, keepArea, moreTools: () => [...notes.menuItems(), { head: 'Paper' }, { key: 'print', label: 'Print a map…', sub: 'A4 or A3 at a fixed scale such as 1:500, with scale bar, north arrow and legend; or save as PDF' }],
+  runTool: (key) => (key === 'print' ? printer.open() : notes.run(key)) });
 $('#btn-tools').addEventListener('click', () => mapTools.menu());
+const printer = setupPrint({ S, mapview, toast });
+const notes = setupNotes({ S, setWs, mapview, toast, ask, confirmSheet, tools: mapTools, latestSeasonId: () => M.latestSeason(S().ws)?.id });
 const shapeTools = setupShapeTools({ S, mapview, toast, ask, confirmSheet, tools: mapTools, shapes: () => shapes, updateLayer, toZone, fromZone });
 images.bind($('#panel'));
 const backup = setupBackup({ S, toast, confirmSheet, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
@@ -1479,7 +1496,7 @@ store.subscribe(render);
 render();
 const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => whatsNewSheet(RELEASES, 'What is new, release by release'),
   sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
-window.planner = { help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, snapSheet, tools: mapTools, duplicatesSheet, straysSheet, straysOf };
+window.planner = { help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
