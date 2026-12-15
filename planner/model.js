@@ -163,6 +163,44 @@ export function switchFor(layer) {
   return 'points';
 }
 
+/** Protect a season from changes to its layers, or allow them again. */
+export function protectGroup(ws, id, on = null) {
+  return { ...ws, groups: ws.groups.map((g) => { if (g.id !== id) return g; const want = on === null ? !g.protected : on; const { protected: _, ...rest } = g; return want ? { ...rest, protected: true } : rest; }) };
+}
+/**
+ * Would this change touch the layers of a protected season? Returns that season's name, or ''.
+ * Looking is free: switching layers on and off, colours and labels, and the order are not changes to the layers.
+ */
+export function protectedChange(prev, next) {
+  const core = (f) => { if (!f) return ''; const { visible, off, style, category, ...rest } = f; return rest; };
+  for (const pg of prev.groups) {
+    if (!pg.protected) continue;
+    const g = next.groups.find((x) => x.id === pg.id);
+    if (!g) return pg.name;
+    if (!g.protected) continue;                    // it was opened in this very step
+    if (g.fields.length !== pg.fields.length || [...g.fields].sort().join() !== [...pg.fields].sort().join()) return pg.name;
+    for (const id of g.fields) {
+      const a = prev.fields[id], b = next.fields[id];
+      if (a === b) continue;
+      const ca = core(a), cb = core(b);
+      const keys = new Set([...Object.keys(ca), ...Object.keys(cb)]);
+      for (const k of keys) if (ca[k] !== cb[k] && JSON.stringify(ca[k]) !== JSON.stringify(cb[k])) return pg.name;
+    }
+  }
+  return '';
+}
+/** The season new work goes to: the one with the latest year in its name among those open to changes, else the first of them in the list. */
+export function latestSeason(ws) {
+  const open = ws.groups.filter((g) => !g.permanent && !g.protected);
+  let best = null, bestYear = -1;
+  for (const g of open) {
+    const years = [...String(g.name).matchAll(/(?<!\d)(?:(19|20)\d{2}|\d{2})(?!\d)/g)].map((m) => (m[0].length === 4 ? Number(m[0]) : 2000 + Number(m[0])));
+    const y = years.length ? Math.max(...years) : -1;
+    if (y > bestYear) { best = g; bestYear = y; }
+  }
+  return (best || open[0])?.id || null;
+}
+
 /** Switch one of a field's layers (its plots, its AB lines, ...) off or on; the field itself stays as it is. */
 export function toggleLayer(ws, fieldId, n, on = null) {
   const f = ws.fields[fieldId];

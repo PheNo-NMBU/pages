@@ -84,7 +84,7 @@ with server() as url, browser() as b:
 
         # sort by name: numbers and dates in the names are in order, not letter by letter
         page.click(f'{P} [data-act="i-sort"]')
-        assert [t.strip().split('\n')[0] for t in page.locator('.sheet >> nth=-1').locator('.choice').all_inner_texts()] == ['Name, A to Z', 'Name, Z to A', 'Added last, first', 'Added first, first']
+        assert [t.strip().split('\n')[0] for t in page.locator('.sheet >> nth=-1').locator('.choice').all_inner_texts()] == ['Name, A to Z', 'Name, Z to A', 'Date in the name, newest on top', 'Added last, first', 'Added first, first']
         shot(page, f'{device}-sort')
         page.click('.choice[data-key="name"]')
         by_name = ['Akershus.tif', 'Field 2 2026-06-01.tif', 'Field 2 2026-07-15.tif', 'Field 10 2026-06-01.tif']

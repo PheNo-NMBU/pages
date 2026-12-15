@@ -494,6 +494,43 @@ with server() as url, browser() as b:
         page.wait_for_function("window.planner.store.get().ws.groups.filter(g => g.permanent).every(g => g.visible)")
         close_sheets(page)
 
+        # a season that is over is protected: its layers refuse changes, looking stays free
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        pg = page.evaluate("(() => { const w = window.planner.store.get().ws; const g = w.groups.find(g => g.fields.some(id => !w.fields[id].trial)); return { id: g.id, f: g.fields.find(id => !w.fields[id].trial), n: g.fields.length }; })()")
+        page.evaluate("window.planner.store.set({ expanded: new Set(window.planner.store.get().ws.groups.map(g => g.id)) })")
+        P = panel(page, device)
+        page.click(f'{P} [data-act="g-menu"][data-id="{pg["id"]}"]')
+        page.click('.sheet .choice[data-key="protect"]')
+        page.wait_for_function(f"window.planner.store.get().ws.groups.find(g => g.id === '{pg['id']}').protected === true")
+        P = panel(page, device)
+        assert 'Protected' in page.inner_text(f'{P} .prow[data-group="{pg["id"]}"]')
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        old_name = page.evaluate(f"window.planner.store.get().ws.fields['{pg['f']}'].name")
+        page.click(f'{P} [data-act="f-menu"][data-id="{pg["f"]}"]')
+        page.click('.sheet .choice[data-key="rename"]')
+        page.wait_for_selector('.toast.warn >> text=protected from changes')      # refused before anything is asked
+        assert page.locator('#name-input').count() == 0
+        assert page.evaluate(f"window.planner.store.get().ws.fields['{pg['f']}'].name") == old_name
+        assert page.evaluate(f"window.planner.updateLayer('{pg['f']}', 0, {{ features: [] }})") is False
+        close_sheets(page)
+        P = panel(page, device)
+        page.click(f'{P} [data-act="g-menu"][data-id="{pg["id"]}"]')
+        page.click('.sheet .choice[data-key="remove"]')
+        if page.locator('#confirm-yes').count():
+            page.click('#confirm-yes')
+        page.wait_for_timeout(200)
+        assert page.evaluate(f"window.planner.store.get().ws.groups.find(g => g.id === '{pg['id']}').fields.length") == pg['n']
+        close_sheets(page)
+        P = panel(page, device)
+        page.click(f'{P} [data-act="f-toggle"][data-id="{pg["f"]}"]')
+        page.wait_for_function(f"window.planner.store.get().ws.fields['{pg['f']}'].visible === false")
+        page.click(f'{P} [data-act="f-toggle"][data-id="{pg["f"]}"]')
+        page.click(f'{P} [data-act="g-menu"][data-id="{pg["id"]}"]')
+        page.click('.sheet .choice[data-key="protect"]')
+        page.wait_for_function(f"!window.planner.store.get().ws.groups.find(g => g.id === '{pg['id']}').protected")
+        close_sheets(page)
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+
         # the layers inside a field: opened in the list, one of them switched off on its own
         P = panel(page, device)
         if page.evaluate("window.planner.store.get().ws.groups.some(g => window.planner.store.get().expanded.has(g.id))"):
