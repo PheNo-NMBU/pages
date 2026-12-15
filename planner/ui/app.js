@@ -34,7 +34,9 @@ import * as U from '../duplicates.js';
 import * as Y from '../strays.js';
 import { SNAP_KINDS, snapOptions } from '../snapping.js';
 import { setupTools } from './tools.js';
+import { setupShapeTools } from './shapetools.js';
 import { DRAWN_SOURCE } from '../drawing.js';
+import * as D from '../drawing.js';
 import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
@@ -103,7 +105,8 @@ function nameSheet(title, initial, saveLabel = 'Save', allowEmpty = false) {
     let result = null;
     const input = h('input', { class: 'textfield', type: 'text', value: initial, maxlength: allowEmpty ? '250' : '60', 'aria-label': title, id: 'name-input' });
     const done = () => { result = input.value.trim() || (allowEmpty ? '' : null); sheet.close(); };
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(); });
+    // without preventDefault the key would also press the button that gets the focus back when the sheet closes
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } });
     const sheet = openSheet({ title, onClose: () => resolve(result), body: input,
       foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'name-save', onclick: done }, saveLabel)] });
     input.focus(); input.select();
@@ -751,6 +754,68 @@ async function addDrawnField(groupId, name, kind, epsg, feature) {
   return item.field.id;
 }
 
+/** Coordinates of a layer in the map's zone, and back. null when the systems cannot be converted. */
+function toZone(fieldId, coords) {
+  const f = S().ws.fields[fieldId], tf = f && transformer(f.epsg, S().ws.zone || f.epsg);
+  return tf ? coords.map((p) => tf(p.slice())) : null;
+}
+function fromZone(fieldId, coords) {
+  const f = S().ws.fields[fieldId], tf = f && transformer(S().ws.zone || f.epsg, f.epsg);
+  return tf ? coords.map((p) => tf(p.slice())) : null;
+}
+
+/**
+ * Every shape, in the map's zone, for tools that measure and compare.
+ * @param o {{groupIds?: string[], kinds?: string[], visibleOnly?: boolean, skipField?: string}}
+ */
+function zoneShapes(o = {}) {
+  const ws = S().ws, out = [];
+  for (const g of ws.groups) {
+    if (o.groupIds && !o.groupIds.includes(g.id)) continue;
+    for (const fid of g.fields) {
+      const f = ws.fields[fid];
+      if (!f || fid === o.skipField) continue;
+      const tf = transformer(f.epsg, ws.zone || f.epsg);
+      if (!tf) continue;
+      (shapes[fid] || []).forEach((layer, n) => {
+        const l = f.layers[n];
+        if (!l || l.kind === 'labels' || (o.kinds && !o.kinds.includes(l.kind)) || (o.visibleOnly && !M.layerVisible(ws, g, f, l))) return;
+        layer.features.forEach((ft, i) => {
+          if (ft.removed || !ft.coords?.length) return;
+          out.push({ fieldId: fid, n, i, kind: l.kind === 'ab' ? 'lines' : l.kind, coords: ft.coords.map((p) => tf(p.slice())), label: ft.label || '', category: ft.category || '', season: g.name, groupId: g.id, fieldName: f.name });
+        });
+      });
+    }
+  }
+  return out;
+}
+
+/** A zone around all shapes of a layer. */
+function zoneAroundField(fieldId) {
+  const list = zoneShapes({ skipField: null }).filter((x) => x.fieldId === fieldId).map((x) => ({ kind: x.kind, coords: x.coords }));
+  if (!list.length) { toast('This layer has no shapes to put a zone around.'); return; }
+  mapTools.buffer(list, `"${S().ws.fields[fieldId].name}"`, fieldId);
+}
+
+/** The field outline in the map's zone, or null. */
+function outlineRing() {
+  const o = S().ws.outline, ft = o && shapes[o.fieldId]?.[o.layer]?.features[o.index];
+  return ft && ft.coords.length >= 3 ? toZone(o.fieldId, ft.coords) : null;
+}
+
+/** Keep an area that a tool made (in the map's zone) as a new layer. */
+async function keepArea(ring, name) {
+  const open = S().ws.groups.filter((g) => !g.protected);
+  if (!open.length) { toast('Every group is protected; make a new group to keep it in.', 'warn'); return null; }
+  const gid = open.length === 1 ? open[0].id : await ask('Keep it in which group?', open.map((g) => ({ key: g.id, label: g.name, sub: g.permanent ? 'Not tied to a season' : '' })), (open.find((g) => g.permanent) || open[0]).id);
+  if (!gid) return null;
+  const label = await nameSheet('Name of the new layer', name, 'Keep');
+  if (!label) return null;
+  const id = await addDrawnField(gid, label, 'plots', S().ws.zone, D.newFeature('plots', ring, label));
+  if (id) toast(`Kept as the layer "${S().ws.fields[id]?.name || label}".`);
+  return id;
+}
+
 async function openTable(fieldId, n = null, start = {}) {
   const f = S().ws.fields[fieldId];
   if (!f) return;
@@ -883,9 +948,11 @@ async function fieldMenu(id) {
     ...(f.layers.some((l) => ['plots', 'lines', 'points'].includes(l.kind)) ? [{ key: 'draw', label: 'Add shapes by hand…', sub: 'Draw more of what this layer holds; they are added to it until you press Done' }] : []),
     ...(straysOf(id).length ? [{ key: 'strays', label: 'Misplaced shapes…', sub: straysOf(id).map((x) => Y.straysText(x.found, x.total)).join(' ') }] : []),
     { key: 'colour', label: 'Colour…', sub: f.style?.color ? `Its own: ${f.style.color}` : 'Now the colour of its group or category' },
+    { key: 'zone', label: 'Zone around it…', sub: 'A zone of a set width around all its shapes, and what else comes into it' },
     ...(g.fields.indexOf(id) > 0 && !g.locked ? [{ key: 'up', label: 'Move up', sub: 'Of two layers of a kind, the higher one is drawn on top' }] : []), ...(g.fields.indexOf(id) < g.fields.length - 1 && !g.locked ? [{ key: 'down', label: 'Move down' }] : []),
     ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' }, { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` }, { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
   if (key === 'copy') { await copyFieldsAsk([id], `Copy "${f.name}" to`, g); return; }
+  if (key === 'zone') { closeLayerSheet(); zoneAroundField(id); return; }
   if (key && g.protected && !['zoom', 'export', 'table', 'colour', 'copy', 'details', 'category', 'strays'].includes(key)) { tellProtected(g.name); return; }
   if (key === 'draw') { draw.editLayer(id); return; }
   if (key && !['zoom', 'colour', 'details', 'category', 'rename', 'up', 'down'].includes(key) && !(key === 'table' && draw.editing()?.fieldId === id)) draw.noteAction(key === 'table' ? 'table-other' : key);
@@ -1146,6 +1213,17 @@ function featureSheet(hit) {
       if (how === 'colour') { setLayerStyle(hit.fieldId, { colorBy: `attr:${col}` }); return; }
       if (how && await moveShapes(hit.fieldId, n, rows, how === 'copy')) { mapview.setPicked(null); close(); }
     }) : null,
+    tool('feature-zone', 'Zone around it…', async () => {
+      const k = await ask('Zone around what?', [{ key: 'one', label: 'This shape' }, { key: 'layer', label: `All of "${f.name}"`, sub: 'One zone around all its shapes together' }]);
+      if (!k) return;
+      close();
+      const kindNow = layer.kind === 'ab' ? 'lines' : layer.kind;
+      if (k === 'one') { const zc = toZone(hit.fieldId, where()[hit.index].coords); if (zc) mapTools.buffer([{ kind: kindNow, coords: zc }], `"${feat.label || layer.name}"`, hit.fieldId); }
+      else zoneAroundField(hit.fieldId);
+    }),
+    editable && ['plots', 'lines'].includes(layer.kind) ? tool('feature-offset', 'Offset copy…', () => { close(); shapeTools.offsetSheet(hit.fieldId, n, hit.index); }) : null,
+    editable && ['plots', 'lines'].includes(layer.kind) ? tool('feature-split', layer.kind === 'plots' ? 'Cut with a line…' : 'Cut the line…', () => { close(); shapeTools.split(hit.fieldId, n, hit.index); }) : null,
+    editable && ['plots', 'lines'].includes(layer.kind) ? tool('feature-merge', 'Join with a neighbour…', () => { close(); shapeTools.merge(hit.fieldId, n, hit.index); }) : null,
     movable || (editable && f.source === DRAWN_SOURCE) ? tool('feature-remove', 'Delete…', async () => {
       if (!(await confirmSheet('Delete this shape?', 'It leaves its layer in this app. The file it came from is not touched.', 'Delete'))) return;
       updateLayer(hit.fieldId, n, { features: where().filter((_, i) => i !== hit.index) });
@@ -1385,9 +1463,10 @@ mapview.setSnap(loadPref('snap', null));
 const draw = setupDraw({ S, setWs, store, mapview, toast, ask, shapes: () => shapes, updateLayer, addDrawnField, closeLayerSheet, snapSheet });
 const table = setupTable({ S, toast, ask, nameSheet, confirmSheet, shapes: () => shapes, mapview, updateLayer, setLayerStyle, moveShapes });
 const exporter = setupExport({ S, toast, shapes: () => shapes, background: () => S().backgrounds.find((b) => b.id === S().ws.background) || null });   // open(null, {fields, name}) exports fields of several seasons as one set
-const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw, shiftImage: (id) => tools.shiftImage(id), unshiftImage: (id) => tools.unshiftImage(id) });
-const tools = setupTools({ S, store, mapview, toast, ask, closeLayerSheet, snapSheet, patchImage: (id, patch) => images.patch(id, patch) });
-$('#btn-tools').addEventListener('click', () => tools.menu());
+const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw, shiftImage: (id) => mapTools.shiftImage(id), unshiftImage: (id) => mapTools.unshiftImage(id) });
+const mapTools = setupTools({ S, store, mapview, toast, ask, closeLayerSheet, snapSheet, patchImage: (id, patch) => images.patch(id, patch), zoneShapes, outlineRing, keepArea });
+$('#btn-tools').addEventListener('click', () => mapTools.menu());
+const shapeTools = setupShapeTools({ S, mapview, toast, ask, confirmSheet, tools: mapTools, shapes: () => shapes, updateLayer, toZone, fromZone });
 images.bind($('#panel'));
 const backup = setupBackup({ S, toast, confirmSheet, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
   prefs: () => { const sat = loadPref('satellite', null); return { theme: S().theme, size: S().size, motion: S().motion, ...(sat ? { satellite: { ...sat, key: '' } } : {}) }; },
@@ -1400,7 +1479,7 @@ store.subscribe(render);
 render();
 const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => whatsNewSheet(RELEASES, 'What is new, release by release'),
   sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
-window.planner = { help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, snapSheet, tools, duplicatesSheet, straysSheet, straysOf };
+window.planner = { help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, snapSheet, tools: mapTools, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

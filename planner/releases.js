@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.40.0', date: '2026-12-15T22:30:00Z', items: [
+    { text: 'A layer\'s table has Select by rule: tick the rows where, for example, yield is more than 4.5 and variety is one of A, B.', guide: 'tidy' },
+    { text: 'Tap a shape for Zone around it, Offset copy, Cut with a line and Join with a neighbour.', guide: 'place' },
+    { text: 'Tools has How many plots fit, Check overlaps against each other and the field outline, and Ground under plots per season.', guide: 'place' },
+  ] },
   { version: '0.38.0', date: '2026-12-15T21:30:00Z', items: [
     { text: 'The ruler button on the map opens Tools: measure a distance with its direction, or an area in square metres and decares.', guide: 'place' },
     { text: 'Tools also reads the coordinates of a tapped point, and goes to coordinates you type or paste.', guide: 'place' },

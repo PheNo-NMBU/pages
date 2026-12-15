@@ -322,3 +322,11 @@ a.btn.help { text-decoration: none; font-weight: 700; }
 body.bars-away .modebar { visibility: hidden; }
 .mapbtn.second { top: calc(var(--gap) + var(--ctl) * 3 + 22px); }
 .warnline { color: var(--warn, #b45309); }
+.rulerow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.rulerow .textfield { flex: 1 1 8em; min-width: 0; width: auto; }
+#rule-list .seg { margin-bottom: 6px; }
+#rule-foot { flex-wrap: wrap; gap: 8px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(11em, 1fr)); gap: 0 12px; }
+.result { font-weight: 600; margin-top: 8px; }
+td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#sown-table th, #sown-table td { padding: 6px 8px; }

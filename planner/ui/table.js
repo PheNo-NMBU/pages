@@ -5,8 +5,10 @@
 import { h } from '../../mgis2x/ui/dom.js';
 import { chooseFrom, openSheet } from '../../mgis2x/ui/sheet.js';
 import * as A from '../attrs.js';
+import * as R from '../rules.js';
 
 const PAGE = 200;
+const lastRules = new Map();      // layer -> the rule used last, so it can be changed and used again
 
 /**
  * @param app {S, toast, ask, nameSheet, confirmSheet, shapes, mapview, updateLayer, setLayerStyle, layerTargets, moveShapes}
@@ -28,8 +30,10 @@ export function setupTable(app) {
     const moveBtn = h('button', { class: 'btn small', id: 'at-move', hidden: true, onclick: () => moveTicked(false) }, 'Move to a layer…');
     const copyBtn = h('button', { class: 'btn small', id: 'at-copy', hidden: true, onclick: () => moveTicked(true) }, 'Copy to a layer…');
     const fillBtn = h('button', { class: 'btn small', id: 'at-fill', hidden: true, onclick: fillTicked }, 'Set a value…');
+    const ruleBtn = h('button', { class: 'btn small', id: 'at-rule', title: 'Tick the rows that meet a rule, such as yield more than 4.5', onclick: ruleSheet }, 'Select by rule…');
+    const showBtn = h('button', { class: 'btn small', id: 'at-show', hidden: true, onclick: () => markTicked(true) }, 'Show ticked on the map');
     const sheet = openSheet({ title: `${field0.name}: ${field0.layers[n].name}`, body: h('div', { class: 'at' },
-      h('div', { class: 'at-bar' }, search, trial ? null : addBtn, fillBtn, moveBtn, copyBtn, count),
+      h('div', { class: 'at-bar' }, search, ruleBtn, trial ? null : addBtn, showBtn, fillBtn, moveBtn, copyBtn, count),
       trial ? h('p', { class: 'muted' }, 'A trial\'s table is worked out from its design. Labels and plot data are changed under "Labels and kinds of plot" and "Change the design" in the trial\'s menu.') : null,
       wrap), onClose: () => mapview.setPicked(null) });
     // docked along the bottom, so the map above stays in view and can be used while the table is open
@@ -98,6 +102,59 @@ export function setupTable(app) {
     }
     const src = (col) => (col === A.LABEL ? 'label' : `attr:${col}`);
 
+    /** Mark every ticked shape on the map. */
+    function markTicked(show) {
+      const { f, l, feats } = now();
+      const list = [...ticked].filter((i) => feats[i]).map((i) => ({ kind: l.kind, coords: feats[i].coords, epsg: f.epsg }));
+      mapview.setPicked(list.length ? list : null, show && list.length > 0, [0, 0, Math.max(0, sheet.el.offsetHeight - (window.innerHeight - (document.querySelector('#map')?.getBoundingClientRect().bottom ?? window.innerHeight))), 0]);
+    }
+
+    /** Tick rows by a rule: one or more conditions on the columns. */
+    function ruleSheet() {
+      const { feats, cols } = now(), all = [A.LABEL, ...cols], key = `${fieldId}:${n}`;
+      const rule = structuredClone(lastRules.get(key) || { all: true, conditions: [{ column: cols[0] || A.LABEL, op: 'eq', value: '', value2: '' }] });
+      const list = h('div', { id: 'rule-list' }), result = h('p', { class: 'muted', id: 'rule-count' }), foot = h('div', { class: 'row', id: 'rule-foot' });
+      const colName = (c) => (c === A.LABEL ? 'label' : c);
+      const valuesHint = (c) => R.OPS.find((o) => o.key === c.op)?.number ? '' : A.valuesOf(now().feats, c.column).filter((v) => v.value !== '').slice(0, 30).map((v) => v.value);
+      function drawRule() {
+        list.replaceChildren(
+          rule.conditions.length > 1 ? h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'How the conditions add up' },
+            h('button', { class: 'chip', role: 'radio', id: 'rule-all', 'aria-checked': String(rule.all !== false), onclick: () => { rule.all = true; drawRule(); } }, 'Every condition holds'),
+            h('button', { class: 'chip', role: 'radio', id: 'rule-any', 'aria-checked': String(rule.all === false), onclick: () => { rule.all = false; drawRule(); } }, 'Any one holds')) : null,
+          ...rule.conditions.map((c, k) => {
+            const op = R.OPS.find((o) => o.key === c.op) || R.OPS[0], dl = `rule-values-${k}`, hints = valuesHint(c);
+            return h('div', { class: 'rulerow', 'data-k': k },
+              h('select', { class: 'textfield', 'aria-label': 'Column', 'data-part': 'column', onchange: (e) => { c.column = e.target.value; drawRule(); } }, all.map((x) => h('option', { value: x, selected: x === c.column }, colName(x)))),
+              h('select', { class: 'textfield', 'aria-label': 'How to compare', 'data-part': 'op', onchange: (e) => { c.op = e.target.value; drawRule(); } }, R.OPS.map((o) => h('option', { value: o.key, selected: o.key === c.op }, o.label))),
+              op.needs >= 1 ? h('input', { class: 'textfield', type: 'text', 'data-part': 'value', value: c.value || '', list: hints.length ? dl : null, inputmode: op.number ? 'decimal' : 'text', placeholder: op.key === 'in' ? 'A, B, C' : op.number ? 'a number' : 'a value', 'aria-label': 'Value', oninput: (e) => { c.value = e.target.value; count(); } }) : null,
+              op.needs === 2 ? h('span', { class: 'muted' }, 'and') : null,
+              op.needs === 2 ? h('input', { class: 'textfield', type: 'text', 'data-part': 'value2', value: c.value2 || '', inputmode: 'decimal', placeholder: 'a number', 'aria-label': 'Other end', oninput: (e) => { c.value2 = e.target.value; count(); } }) : null,
+              hints.length ? h('datalist', { id: dl }, hints.map((v) => h('option', { value: v }))) : null,
+              rule.conditions.length > 1 ? h('button', { class: 'btn icon small', 'aria-label': 'Take this condition away', onclick: () => { rule.conditions.splice(k, 1); drawRule(); } }, '✕') : null);
+          }),
+          h('button', { class: 'btn small', id: 'rule-more', onclick: () => { rule.conditions.push({ column: all[Math.min(1, all.length - 1)], op: 'eq', value: '', value2: '' }); drawRule(); } }, 'Another condition'));
+        count();
+      }
+      function count() {
+        const fs = now().feats, picked = R.rowsMatching(fs, rule), bad = rule.conditions.map(R.conditionProblem).find(Boolean);
+        result.textContent = bad && !picked.length ? bad : `${picked.length} of ${fs.length} row${fs.length === 1 ? '' : 's'} meet${picked.length === 1 ? 's' : ''} this${bad ? ` (one condition is not finished: ${bad})` : ''}.`;
+        result.classList.toggle('warnline', !!bad && !picked.length);
+        const use = (how, label, id, primary = false) => h('button', { class: `btn${primary ? ' primary' : ''}`, id, disabled: !picked.length && how !== 'within' && how !== 'remove', onclick: () => apply(how) }, label);
+        foot.replaceChildren(...[use('new', 'Tick these', 'rule-tick', true), ticked.size ? use('add', 'Add to the ticked', 'rule-add') : null, ticked.size ? use('remove', 'Untick these', 'rule-remove') : null, ticked.size ? use('within', 'Keep only these ticked', 'rule-within') : null].filter(Boolean));
+      }
+      function apply(how) {
+        const picked = R.rowsMatching(now().feats, rule), next = R.combine([...ticked], picked, how);
+        lastRules.set(key, structuredClone(rule));
+        ticked.clear(); for (const i of next) ticked.add(i);
+        filter = ''; search.value = '';
+        sheet2.close(); draw(); markTicked(true);
+        toast(`${next.length} row${next.length === 1 ? '' : 's'} ticked (${R.ruleText(rule)}). They are marked on the map.`);
+      }
+      const sheet2 = openSheet({ title: 'Select by rule', body: [h('p', { class: 'muted' }, 'Tick the rows that meet a rule. Text is compared without case; 4,5 and 4.5 are the same number.'), list, result], foot });
+      drawRule();
+      if (!feats.length) result.textContent = 'This layer has no rows.';
+    }
+
     async function fillTicked() {
       const { feats, cols } = now();
       if (!cols.length) { toast('Make a column first.'); return; }
@@ -120,7 +177,7 @@ export function setupTable(app) {
       const st = f.style || {}, rows = A.filterRows(feats, cols, filter), all = [A.LABEL, ...cols];
       for (const i of [...ticked]) if (i >= feats.length) ticked.delete(i);
       const movable = !trial && l.kind !== 'plots';
-      moveBtn.hidden = copyBtn.hidden = !(movable && ticked.size); fillBtn.hidden = trial || !ticked.size;
+      moveBtn.hidden = copyBtn.hidden = !(movable && ticked.size); fillBtn.hidden = trial || !ticked.size; showBtn.hidden = !ticked.size;
       count.textContent = `${rows.length === feats.length ? feats.length : `${rows.length} of ${feats.length}`} row${feats.length === 1 ? '' : 's'}${ticked.size ? ` · ${ticked.size} ticked` : ''}`;
       const allTicked = rows.length > 0 && rows.every((i) => ticked.has(i));
       const head = h('tr', {}, h('th', { class: 'at-n' }, h('input', { type: 'checkbox', id: 'at-all', checked: allTicked, 'aria-label': 'Tick every row shown', onchange: (e) => { for (const i of rows) e.target.checked ? ticked.add(i) : ticked.delete(i); draw(); } })), h('th', { class: 'at-n' }, '#'),

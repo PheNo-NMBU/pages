@@ -126,7 +126,7 @@ export function setupDraw(app) {
       saved = true;
       sheet.close();
     };
-    for (const el of [nameIn, labelIn]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+    for (const el of [nameIn, labelIn]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
     const sheet = openSheet({ title: fixed ? `New ${k.noun} in "${fixed.label}"` : `Keep this ${k.noun}`, onClose: () => {
       asking = false; bar.style.display = '';
       mapview.setPicked(null);
