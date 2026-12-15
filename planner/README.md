@@ -2,6 +2,8 @@
 
 Field layers and the user's own orthomosaics on one map, grouped by season. Runs in the browser; files are read on the device.
 
+**New to the planner?** Read the [short guide for MiniGIS users](guide.html) ([online](https://pheno-nmbu.github.io/pages/planner/guide.html)): one trial from plan to field, in plain words. `guide.html` and the pictures in `guide/` are the guide; keep it in step when a button is renamed.
+
 Built so far: the map view, the trial builder, and placing a trial by typed position and by turning around a corner. The WINTERSTEIGER and Trimble files follow what MiniGIS writes but have not been tried on a machine.
 
 ## What it does

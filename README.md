@@ -9,6 +9,7 @@ Each tool lives in its own folder and uses only relative links, so it also runs 
 | MGIS2X Manager | <https://pheno-nmbu.github.io/pages/mgis2x/> | [`mgis2x/`](mgis2x/) | Open a MiniGIS `.mgis2x` project, pick layers, export KML for Google My Maps or GeoJSON, or send it to the planner with *On map* |
 | MGIS2X Manager, one file | <https://pheno-nmbu.github.io/pages/mgis2x/mgis2x-offline.html> | [`mgis2x/`](mgis2x/) | The same tool as a single file to save and open without a network |
 | Field planner | <https://pheno-nmbu.github.io/pages/planner/> | [`planner/`](planner/) | Field layers, trials and your own orthomosaics on one map, grouped by season: build and place trials, export for MiniGIS, Google My Maps and field machines (uses modules of `mgis2x/`) |
+| Field planner guide | <https://pheno-nmbu.github.io/pages/planner/guide.html> | [`planner/guide.html`](planner/guide.html) | A short guide to the planner for people who know MiniGIS: build a trial, place it, export for the tractor, set out and check |
 
 Each folder has its own README with what the tool does, what was checked and what was not: [`mgis2x/README.md`](mgis2x/README.md), [`planner/README.md`](planner/README.md).
 
