@@ -12,12 +12,12 @@ import { timeStamp } from '../../mgis2x/exporter.js';
 import { HANDOFF_PARAM, takeHandoff } from '../../mgis2x/handoff.js';
 import * as M from '../model.js';
 import { ImportError, gatherLayerFiles, parseGeoJSON, parseGPX, parseKML, parseShapefile } from '../importers.js';
-import { ZONE_CHOICES, conversionName, datumOf, zoneFor, zoneName } from '../crs.js';
+import { ZONE_CHOICES, conversionName, datumOf, transformer, zoneFor, zoneName } from '../crs.js';
 import { createMapView } from '../mapview.js';
 import { dbAll, dbClear, dbDelete, dbGet, dbPut } from '../db.js';
 import * as T from '../trials.js';
 import { setupGuides } from './guides.js';
-import { toggleGuideGroup, visibleGuides } from '../guides.js';
+import { toggleAllGuides, toggleGuide, toggleGuideGroup, visibleGuides } from '../guides.js';
 import { TractorError, addTractorLines, readZip, tractorLines } from '../tractor.js';
 import { colourScale, sourceName, valueOf } from '../colorby.js';
 import { setupTrials } from './trial.js';
@@ -29,7 +29,7 @@ import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satellitePro
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.26.0';
+export const APP_VERSION = '0.27.0';
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
@@ -246,7 +246,7 @@ const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7
 // the guide lines of the groups that are switched on; the same list for the same workspace, so the map redraws only on a change
 let shownFor = [null, null, []];
 function shownGuides(ws) {
-  if (shownFor[0] !== ws.guides || shownFor[1] !== ws.guidesOff) shownFor = [ws.guides, ws.guidesOff, visibleGuides(ws)];
+  if (shownFor[0] !== ws.guides || shownFor[1] !== ws.guidesOff || shownFor[3] !== ws.guideColors) shownFor = [ws.guides, ws.guidesOff, visibleGuides(ws), ws.guideColors];
   return shownFor[2];
 }
 const sw = (on, act, id, label, extra = '') => `<button class="switch" role="switch" aria-checked="${on}" data-act="${act}" data-id="${esc(id)}" ${extra} aria-label="${esc(label)}"><i></i></button>`;
@@ -402,6 +402,8 @@ async function panelAction(e) {
   else if (act === 'l-menu') guides.guideSheet(id);
   else if (act === 'lg-menu') guides.groupSheet(id);
   else if (act === 'lg-toggle') setWs(toggleGuideGroup(ws, id));
+  else if (act === 'l-toggle') setWs(toggleGuide(ws, id));
+  else if (act === 'lg-all') setWs(toggleAllGuides(ws, !visibleGuides(ws).length));
   else if (act === 'f-zoom') { mapview.fit(mapview.fieldExtent(id)); closeLayerSheet(); }
   else if (images.action(act, id)) return;
   else if (act === 'bg') setWs({ ...ws, background: id });
@@ -820,9 +822,70 @@ function featureSheet(hit) {
   setTimeout(() => { for (const el of document.querySelectorAll('.prow.sel')) el.scrollIntoView({ block: 'nearest' }); }, 30);
   const feat = shapes[hit.fieldId]?.[hit.layer]?.features[hit.index], layer = f.layers[hit.layer], g = M.groupOfField(S().ws, hit.fieldId);
   if (!feat) return;
-  const rows = [['Field', f.name], ['Season', g?.name || ''], ['Layer', layer.name], ...Object.entries(feat.attrs || {}).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])];
+  const editable = !f.trial, n = hit.layer, where = () => shapes[hit.fieldId]?.[n]?.features || [];
   mapview.setPicked([{ kind: layer.kind, coords: feat.coords, epsg: f.epsg }]);
-  openSheet({ title: feat.label || `${layer.name} ${hit.index + 1}`, onClose: () => { if (!document.querySelector('#at-wrap')) mapview.setPicked(null); }, body: [h('div', { class: 'tablewrap', 'data-own-touch': true, id: 'feature-table' }, h('table', {}, rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v))))),
+  // what it measures, in the map's zone
+  const tf = transformer(f.epsg, S().ws.zone || f.epsg), pts = tf ? feat.coords.map((p) => tf(p.slice())) : [];
+  const dist = (a, b2) => Math.hypot(a[0] - b2[0], a[1] - b2[1]);
+  let measure = '';
+  if (layer.kind === 'plots' && pts.length >= 3) {
+    let area = 0, per = 0;
+    pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; area += p[0] * q[1] - q[0] * p[1]; per += dist(p, q); });
+    area = Math.abs(area) / 2;
+    measure = `${area >= 10000 ? `${(area / 10000).toFixed(3)} ha` : `${area.toFixed(1)} m²`} · ${per.toFixed(1)} m around`;
+  } else if (pts.length >= 2) { let len = 0; for (let i = 1; i < pts.length; i++) len += dist(pts[i - 1], pts[i]); measure = `${len.toFixed(2)} m long`; }
+  const tableEl = h('div', { class: 'tablewrap', 'data-own-touch': true, id: 'feature-table' });
+  const drawTable = () => {
+    const ft = where()[hit.index] || feat, cols = A.columnsOf(S().ws.fields[hit.fieldId]?.layers[n]?.columns, [ft]);
+    const fixed = [['Field', f.name], ['Season', g?.name || ''], ['Layer', layer.name]].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v)));
+    const cell = (col, name) => {
+      const td = h('td', { class: editable ? 'fs-edit' : '', 'data-col': col, title: editable ? 'Click to change' : '' }, A.cellText(ft, col) || (editable ? h('span', { class: 'muted' }, 'No value') : ''));
+      if (editable) td.onclick = () => {
+        if (td.querySelector('input')) return;
+        const old = A.cellText(where()[hit.index], col), input = h('input', { class: 'at-input', type: 'text', value: old, 'aria-label': name });
+        let done = false;
+        const end = (keep) => { if (done) return; done = true; if (keep && input.value !== old) updateLayer(hit.fieldId, n, { features: A.setCells(where(), [hit.index], col, input.value) }); drawTable(); };
+        input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); end(true); } else if (e.key === 'Escape') { e.preventDefault(); end(false); } e.stopPropagation(); };
+        input.onblur = () => end(true);
+        td.replaceChildren(input); input.focus(); input.select();
+      };
+      return h('tr', {}, h('th', {}, name), td);
+    };
+    tableEl.replaceChildren(h('table', {}, [...fixed, cell(A.LABEL, 'label'), ...cols.map((c) => cell(c, c))]));
+  };
+  drawTable();
+  const close = () => topSheet()?.close();
+  const movable = editable && layer.kind !== 'plots';
+  const tool = (id, label, fn) => h('button', { class: 'btn small', id, onclick: fn }, label);
+  const tools = [
+    tool('feature-table-open', 'Table…', () => { close(); closeLayerSheet(); openTable(hit.fieldId, n, { row: hit.index }); }),
+    editable ? tool('feature-colour', 'Colour…', async () => {
+      const cur = where()[hit.index]?.color || '';
+      const key = await ask('Colour of this shape', [{ key: '-', label: 'The colour of its layer', sub: cur ? '' : 'as it is now' }, ...L.LAYER_COLOURS.map((c) => ({ key: c, label: c, sub: c === cur ? 'as it is now' : '' }))], cur || '-');
+      if (!key) return;
+      updateLayer(hit.fieldId, n, { features: where().map((x, i) => { if (i !== hit.index) return x; const { color: _, ...rest } = x; return key === '-' ? rest : { ...rest, color: key }; }) });
+    }) : null,
+    movable ? tool('feature-move', 'Move to a layer…', async () => { if (await moveShapes(hit.fieldId, n, [hit.index], false)) { mapview.setPicked(null); close(); } }) : null,
+    movable ? tool('feature-copy', 'Copy to a layer…', async () => { if (await moveShapes(hit.fieldId, n, [hit.index], true)) close(); }) : null,
+    movable ? tool('feature-alike', 'All alike…', async () => {
+      const cols = A.columnsOf(S().ws.fields[hit.fieldId].layers[n].columns, where());
+      if (!cols.length) { toast('This layer has no columns yet. Make one in the table and give the shapes a value.'); return; }
+      const col = await ask('Alike in which column', cols.map((c) => ({ key: c, label: c, sub: `this one: ${A.cellText(where()[hit.index], c) || '(no value)'}` })));
+      if (!col) return;
+      const want = A.cellText(where()[hit.index], col), rows = where().map((x, i) => (A.cellText(x, col) === want ? i : -1)).filter((i) => i >= 0);
+      const how = await ask(`${rows.length} shape${rows.length === 1 ? '' : 's'} with ${col} = ${want || '(no value)'}`, [{ key: 'move', label: 'Move them to a layer…' }, { key: 'copy', label: 'Copy them to a layer…' }, { key: 'colour', label: 'Colour the layer by this column' }]);
+      if (how === 'colour') { setLayerStyle(hit.fieldId, { colorBy: `attr:${col}` }); return; }
+      if (how && await moveShapes(hit.fieldId, n, rows, how === 'copy')) { mapview.setPicked(null); close(); }
+    }) : null,
+    movable ? tool('feature-remove', 'Delete…', async () => {
+      if (!(await confirmSheet('Delete this shape?', 'It leaves its layer in this app. The file it came from is not touched.', 'Delete'))) return;
+      updateLayer(hit.fieldId, n, { features: where().filter((_, i) => i !== hit.index) });
+      mapview.setPicked(null); close();
+    }) : null,
+  ].filter(Boolean);
+  openSheet({ title: feat.label || `${layer.name} ${hit.index + 1}`, onClose: () => { if (!document.querySelector('#at-wrap')) mapview.setPicked(null); }, body: [tableEl,
+    measure ? h('p', { class: 'muted', id: 'feature-measure' }, measure) : null,
+    h('div', { class: 'fs-tools', id: 'feature-tools' }, tools),
     !f.trial && layer.kind === 'plots' ? (() => {
       const o = S().ws.outline, is = o && o.fieldId === hit.fieldId && o.layer === hit.layer && o.index === hit.index;
       return h('div', { class: 'row' }, h('button', { class: 'btn', id: 'feature-outline', onclick: () => {
@@ -831,9 +894,8 @@ function featureSheet(hit) {
         toast(is ? 'No field outline is set now.' : 'This shape is the field outline. A trial says which of its plots lie outside it, and can be cut on it.');
       } }, is ? 'Stop using as the field outline' : 'Use as the field outline'));
     })() : null,
-    h('div', { class: 'row' }, h('button', { class: 'btn', id: 'feature-table', onclick: () => { topSheet()?.close(); closeLayerSheet(); openTable(hit.fieldId, hit.layer, { row: hit.index }); } }, 'Open in the table…')),
     f.trial ? h('div', { class: 'row' }, h('button', { class: 'btn', id: 'feature-position', onclick: () => { topSheet()?.close(); trials.positionSheet(hit.fieldId); } }, 'Position of the trial…'))
-      : h('p', { class: 'muted' }, 'The label and the columns of a shape from a file are changed in the table. Its place on the map is not changed here.')].filter(Boolean) });
+      : h('p', { class: 'muted' }, layer.kind === 'plots' ? 'Click a value to change it. Plots stay with their field; lines and points can go to another layer of the same group.' : 'Click a value to change it. Moving and copying stay inside the group, so nothing leaves its season by accident.')].filter(Boolean) });
 }
 
 function addSheet() {
@@ -990,7 +1052,7 @@ images.bind($('#panel'));
 const trials = setupTrials({ openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
-window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer };
+window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

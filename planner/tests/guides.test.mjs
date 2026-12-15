@@ -61,3 +61,20 @@ test('guide lines in groups: listed together, switched on and off together', asy
   assert.deepEqual(G.ungroupGuides(ws, 'Nord').guides.map((g) => g.group), [undefined, undefined, undefined]);
   assert.deepEqual(G.removeGuideGroup(ws, 'Nord').guides.map((g) => g.id), ['l1']);
 });
+
+test('one line is hidden, lines and groups get colours, everything goes off and on', async () => {
+  const G = await import('../guides.js');
+  let w = { guides: [], guidesOff: [] };
+  w = G.addGuide(w, { a: [0, 0], b: [10, 0] }, 25832, 'A', 'l1', 'Edges');
+  w = G.addGuide(w, { a: [0, 5], b: [10, 5] }, 25832, 'B', 'l2', 'Edges');
+  w = G.addGuide(w, { a: [0, 9], b: [10, 9] }, 25832, 'C', 'l3');
+  assert.deepEqual(G.visibleGuides(w).map((g) => [g.id, g.color]), [['l1', undefined], ['l2', undefined], ['l3', undefined]]);
+  w = G.toggleGuide(w, 'l2');
+  assert.deepEqual(G.visibleGuides(w).map((g) => g.id), ['l1', 'l3']);
+  w = G.setGuideGroupColor(G.setGuideColor(w, 'l1', '#ec4647'), 'Edges', '#257de0');
+  assert.deepEqual(G.visibleGuides(G.toggleGuide(w, 'l2')).map((g) => g.color), ['#ec4647', '#257de0', undefined]);
+  assert.equal(G.guideColor(G.setGuideColor(w, 'l1', ''), w.guides[0]), '#ec4647', 'the old workspace is not changed');
+  const off = G.toggleAllGuides(w, false);
+  assert.equal(G.visibleGuides(off).length, 0);
+  assert.equal(G.visibleGuides(G.toggleAllGuides(off, true)).length, 3, 'the line hidden on its own comes back too');
+});

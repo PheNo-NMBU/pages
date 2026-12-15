@@ -171,7 +171,11 @@ with server() as url, browser() as b:
             return p.mapview.map.getPixelFromCoordinate(mid); })()""")
         page.mouse.click(box['x'] + px[0], box['y'] + px[1])
         page.wait_for_selector('#feature-table')
-        assert 'ENTRY' in page.inner_text('#feature-table') and 'changed in the table' in page.inner_text('.sheet')
+        assert 'ENTRY' in page.inner_text('#feature-table') and 'Click a value to change it' in page.inner_text('.sheet')
+        assert 'm²' in page.inner_text('#feature-measure') and 'm around' in page.inner_text('#feature-measure')
+        assert page.locator('#feature-move').count() == 0, 'a plot is not moved to another layer'
+        page.wait_for_timeout(300)
+        shot(page, f'{device}-feature')
         shot(page, f'{device}-plot')
         close_sheets(page)
 
@@ -443,6 +447,29 @@ with server() as url, browser() as b:
         page.click('#at-wrap tr[data-row="0"] td.at-n input')
         assert page.is_hidden('#at-move'), 'plots stay with their field'
         page.click('.sheet [aria-label="Close"]')
+        # a line shape: its value is changed in place, it gets a colour of its own, and all alike go to another layer
+        edge = page.evaluate("Object.values(window.planner.store.get().ws.fields).find(x => x.name === 'Edge lines').id")
+        page.evaluate("id => { window.planner.updateLayer(id, 0, { features: window.planner.shapes()[id][0].features.map((f, i) => ({ ...f, attrs: { ...f.attrs, kind: i ? 'tram' : 'edge' } })), columns: ['kind'] }); }", edge)
+        page.evaluate("id => { window.planner.featureSheet({ fieldId: id, layer: 0, index: 0 }); }", edge)
+        page.wait_for_selector('#feature-tools #feature-move')
+        assert 'm long' in page.inner_text('#feature-measure')
+        page.click('#feature-table td[data-col="kind"]')
+        page.keyboard.type('border')
+        page.keyboard.press('Enter')
+        page.wait_for_function("id => window.planner.shapes()[id][0].features[0].attrs.kind === 'border'", arg=edge)
+        page.click('#feature-colour')
+        page.click('.choice[data-key="#ec4647"]')
+        page.wait_for_function("id => window.planner.shapes()[id][0].features[0].color === '#ec4647'", arg=edge)
+        page.click('#feature-alike')
+        page.click('.choice[data-key="kind"]')
+        page.click('.choice[data-key="move"]')
+        page.click('.choice[data-key="+new"]')
+        page.fill('#name-input', 'Border lines')
+        page.click('#name-save')
+        page.wait_for_function("Object.values(window.planner.store.get().ws.fields).some(x => x.name === 'Border lines')")
+        assert page.evaluate("id => window.planner.shapes()[id][0].features.length", edge) == 1
+        close_sheets(page)
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
         # a right click on a shape on the map opens the menu of its layer and marks the layer in the list
         page.evaluate("id => window.planner.mapview.fit(window.planner.mapview.fieldExtent(id), false)", fid0)

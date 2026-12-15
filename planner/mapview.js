@@ -150,7 +150,15 @@ export function createMapView(target, cb = {}) {
   const guideSource = new ol.source.Vector(), modeSource = new ol.source.Vector();
   const guideStyles = [new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#ffffff', width: 5 }) }), new ol.style.Style({ stroke: new ol.style.Stroke({ color: GUIDE, width: 2.5 }) }),
     new ol.style.Style({ geometry: (f) => new ol.geom.MultiPoint(f.getGeometry().getCoordinates()), image: new ol.style.Circle({ radius: 4, fill: new ol.style.Fill({ color: GUIDE }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 1.5 }) }) })];
-  const guideLayer = new ol.layer.Vector({ source: guideSource, zIndex: 8000, style: guideStyles });
+  const guideStyleOf = new Map();
+  const guideStyle = (f) => {
+    const c = f.get('color') || GUIDE;
+    if (c === GUIDE) return guideStyles;
+    let s = guideStyleOf.get(c);
+    if (!s) { s = [guideStyles[0], new ol.style.Style({ stroke: new ol.style.Stroke({ color: c, width: 2.5 }) }), new ol.style.Style({ geometry: guideStyles[2].getGeometry(), image: new ol.style.Circle({ radius: 4, fill: new ol.style.Fill({ color: c }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 1.5 }) }) })]; guideStyleOf.set(c, s); }
+    return s;
+  };
+  const guideLayer = new ol.layer.Vector({ source: guideSource, zIndex: 8000, style: guideStyle });
   const modeLayer = new ol.layer.Vector({ source: modeSource, zIndex: 9500, updateWhileInteracting: true, style: (f) => {
     if (f.getGeometry().getType() === 'LineString') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: GUIDE, width: 2.5, lineDash: [6, 6] }) });
     const on = f.get('snapped');
@@ -168,6 +176,7 @@ export function createMapView(target, cb = {}) {
       if (!tf) continue;
       const f = new ol.Feature(new ol.geom.LineString([tf(g.a.slice()), tf(g.b.slice())]));
       f.set('guide', g.id, true);
+      if (g.color) f.set('color', g.color, true);
       guideSource.addFeature(f);
     }
   }
@@ -511,6 +520,7 @@ export function createMapView(target, cb = {}) {
               const feat = feats[i], fld = ws.fields[fieldId], fst = fld.style || {};
               let cc = layerColor(ws, g, fld);   // the layer's own colour, or its category's; null is the colour of its group
               if (fst.colorBy) cc = scaleOfField(fieldId, fst.colorBy).colourOf(valueOf(feat, fst.colorBy)) || cc;
+              if (feat.color) cc = feat.color;      // one shape given a colour of its own
               if (l.kind === 'plots' && feat.removed) return labelField === fieldId ? removedStyle : null;
               if (shapeOn && l.kind === 'plots') {
                 const by = fst.colorBy ? '' : g.style.colorBy, colour = by ? scaleOf(g).colourOf(valueOf(feat, by)) : null;

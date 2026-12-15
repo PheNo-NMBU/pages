@@ -48,7 +48,30 @@ export function guideGroups(ws) {
 /** The guides of the groups that are switched on. */
 export function visibleGuides(ws) {
   const off = new Set(ws.guidesOff || []);
-  return off.size ? (ws.guides || []).filter((g) => !off.has(g.group || '')) : (ws.guides || []);
+  const list = ws.guides || [], colours = ws.guideColors || {};
+  if (!off.size && !list.some((g) => g.off) && !Object.keys(colours).length) return list;
+  // a line without a colour of its own takes its group's; one with neither is left as it is (the usual colour)
+  return list.filter((g) => !g.off && !off.has(g.group || '')).map((g) => (!g.color && colours[g.group || ''] ? { ...g, color: colours[g.group || ''] } : g));
+}
+
+export const GUIDE_COLOUR = '#d97706';
+export const GUIDE_COLOURS = ['#d97706', '#257de0', '#008a17', '#ec4647', '#6a4ce2', '#0e7490', '#be185d', '#111827'];
+/** The colour a line is drawn in: its own, else its group's, else the usual one. */
+export const guideColor = (ws, g) => g.color || ws.guideColors?.[g.group || ''] || GUIDE_COLOUR;
+const mapGuide = (ws, id, fn) => ({ ...ws, guides: (ws.guides || []).map((g) => (g.id === id ? fn(g) : g)) });
+/** Show or hide one line (its group's switch still hides it with the others). */
+export const toggleGuide = (ws, id, on = null) => mapGuide(ws, id, (g) => { const { off: _, ...rest } = g; return (on ?? !!g.off) ? rest : { ...rest, off: true }; });
+/** A colour for one line; an empty one gives it its group's colour again. */
+export const setGuideColor = (ws, id, color) => mapGuide(ws, id, (g) => { const { color: _, ...rest } = g; return color ? { ...rest, color } : rest; });
+/** A colour for every line of a group ('' is the lines in no group) that has none of its own. */
+export function setGuideGroupColor(ws, group, color) {
+  const all = { ...(ws.guideColors || {}) };
+  if (color) all[group] = color; else delete all[group];
+  return { ...ws, guideColors: all };
+}
+/** Switch every line and every group on, or all groups off. */
+export function toggleAllGuides(ws, on) {
+  return { ...ws, guidesOff: on ? [] : [...new Set((ws.guides || []).map((g) => g.group || ''))], guides: on ? (ws.guides || []).map((g) => { const { off: _, ...rest } = g; return rest; }) : ws.guides };
 }
 
 export function setGuideGroup(ws, id, group) {

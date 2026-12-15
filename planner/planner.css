@@ -251,3 +251,8 @@ select.textfield { appearance: auto; }
 .backdrop.dockwrap { background: none; pointer-events: none; align-items: flex-end; justify-content: stretch; padding: 0; }
 .sheet.dock { pointer-events: auto; width: 100%; max-width: 100%; height: 46dvh; max-height: 46dvh; border-radius: var(--radius) var(--radius) 0 0; box-shadow: 0 -6px 24px var(--shade); }
 .sheet.dock .sheet-body { overflow: hidden; display: block; }
+
+/* what can be done with a tapped shape */
+.fs-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+td.fs-edit { cursor: text; }
+td.fs-edit:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
