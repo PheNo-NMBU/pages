@@ -1,6 +1,7 @@
 // Guide lines: drawing one on the map, the list in the panel, a guide's sheet, and picking a line
 // for a trial to lie along. Rules are in ../guides.js; the map work is in ../mapview.js.
 
+import { SNAP_NAMES } from '../snapping.js';
 import { $, esc, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import * as G from '../guides.js';
@@ -13,7 +14,7 @@ export function setupGuides(app) {
   let ending = null;      // what to do when the mode on the map ends without a result
 
   function showBar(text) {
-    bar.replaceChildren(h('span', { id: 'modebar-text' }, text), h('button', { class: 'btn small', id: 'modebar-cancel', onclick: () => stop() }, 'Cancel'));
+    bar.replaceChildren(h('span', { id: 'modebar-text' }, text), app.snapSheet ? h('button', { class: 'btn small', id: 'modebar-snap', title: 'What the point catches on', onclick: () => app.snapSheet() }, 'Snap…') : null, h('button', { class: 'btn small', id: 'modebar-cancel', onclick: () => stop() }, 'Cancel'));
     bar.hidden = false;
     $('#empty')?.setAttribute('hidden', '');      // the welcome card would be in the way of the taps
   }
@@ -23,7 +24,7 @@ export function setupGuides(app) {
     const fn = ending; ending = null;
     fn?.();
   }
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !bar.hidden) { e.preventDefault(); e.stopPropagation(); stop(); } }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !bar.hidden && !document.body.classList.contains('bars-away')) { e.preventDefault(); e.stopPropagation(); stop(); } }, true);
   const zone = () => S().ws.zone || mapview.getZone();
   const add = (line, name = '', group = '') => {
     try {
@@ -37,9 +38,9 @@ export function setupGuides(app) {
   function draw() {
     app.closeLayerSheet();
     stop();
-    showBar('Tap where the line starts. Corners and line ends catch the point.');
+    showBar('Tap where the line starts. It catches on corners, ends, midpoints and lines; Snap sets what.');
     mapview.startDraw({
-      onStage: () => showBar('Tap where the line ends.'),
+      onStage: (_n, _s, kind) => showBar(`${kind && SNAP_NAMES[kind] ? `Start caught: ${SNAP_NAMES[kind]}. ` : ''}Tap where the line ends.`),
       onDone: (a, b) => { bar.hidden = true; ending = null; const g = add({ a, b }); if (g) toast(`${g.name}: ${G.guideText(g)}. Tap it for parallel and right-angle lines.`); },
     });
   }

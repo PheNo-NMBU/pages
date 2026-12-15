@@ -5,6 +5,7 @@ import * as M from '../model.js';
 import * as A from '../attrs.js';
 import * as D from '../drawing.js';
 import { transformer } from '../crs.js';
+import { SNAP_NAMES } from '../snapping.js';
 
 /** @param app {{S, setWs, store, mapview, toast, ask, shapes, updateLayer, addDrawnField, closeLayerSheet}} */
 export function setupDraw(app) {
@@ -16,6 +17,7 @@ export function setupDraw(app) {
   let hint = null;        // {groupId}: where a new layer should go
   let count = 0;          // points of the shape so far
   let asking = false;     // the sheet about a finished shape is open
+  let caught = '';        // what the last point caught on
 
   const layerOf = () => (edit ? S().ws.fields[edit.fieldId]?.layers[edit.n] : null);
   const editName = () => { const f = edit && S().ws.fields[edit.fieldId]; return f ? (f.layers.length > 1 ? `${f.name}: ${f.layers[edit.n].name}` : f.name) : ''; };
@@ -23,20 +25,21 @@ export function setupDraw(app) {
   function showBar() {
     const k = D.kindOf(kind), where = edit ? `Adding to "${editName()}". ` : '';
     const text = kind === 'points' ? `${where}Tap where the point is.`
-      : count === 0 ? `${where}Tap the first ${kind === 'plots' ? 'corner of the area' : 'point of the line'}. Corners and line ends catch the point.`
+      : count === 0 ? `${where}Tap the first ${kind === 'plots' ? 'corner of the area' : 'point of the line'}. It catches on corners, ends, midpoints and lines.`
         : count < k.need ? `${count} point${count === 1 ? '' : 's'}. Tap the next ${kind === 'plots' ? 'corner' : 'point'}.`
           : `${count} points. Tap on, or ${kind === 'plots' ? 'tap the first corner' : 'tap the last point again'} to finish.`;
-    bar.replaceChildren(h('span', { id: 'drawbar-text' }, text),
+    bar.replaceChildren(...[h('span', { id: 'drawbar-text' }, count && SNAP_NAMES[caught] ? `Caught: ${SNAP_NAMES[caught]}. ${text}` : text),
+      app.snapSheet ? h('button', { class: 'btn small', id: 'draw-snap', title: 'What the point catches on', onclick: () => app.snapSheet() }, 'Snap…') : null,
       count ? h('button', { class: 'btn small', id: 'draw-undo', onclick: () => mapview.shapeUndo() }, 'Undo') : null,
       kind !== 'points' && count >= k.need ? h('button', { class: 'btn small primary', id: 'draw-finish', onclick: () => mapview.shapeFinish() }, 'Finish') : null,
-      h('button', { class: 'btn small', id: 'draw-done', onclick: () => stop() }, edit ? 'Done' : 'Cancel'));
+      h('button', { class: 'btn small', id: 'draw-done', onclick: () => stop() }, edit ? 'Done' : 'Cancel')].filter(Boolean));
     bar.hidden = false;
     $('#empty')?.setAttribute('hidden', '');
   }
 
   function begin() {
-    count = 0;
-    mapview.startShape({ kind, onChange: (n) => { count = n; showBar(); }, onDone: finished, onCancel: () => { if (!asking) stop(true, true); } });
+    count = 0; caught = '';
+    mapview.startShape({ kind, onChange: (n, _s, k) => { count = n; caught = k || ''; showBar(); }, onDone: finished, onCancel: () => { if (!asking) stop(true, true); } });
     showBar();
   }
 
@@ -142,7 +145,7 @@ export function setupDraw(app) {
 
   // Escape takes the last point away, then ends the drawing
   document.addEventListener('keydown', (e) => {
-    if (bar.hidden || asking) return;
+    if (bar.hidden || asking || document.body.classList.contains('bars-away')) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (count) mapview.shapeUndo(); else stop(true); }
     else if (e.key === 'Enter' && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement?.tagName || '')) mapview.shapeFinish();
   }, true);

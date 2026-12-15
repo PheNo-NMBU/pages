@@ -32,6 +32,7 @@ import { setupDraw } from './draw.js';
 import { setupBackup } from './backup.js';
 import * as U from '../duplicates.js';
 import * as Y from '../strays.js';
+import { SNAP_KINDS, snapOptions } from '../snapping.js';
 import { DRAWN_SOURCE } from '../drawing.js';
 import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
 import { setupImages } from './images.js';
@@ -945,6 +946,23 @@ function duplicatesSheet() {
     h('p', { class: 'muted' }, 'Shapes count as the same when every corner lies at the same place to the centimetre, whatever the names, labels and columns. A layer copied to another season on purpose shows up here too: leave it.')) });
 }
 
+/** What a point being drawn catches on. Kept in this browser. */
+function snapSheet() {
+  let sheet = null;
+  const draw = () => {
+    const o = mapview.getSnap();
+    const set = (patch) => { const next = snapOptions({ ...o, ...patch }); mapview.setSnap(next); savePref('snap', next); draw(); };
+    const body = [
+      h('div', { class: 'seg' }, h('button', { class: 'chip', id: 'snap-on', 'aria-pressed': String(o.on), onclick: () => set({ on: !o.on }) }, o.on ? 'Catching is on' : 'Catching is off')),
+      h('div', { id: 'snap-kinds' }, SNAP_KINDS.map((k) => h('button', { class: 'choice', role: 'switch', 'aria-checked': String(!!o[k.key]), 'data-key': k.key, disabled: !o.on, onclick: () => set({ [k.key]: !o[k.key] }) },
+        h('span', {}, h('div', {}, `${o[k.key] ? '✓ ' : ''}${k.label}`), h('div', { class: 'sub' }, k.sub))))),
+      h('p', { class: 'muted' }, 'While you draw a guide line, an area, a line or a point, the point jumps to the nearest of these within a finger width, and a small word says what it caught. Of an end, a crossing and a midpoint the nearest wins; these go before an edge, and an edge before a direction.'),
+    ];
+    if (sheet) sheet.body.replaceChildren(...body); else { document.body.classList.add('bars-away'); sheet = openSheet({ title: 'Snap', body, onClose: () => setTimeout(() => document.body.classList.remove('bars-away'), 0) }); }
+  };
+  draw();
+}
+
 // ---- style sheet -------------------------------------------------------------------------------------------------
 
 function seg(label, options, value, onPick) {
@@ -967,10 +985,47 @@ function styleSheet(groupId) {
       return h('div', { class: 'field' }, h('div', { class: 'lab' }, label), h('div', { class: 'rangerow' },
         h('input', { type: 'range', min, max, step, value, id, 'aria-label': label, oninput: (e) => { out.textContent = `${e.target.value}${unit}`; }, onchange: (e) => onSet(Number(e.target.value)) }), out));
     };
-    const e = M.effectiveStyle(g, 'plots'), el = M.effectiveStyle(g, 'lines'), ep = M.effectiveStyle(g, 'points');
+    const e = M.effectiveStyle(g, 'plots'), el = M.effectiveStyle(g, 'lines'), ea = M.effectiveStyle(g, 'ab'), ep = M.effectiveStyle(g, 'points');
+    const dashAttr = (x) => (x.dash ? `stroke-dasharray="${x.dash.join(' ')}" stroke-linecap="${x.cap}"` : '');
+    const ab = { ...M.defaultStyle(st.color).ab, ...st.ab };
+    const typePick = (label, value, onPick, id) => {
+      const cur = M.LINE_TYPES.find((t) => t.key === value) || M.LINE_TYPES[0];
+      return h('div', { class: 'field' }, h('div', { class: 'lab' }, label),
+        h('button', { class: 'btn pick', id, onclick: () => chooseFrom({ title: label, options: M.LINE_TYPES.map((t) => ({ key: t.key, label: t.label })), value: cur.key, onPick }) }, cur.label));
+    };
+    const presets = async () => {
+      const saved = S().ws.stylePresets || [];
+      const key = await ask('Presets', [
+        { key: 'save', label: 'Save this look as a preset…', sub: 'Kept in the workspace: it goes along in its file, the backup and a shared folder, for everyone who opens it' },
+        ...(saved.length ? [{ head: 'Saved' }, ...saved.map((p) => ({ key: `use:${p.id}`, label: p.name }))] : []),
+        { head: 'Comes with the app' }, ...M.BUILT_IN_PRESETS.map((p) => ({ key: `use:${p.id}`, label: p.name, sub: p.sub })),
+        ...(saved.length ? [{ head: 'Tidy' }, { key: 'remove', label: 'Remove a saved preset…' }] : []),
+      ]);
+      if (!key) return;
+      if (key === 'save') {
+        const name = await nameSheet('Name of the preset', g.name, 'Save preset');
+        if (!name) return;
+        setWs(M.saveStylePreset(S().ws, groupId, name));
+        toast(`Saved the preset "${name.trim()}". It travels with the workspace.`);
+      } else if (key === 'remove') {
+        const id = await ask('Remove which preset?', saved.map((p) => ({ key: p.id, label: p.name, danger: true })));
+        if (id) { setWs(M.removeStylePreset(S().ws, id)); toast('Preset removed. Seasons that used it keep their look.'); }
+      } else {
+        const id = key.slice(4), mine = saved.find((p) => p.id === id);
+        let colours = false;
+        if (mine) {
+          const how = await ask(`Use "${mine.name}"`, [{ key: 'keep', label: "Keep this season's colours", sub: 'Takes widths, line types, fill, points and text' }, { key: 'all', label: 'With the colours of the preset' }]);
+          if (!how) return;
+          colours = how === 'all';
+        }
+        if (setWs(M.applyStylePreset(S().ws, groupId, id, colours), { style: true }) !== false) toast('Preset applied.');
+      }
+      draw();
+    };
     const prev = `<svg class="styleprev" viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label="How this season is drawn" id="style-preview">
-      <rect x="20" y="12" width="90" height="40" fill="${e.fill || 'none'}" stroke="${e.stroke}" stroke-width="${e.width}"/>
-      <line x1="140" y1="50" x2="220" y2="14" stroke="${el.stroke}" stroke-width="${el.width}" ${el.dash ? 'stroke-dasharray="8 6"' : ''}/>
+      <rect x="20" y="12" width="90" height="40" fill="${e.fill || 'none'}" stroke="${e.stroke}" stroke-width="${e.width}" ${dashAttr(e)}/>
+      <line x1="130" y1="50" x2="180" y2="14" stroke="${el.stroke}" stroke-width="${el.width}" ${dashAttr(el)}/>
+      <line x1="190" y1="50" x2="240" y2="14" stroke="${ea.stroke}" stroke-width="${ea.width}" ${dashAttr(ea)} id="style-preview-ab"/>
       ${ep.shape === 'square' ? `<rect x="${260 - ep.size / 2}" y="${32 - ep.size / 2}" width="${ep.size}" height="${ep.size}" fill="${ep.fill}"/>`
     : ep.shape === 'triangle' ? `<path d="M260 ${32 - ep.size * 0.7}l${ep.size * 0.6} ${ep.size * 1.1}h-${ep.size * 1.2}z" fill="${ep.fill}"/>` : `<circle cx="260" cy="32" r="${ep.size / 2}" fill="${ep.fill}"/>`}</svg>`;
     const cols = M.labelColumns(S().ws, g);
@@ -979,12 +1034,16 @@ function styleSheet(groupId) {
     const sep = st.mode === 'separate';
     const body = [
       h('div', { html: prev }),
+      h('div', { class: 'row', id: 'style-tools' },
+        h('button', { class: 'btn small', id: 'style-presets', onclick: presets }, 'Presets…'),
+        h('button', { class: 'btn small', id: 'style-reset', title: 'Everything as a new season has it; the colour stays', onclick: () => { if (setWs(M.resetStyle(S().ws, groupId), { style: true }) !== false) toast('Back to the default look. The colour stays.'); draw(); } }, 'Reset to default')),
       seg('Colours', [{ key: 'one', label: 'One colour for everything' }, { key: 'separate', label: 'Separate for plots, lines, points' }], st.mode, (mode) => set({ mode })),
       sep ? null : colours('Colour', st.color, (color) => set({ color }), 'all'),
       h('div', { class: 'seg' }, h('button', { class: 'chip', 'aria-pressed': String(!!st.unique), id: 'style-unique', onclick: () => set({ unique: !st.unique }) }, 'A colour of its own for every layer'), h('span', { class: 'muted' }, 'Handed out in list order; a layer\'s menu changes its colour')),
       h('h3', { class: 'lab' }, 'Plots'),
       sep ? colours('Plot colour', st.polygon.color, (color) => set({ polygon: { color } }), 'polygon') : null,
       range('Outline width', st.polygon.width, 1, 6, 1, '', (width) => set({ polygon: { width } }), 'polygon-width'),
+      typePick('Outline type', M.lineType(st.polygon.dash), (dash) => set({ polygon: { dash } }), 'polygon-dash'),
       h('div', { class: 'seg' }, h('button', { class: 'chip', 'aria-pressed': String(st.polygon.fill), id: 'polygon-fill', onclick: () => set({ polygon: { fill: !st.polygon.fill } }) }, 'Fill')),
       st.polygon.fill ? range('Fill opacity', st.polygon.opacity, 0, 100, 5, ' %', (opacity) => set({ polygon: { opacity } }), 'polygon-opacity') : null,
       (() => {
@@ -997,7 +1056,13 @@ function styleSheet(groupId) {
       h('h3', { class: 'lab' }, 'Lines'),
       sep ? colours('Line colour', st.line.color, (color) => set({ line: { color } }), 'line') : null,
       range('Line width', st.line.width, 1, 6, 1, '', (width) => set({ line: { width } }), 'line-width'),
-      h('div', { class: 'seg' }, h('button', { class: 'chip', 'aria-pressed': String(st.line.dash), id: 'line-dash', onclick: () => set({ line: { dash: !st.line.dash } }) }, 'Dashed'), h('span', { class: 'muted' }, 'AB lines are always dashed')),
+      typePick('Line type', M.lineType(st.line.dash), (dash) => set({ line: { dash } }), 'line-dash'),
+      h('h3', { class: 'lab' }, 'AB lines'),
+      h('div', { class: 'seg' }, h('button', { class: 'chip', 'aria-pressed': String(!ab.color), id: 'ab-auto', onclick: () => set({ ab: { ...ab, color: ab.color ? '' : ea.stroke } }) }, 'A colour apart from the plots'), h('span', { class: 'muted' }, ab.color ? 'Off: the colour below' : 'Worked out from the plot colour')),
+      ab.color ? colours('AB line colour', ab.color, (color) => set({ ab: { ...ab, color } }), 'ab') : null,
+      range('AB line width', ab.width, 1, 6, 1, '', (width) => set({ ab: { ...ab, width } }), 'ab-width'),
+      typePick('AB line type', M.lineType(ab.dash, 'dashed'), (dash) => set({ ab: { ...ab, dash } }), 'ab-dash'),
+      S().ws.groups.length > 1 ? h('div', { class: 'field' }, h('button', { class: 'btn', id: 'style-lines-all', onclick: () => { if (setWs(M.lineTypesToAll(S().ws, groupId), { style: true }) !== false) toast('Every season now has these line types and widths. Colours are untouched; protected seasons are left alone.'); } }, 'Use these line types and widths in every season')) : null,
       h('h3', { class: 'lab' }, 'Points'),
       sep ? colours('Point colour', st.point.color, (color) => set({ point: { color } }), 'point') : null,
       range('Point size', st.point.size, 4, 16, 1, '', (size) => set({ point: { size } }), 'point-size'),
@@ -1116,7 +1181,7 @@ function addSheet() {
     h('div', { class: 'choicehead' }, 'Save and restore'),
     h('button', { class: 'choice', id: 'add-workspace', onclick: act(() => $('#file-workspace').click()) }, h('span', {}, h('div', {}, 'Open a workspace file…'), h('div', { class: 'sub' }, 'Seasons, fields and styles saved from this app'))),
     S().ws.groups.length ? h('button', { class: 'choice', id: 'save-workspace', onclick: act(saveWorkspace) }, h('span', {}, h('div', {}, 'Save a workspace file'), h('div', { class: 'sub' }, 'To keep a copy, or to move to another device'))) : null,
-    h('button', { class: 'choice', id: 'add-backup', onclick: act(() => backup.open()) }, h('span', {}, h('div', {}, 'Backup and restore…'), h('div', { class: 'sub' }, 'Everything with the orthomosaics, into a folder for another computer; and back again')))) });
+    h('button', { class: 'choice', id: 'add-backup', onclick: act(() => backup.open()) }, h('span', {}, h('div', {}, 'Backup and restore…'), h('div', { class: 'sub' }, 'Everything with the orthomosaics, into a folder for another computer or one shared with colleagues; and back again')))) });
 }
 
 /**
@@ -1227,7 +1292,7 @@ function settingsSheet() {
       satelliteSettings(draw),
       h('p', { class: 'note', id: 'storage-note' }, `What is kept for your images takes ${fmtBytes(images.keptBytes())}.` + (space.quota ? ` This browser allows about ${fmtBytes(space.quota)} for all PheNo tools; ${fmtBytes(space.used)} is used.` : '')),
       h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the list of images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
-      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-strays', onclick: () => { sheet.close(); allStraysSheet(); } }, 'Find misplaced shapes…'), h('button', { class: 'btn', id: 'set-doubles', onclick: () => { sheet.close(); duplicatesSheet(); } }, 'Find layers that are here twice…'), h('button', { class: 'btn', id: 'set-backup', onclick: () => { sheet.close(); backup.open(); } }, 'Backup and restore…')),
+      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-snap', onclick: () => { sheet.close(); snapSheet(); } }, 'Snap…'), h('button', { class: 'btn', id: 'set-strays', onclick: () => { sheet.close(); allStraysSheet(); } }, 'Find misplaced shapes…'), h('button', { class: 'btn', id: 'set-doubles', onclick: () => { sheet.close(); duplicatesSheet(); } }, 'Find layers that are here twice…'), h('button', { class: 'btn', id: 'set-backup', onclick: () => { sheet.close(); backup.open(); } }, 'Backup and restore…')),
       h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'guide-link', onclick: () => { sheet.close(); help.open(); } }, 'Help and the guide…')),
       h('h3', { class: 'abouthead' }, 'About'),
       h('p', { id: 'about' }, `Field Trial Planner, version ${APP_VERSION}, released ${releaseTime(RELEASED)}.`),
@@ -1313,6 +1378,7 @@ async function start() {
   if (ws.groups.length || loaded.length) setTimeout(() => mapview.fit(mapview.allExtent(), false), 80);
   await takeHandedOver();
   greetAfterUpdate(ws.groups.length > 0 || loaded.length > 0);
+  backup.checkShared();
 }
 
 // A project sent from MGIS2X Manager with its "On map" button is added as a season.
@@ -1327,8 +1393,9 @@ async function takeHandedOver() {
   await importLayerFiles([new File([item.bytes], item.name)]);
 }
 
-const guides = setupGuides({ S, setWs, mapview, toast, ask, confirmSheet, nameSheet, closeLayerSheet });
-const draw = setupDraw({ S, setWs, store, mapview, toast, ask, shapes: () => shapes, updateLayer, addDrawnField, closeLayerSheet });
+const guides = setupGuides({ S, setWs, mapview, toast, ask, confirmSheet, nameSheet, closeLayerSheet, snapSheet });
+mapview.setSnap(loadPref('snap', null));
+const draw = setupDraw({ S, setWs, store, mapview, toast, ask, shapes: () => shapes, updateLayer, addDrawnField, closeLayerSheet, snapSheet });
 const table = setupTable({ S, toast, ask, nameSheet, confirmSheet, shapes: () => shapes, mapview, updateLayer, setLayerStyle, moveShapes });
 const exporter = setupExport({ S, toast, shapes: () => shapes, background: () => S().backgrounds.find((b) => b.id === S().ws.background) || null });   // open(null, {fields, name}) exports fields of several seasons as one set
 const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw });
@@ -1339,12 +1406,12 @@ const backup = setupBackup({ S, toast, confirmSheet, shapes: () => shapes, image
     for (const k of ['theme', 'size', 'motion']) if (typeof p?.[k] === 'string') { store.set({ [k]: p[k] }); savePref(k, p[k]); }
     if (p?.satellite && !loadPref('satellite', null)) savePref('satellite', { ...p.satellite, key: '' });
   } });
-const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
+const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
 const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => whatsNewSheet(RELEASES, 'What is new, release by release'),
   sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
-window.planner = { help, store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, duplicatesSheet, straysSheet, straysOf };
+window.planner = { help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, snapSheet, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

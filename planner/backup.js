@@ -19,12 +19,14 @@ export function freeFileName(used, name) {
  * The backup as text.
  * @param images the catalogue entries ({name, size, opacity, visible, order, geo, ...}); only what another computer needs is kept
  * @param prefs settings to carry over; keys of map services must not be in here
+ * @param previews image id -> a small picture of it as a data URL (see preview.js); it lets a device without the file show the image
  */
-export function serializeBackup(ws, shapesById, images = [], prefs = {}, app = '', when = new Date()) {
+export function serializeBackup(ws, shapesById, images = [], prefs = {}, app = '', when = new Date(), previews = {}) {
   const used = new Set();
   const list = [...images].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((r, i) => ({
     name: r.name, size: r.size, file: `${IMAGE_DIR}/${freeFileName(used, r.name)}`, opacity: r.opacity ?? 100, visible: r.visible !== false, order: i,
-    ...(r.season ? { season: String(r.season) } : {}), ...(r.geo?.epsg ? { epsg: r.geo.epsg } : {}), ...(r.width ? { width: r.width, height: r.height } : {}) }));
+    ...(r.season ? { season: String(r.season) } : {}),
+    ...(previews[r.id] && r.geo ? { preview: previews[r.id], geo: { epsg: r.geo.epsg, originX: r.geo.originX, originY: r.geo.originY, resX: r.geo.resX, resY: r.geo.resY } } : {}), ...(r.geo?.epsg ? { epsg: r.geo.epsg } : {}), ...(r.width ? { width: r.width, height: r.height } : {}) }));
   return JSON.stringify({ schema: BACKUP_SCHEMA, version: 1, saved: when.toISOString(), app, workspace: JSON.parse(serializeWorkspace(ws, shapesById, when)), images: list, prefs });
 }
 
@@ -60,4 +62,10 @@ export function matchImages(saved, files) {
     found.push({ saved: s, file: left[i] }); left.splice(i, 1);
   }
   return { found, missing };
+}
+
+/** True when a backup saved at `there` is newer than the one saved at `here` (ISO times; an unknown time is never newer). */
+export function newerThan(there, here) {
+  const a = Date.parse(there || ''), b = Date.parse(here || '');
+  return Number.isFinite(a) && (!Number.isFinite(b) || a > b);
 }
