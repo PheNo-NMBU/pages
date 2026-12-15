@@ -396,5 +396,15 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   /** Bytes kept in this browser for all images. */
   const keptBytes = () => S().images.reduce((a, r) => a + (r.bytes || 0) + (r.kept ? r.size : 0), 0);
 
-  return { tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
+  /** The file an image is read from now, or null when it must be chosen again first. For a backup. */
+  const fileOf = async (id) => files.get(id) || (find(id) ? (await findSource(find(id)))?.file : null) || null;
+  /** Give images the opacity, visibility and place in the list a backup holds for them (matched by name and size). */
+  async function restoreSettings(saved) {
+    const key = (r) => `${String(r.name).toLowerCase()}|${r.size}`, by = new Map(saved.map((r) => [key(r), r]));
+    const list = S().images.map((r) => { const b = by.get(key(r)); return b ? { ...r, opacity: b.opacity ?? r.opacity, visible: b.visible !== false, order: b.order ?? r.order } : { ...r, order: (r.order ?? 0) + saved.length }; });
+    list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    await setOrder(list);
+  }
+
+  return { tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
 }

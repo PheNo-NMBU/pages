@@ -653,6 +653,61 @@ with server() as url, browser() as b:
         fields = page.evaluate("Object.values(window.planner.store.get().ws.fields).map(f => [f.name, f.layers.map(l => [l.kind, l.count])])")
         assert len(fields) == before + 2, fields
         assert ['Old plots', [['plots', 3]]] in fields and ['Survey', [['lines', 1], ['points', 1]]] in fields, fields[-2:]
+
+        # the same file again: it is here already, and is not added twice unless asked for
+        nf = len(fields)
+        again = "window.__imp = (async () => { const { writeShapefile } = await import('./trial/export.js'); const sq = (x, y) => [[x, y], [x + 2, y], [x + 2, y + 8], [x, y + 8]]; const s = writeShapefile('polygon', [sq(600003, 6620000), sq(600000, 6620000), sq(600006, 6620000)], [{ name: 'name', type: 'C', width: 8 }], [['B1'], ['B2'], ['B3']]); const prj = new TextEncoder().encode('PROJCS[\"ETRS_1989_UTM_Zone_32N\",GEOGCS[\"GCS_ETRS_1989\"],PROJECTION[\"Transverse_Mercator\"]]'); return planner.importLayerFiles([new File([s.shp], 'Other name.shp'), new File([s.shx], 'Other name.shx'), new File([s.dbf], 'Other name.dbf'), new File([prj], 'Other name.prj')]); })(); 0"
+        page.evaluate(again)
+        page.wait_for_selector('.sheet .choice[data-key="skip"]')
+        assert 'is here already' in page.inner_text('.sheet >> nth=-1') and 'Old plots' in page.inner_text('.sheet >> nth=-1')
+        page.click('.sheet .choice[data-key="skip"]')
+        page.evaluate("window.__imp")
+        assert page.evaluate("Object.keys(window.planner.store.get().ws.fields).length") == nf
+        page.evaluate(again)
+        page.click('.sheet .choice[data-key="all"]')
+        page.wait_for_selector('.sheet .choice >> text=Demo trials 2026')
+        page.click('.sheet .choice >> text=Demo trials 2026')
+        page.evaluate("window.__imp")
+        assert page.evaluate("Object.keys(window.planner.store.get().ws.fields).length") == nf + 1
+        close_sheets(page)
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        # the list of doubles finds the pair, whatever the names, and removes the extra one
+        page.click('#btn-settings')
+        page.click('#set-doubles')
+        page.wait_for_selector('#dup-list .dupset')
+        pair = page.locator('.dupset[data-kind="same"]:has-text("Other name")')
+        assert pair.count() == 1 and 'Old plots' in pair.inner_text() and 'different names' in pair.inner_text(), page.inner_text('#dup-list')
+        page.wait_for_timeout(300)
+        shot(page, f'{device}-doubles')
+        pair.locator('[data-dup="clean"]').click()
+        page.click('#confirm-yes')
+        page.wait_for_function(f"Object.keys(window.planner.store.get().ws.fields).length === {nf}")
+        assert page.locator('.dupset:has-text("Other name")').count() == 0
+        close_sheets(page)
+
+        # a backup to a folder and back: seasons, layers, styles and guide lines return as they were
+        page.evaluate("window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('bk-test', { create: true })")
+        was = page.evaluate("(() => { const w = window.planner.store.get().ws; return { groups: w.groups.map(g => [g.name, g.fields.length, !!g.permanent]), fields: Object.keys(w.fields).length, guides: (w.guides || []).length }; })()")
+        page.click('#btn-add')
+        page.click('#add-backup')
+        page.wait_for_selector('#bk-folder')
+        page.wait_for_timeout(300)
+        shot(page, f'{device}-backup')
+        page.click('#bk-folder')
+        page.wait_for_function("document.querySelector('#bk-status')?.textContent.startsWith('Done')")
+        kept = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('bk-test'); const out = []; for await (const [n, hd] of d.entries()) { const inner = []; for await (const [m] of hd.entries()) inner.push(m); out.push([n, inner]); } return out; })()")
+        assert len(kept) == 1 and kept[0][0].startswith('planner-backup_') and 'planner-backup.json' in kept[0][1], kept
+        close_sheets(page)
+        page.evaluate("(() => { const s = window.planner.store, w = s.get().ws; s.set({ ws: { ...w, groups: w.groups.slice(0, 1), guides: [] } }); })()")
+        page.click('#btn-add')
+        page.click('#add-backup')
+        page.click('#bk-open-folder')
+        page.click('#confirm-yes')
+        page.wait_for_selector('.toast >> text=Restored')
+        now = page.evaluate("(() => { const w = window.planner.store.get().ws; return { groups: w.groups.map(g => [g.name, g.fields.length, !!g.permanent]), fields: Object.keys(w.fields).length, guides: (w.guides || []).length }; })()")
+        assert now == was, (was, now)
+        assert page.evaluate(f"{DEBUG}.vectors.length") > 0
+        close_sheets(page)
         ctx.close()
 
 finish('map', errors)

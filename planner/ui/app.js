@@ -26,12 +26,14 @@ import * as L from '../layers.js';
 import * as A from '../attrs.js';
 import { setupTable } from './table.js';
 import { setupDraw } from './draw.js';
+import { setupBackup } from './backup.js';
+import * as U from '../duplicates.js';
 import { DRAWN_SOURCE } from '../drawing.js';
 import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.28.0';
+export const APP_VERSION = '0.29.0';
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
@@ -121,6 +123,21 @@ function adoptZone(ws, epsg, firstCoord) {
   return ws;
 }
 
+/** Layers that are here already are asked about before they are added a second time. Returns what to add, or null to add nothing. */
+async function withoutDoubles(items) {
+  const hits = U.alreadyHere(S().ws, shapes, items);
+  if (!hits.length) return items;
+  const one = hits.length === 1, first = hits[0];
+  const title = one ? `"${first.name}" is here already` : `${hits.length} of ${items.length} layers are here already`;
+  const where = one ? `The same shapes as "${first.twin.name}" in "${first.twin.group}"` : `Such as "${first.name}": the same shapes as "${first.twin.name}" in "${first.twin.group}"`;
+  const rest = items.length - hits.length;
+  const key = await ask(title, [{ key: 'skip', label: one && !rest ? 'Do not add it again' : rest ? `Add only the ${rest} new one${rest === 1 ? '' : 's'}` : 'Do not add them again', sub: where }, { key: 'all', label: one ? 'Add it anyway' : 'Add all anyway', sub: 'For a copy you mean to change' }]);
+  if (!key) return null;
+  if (key === 'all') return items;
+  const drop = new Set(hits.map((x) => x.index));
+  return items.filter((_, i) => !drop.has(i));
+}
+
 async function addFieldsToGroup(items, groupName, askGroup, toGroupId = null) {
   let ws = S().ws, groupId = toGroupId;
   if (!groupId && askGroup && ws.groups.length) {
@@ -164,8 +181,10 @@ async function importLayerFiles(picked) {
         const project = readProject(file.bytes, name);
         const epsg = await supportedEpsg(project.epsg, name);
         if (!epsg) continue;
-        const items = M.fieldsFromProject(project, epsg, name);
+        let items = M.fieldsFromProject(project, epsg, name);
         if (!items.length) { toast(`${name}: no layers with shapes.`, 'warn'); continue; }
+        items = await withoutDoubles(items);
+        if (!items?.length) continue;
         const g = await addFieldsToGroup(items, project.name || base, false);
         toast(`Added ${items.length} field${items.length === 1 ? '' : 's'} as season "${g.name}".`);
       } else {
@@ -181,6 +200,7 @@ async function importLayerFiles(picked) {
         if (!epsg) continue;
         parsed.epsg = epsg;
         const item = M.fieldFromLayers(base, parsed, name);
+        if (!(await withoutDoubles([item]))?.length) continue;
         const g = await addFieldsToGroup([item], 'Layers', true);
         if (!g) continue;
         const n = item.field.layers.reduce((a, l) => a + l.count, 0);
@@ -226,13 +246,18 @@ function addTrialShapes(ws) {
 async function openWorkspaceText(text) {
   const parsed = M.parseWorkspace(text);
   if (S().ws.groups.length && !(await confirmSheet('Open the workspace file?', 'The seasons and fields shown now are replaced by those in the file. Your images stay.', 'Replace'))) return;
+  await applyWorkspace(parsed);
+  toast(`Workspace opened: ${parsed.workspace.groups.length} season${parsed.workspace.groups.length === 1 ? '' : 's'}.`);
+}
+/** Put a read workspace in the place of what is shown. */
+async function applyWorkspace(parsed) {
+  draw.stop();
   await dbClear('fields');
   shapes = parsed.shapes;
   for (const [id, layers] of Object.entries(shapes)) await dbPut('fields', { id, layers });
   addTrialShapes(parsed.workspace);
   store.set({ shapesVersion: S().shapesVersion + 1, expanded: new Set() });
   setWs(parsed.workspace, { style: true });
-  toast(`Workspace opened: ${parsed.workspace.groups.length} season${parsed.workspace.groups.length === 1 ? '' : 's'}.`);
   setTimeout(() => mapview.fit(mapview.allExtent()), 80);
 }
 
@@ -765,6 +790,38 @@ async function fieldMenu(id) {
   }
 }
 
+/** Layers that are here twice: the same shapes, or one name twice in a season. */
+function duplicatesSheet() {
+  const sets = U.findDuplicates(S().ws, shapes);
+  let sheet = null;
+  const again = () => { sheet.close(); duplicatesSheet(); };
+  const removeFields = async (list) => {
+    for (const x of list) { delete shapes[x.id]; await dbDelete('fields', x.id); }
+    let ws = S().ws;
+    for (const x of list) ws = M.removeField(ws, x.id);
+    setWs(ws);
+  };
+  const body = sets.length ? sets.map((set, i) => {
+    const { keep, drop } = U.extras(set), plain = drop.filter((x) => !x.trial);
+    const title = set.kind === 'same' ? `The same shapes ${set.fields.length} times${set.sameName ? '' : ', under different names'}` : `The name "${set.fields[0].name}" ${set.fields.length} times in "${set.fields[0].group}", with different shapes`;
+    return h('div', { class: 'dupset', 'data-kind': set.kind, 'data-set': String(i) }, h('h4', {}, title),
+      set.fields.map((x) => h('div', { class: 'duprow' }, h('span', { class: 'dupname' }, h('div', {}, x.name), h('div', { class: 'sub' }, `${x.group}, ${x.shapes} shape${x.shapes === 1 ? '' : 's'}${x.trial ? ', a trial made here' : ''}${set.kind === 'same' && x.id === keep.id ? ', kept' : ''}`)),
+        h('button', { class: 'btn small', 'data-dup': 'zoom', onclick: () => { store.set({ selField: x.id, expanded: new Set([...S().expanded, x.groupId]) }); mapview.fit(mapview.fieldExtent(x.id)); } }, 'Show'),
+        x.trial ? null : h('button', { class: 'btn small', 'data-dup': 'remove', 'data-id': x.id, onclick: async () => { if (await confirmSheet('Remove this layer?', `"${x.name}" in "${x.group}" is removed from this app. Files are not touched.`, 'Remove')) { await removeFields([x]); again(); } } }, 'Remove'))),
+      set.kind === 'same' && plain.length ? h('button', { class: 'btn', 'data-dup': 'clean', onclick: async () => {
+        if (!(await confirmSheet(`Remove ${plain.length} double${plain.length === 1 ? '' : 's'}?`, `"${keep.name}" in "${keep.group}" stays. Removed: ${plain.map((x) => `"${x.name}" in "${x.group}"`).join(', ')}.`, 'Remove'))) return;
+        await removeFields(plain); again();
+      } }, `Keep "${keep.name}", remove the other${plain.length === 1 ? '' : ` ${plain.length}`}`) : null,
+      set.kind === 'name' ? h('button', { class: 'btn', 'data-dup': 'number', onclick: () => {
+        let ws = S().ws;
+        for (const x of set.fields.slice(1)) ws = renameField(ws, x.id, M.freeFieldName(ws, x.groupId, x.name));
+        setWs(ws); again();
+      } }, 'Number the names: (2), (3)…') : null);
+  }) : h('p', { id: 'dup-none' }, 'No layer is here twice: no two layers have the same shapes, and no season has one name twice.');
+  sheet = openSheet({ title: sets.length ? `${sets.length} set${sets.length === 1 ? '' : 's'} of doubles` : 'Doubles', body: h('div', { id: 'dup-list' }, body,
+    h('p', { class: 'muted' }, 'Shapes count as the same when every corner lies at the same place to the centimetre, whatever the names, labels and columns. A layer copied to another season on purpose shows up here too: leave it.')) });
+}
+
 // ---- style sheet -------------------------------------------------------------------------------------------------
 
 function seg(label, options, value, onPick) {
@@ -932,6 +989,7 @@ function addSheet() {
     h('button', { class: 'choice', id: 'add-images', onclick: act(() => images.pick()) }, h('span', {}, h('div', {}, 'Orthomosaics…'), h('div', { class: 'sub' }, 'GeoTIFF, 8-bit colour. Shown at full resolution from your file'))),
     h('button', { class: 'choice', id: 'add-workspace', onclick: act(() => $('#file-workspace').click()) }, h('span', {}, h('div', {}, 'Open a workspace file…'), h('div', { class: 'sub' }, 'Seasons, fields and styles saved from this app'))),
     S().ws.groups.length ? h('button', { class: 'choice', id: 'save-workspace', onclick: act(saveWorkspace) }, h('span', {}, h('div', {}, 'Save a workspace file'), h('div', { class: 'sub' }, 'To keep a copy, or to move to another device'))) : null,
+    h('button', { class: 'choice', id: 'add-backup', onclick: act(() => backup.open()) }, h('span', {}, h('div', {}, 'Backup and restore…'), h('div', { class: 'sub' }, 'Everything with the orthomosaics, into a folder for another computer; and back again'))),
     h('button', { class: 'choice', id: 'add-sample', onclick: act(addSample) }, h('span', {}, h('div', {}, 'Try the sample'), h('div', { class: 'sub' }, 'An invented project with four fields')))) });
 }
 
@@ -994,6 +1052,7 @@ function settingsSheet() {
       satelliteSettings(draw),
       h('p', { class: 'note', id: 'storage-note' }, `What is kept for your images takes ${fmtBytes(images.keptBytes())}.` + (space.quota ? ` This browser allows about ${fmtBytes(space.quota)} for all PheNo tools; ${fmtBytes(space.used)} is used.` : '')),
       h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the list of images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
+      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-doubles', onclick: () => { sheet.close(); duplicatesSheet(); } }, 'Find layers that are here twice…'), h('button', { class: 'btn', id: 'set-backup', onclick: () => { sheet.close(); backup.open(); } }, 'Backup and restore…')),
       h('p', {}, h('a', { href: 'guide.html', target: '_blank', rel: 'noopener', id: 'guide-link' }, 'A short guide for MiniGIS users')),
       h('p', { class: 'muted', id: 'about' }, `Field planner ${APP_VERSION}. Map view with layers, seasons and images, and the trial builder.`),
     ];
@@ -1074,10 +1133,16 @@ const table = setupTable({ S, toast, ask, nameSheet, confirmSheet, shapes: () =>
 const exporter = setupExport({ S, toast, shapes: () => shapes, background: () => S().backgrounds.find((b) => b.id === S().ws.background) || null });   // open(null, {fields, name}) exports fields of several seasons as one set
 const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw });
 images.bind($('#panel'));
+const backup = setupBackup({ S, toast, confirmSheet, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
+  prefs: () => { const sat = loadPref('satellite', null); return { theme: S().theme, size: S().size, motion: S().motion, ...(sat ? { satellite: { ...sat, key: '' } } : {}) }; },
+  applyPrefs: (p) => {
+    for (const k of ['theme', 'size', 'motion']) if (typeof p?.[k] === 'string') { store.set({ [k]: p[k] }); savePref(k, p[k]); }
+    if (p?.satellite && !loadPref('satellite', null)) savePref('satellite', { ...p.satellite, key: '' });
+  } });
 const trials = setupTrials({ openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
-window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw };
+window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, duplicatesSheet };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

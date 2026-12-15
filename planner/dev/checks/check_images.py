@@ -444,6 +444,37 @@ with server() as url, browser() as b:
         page.evaluate(f"window.planner.store.set({{ images: {IMAGES}.map((r) => ({{ ...r, visible: true }})) }}); window.planner.mapview.fit(window.planner.mapview.allExtent())")
         page.wait_for_timeout(600)
         shot(page, f'{device}-images-list')
+
+        # a backup to a folder copies the picture files as they are; restoring brings a removed picture back as it was shown
+        if page.evaluate("typeof FileSystemFileHandle !== 'undefined' && 'createWritable' in FileSystemFileHandle.prototype"):
+            clear_toasts(page)
+            page.evaluate("window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('bk-test', { create: true })")
+            pick = page.evaluate(f"(async () => {{ for (const r of {IMAGES}) if (!r.made && await window.planner.images.fileOf(r.id)) return {{ id: r.id, name: r.name, size: r.size }}; return null; }})()")
+            assert pick, 'an image that is read from its file'
+            page.evaluate(f"window.planner.images.setOpacity('{pick['id']}', 40)")
+            page.wait_for_function(f"{IMAGES}.find(r => r.id === '{pick['id']}').opacity === 40")
+            n_img = page.evaluate(f"{IMAGES}.length")
+            page.evaluate("window.planner.backup.open()")
+            page.click('#bk-folder')
+            page.wait_for_function("document.querySelector('#bk-status')?.textContent.startsWith('Done')", timeout=120000)
+            copies = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('bk-test'); for await (const [n, hd] of d.entries()) { const out = {}; const im = await hd.getDirectoryHandle('images'); for await (const [m, fh] of im.entries()) out[m] = (await fh.getFile()).size; return out; } })()")
+            assert copies.get(pick['name']) == pick['size'], (pick, copies)
+            close_sheets(page)
+            P = panel(page, device)
+            page.click(f'{P} .pimg:has-text("{pick["name"]}") [data-act="i-menu"]')
+            page.click('.choice[data-key="remove"]')
+            page.click('#confirm-yes')
+            page.wait_for_function(f"{IMAGES}.length === {n_img - 1}")
+            close_sheets(page)
+            page.evaluate("window.planner.backup.open()")
+            page.click('#bk-open-folder')
+            if page.locator('#confirm-yes').count():
+                page.click('#confirm-yes')
+            page.wait_for_selector('.toast >> text=Restored', timeout=120000)
+            back = page.evaluate(f"{IMAGES}.filter(r => r.name === '{pick['name']}').map(r => [r.size, r.opacity, r.status])")
+            assert back == [[pick['size'], 40, 'ready']], back
+            assert page.evaluate(f"{IMAGES}.length") == n_img, 'pictures that were listed are not added twice'
+            close_sheets(page)
         ctx.close()
 
 # the user's files are exactly as they were

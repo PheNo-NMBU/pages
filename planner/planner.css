@@ -262,3 +262,8 @@ td.fs-edit:hover { background: color-mix(in srgb, var(--accent) 10%, transparent
 .drform #dr-new, .drform #dr-cols { display: grid; gap: 6px; }
 .drform [hidden] { display: none !important; }
 .drlab { font-size: .87em; color: var(--muted); font-weight: 600; margin-top: 4px; }
+.dupset { border-top: 1px solid var(--line, rgba(128,128,128,.3)); padding: 8px 0; display: grid; gap: 6px; }
+.dupset h4 { margin: 0; font-size: 1em; }
+.duprow { display: flex; align-items: center; gap: 6px; }
+.duprow .dupname { flex: 1; min-width: 0; }
+.duprow .sub { font-size: .87em; color: var(--muted); }

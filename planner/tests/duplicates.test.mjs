@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as U from '../duplicates.js';
+import * as B from '../backup.js';
+import { emptyWorkspace, addGroup } from '../model.js';
+
+const sq = (x, y) => [[x, y], [x + 2, y], [x + 2, y + 8], [x, y + 8]];
+const plots = (x) => [{ features: [{ coords: sq(x, 0), label: 'a', attrs: {} }, { coords: sq(x + 3, 0), label: 'b', attrs: {} }] }];
+const meta = [{ name: 'Plots', kind: 'plots', count: 2, columns: [] }];
+const field = (id, name) => ({ id, name, epsg: 25832, visible: true, layers: meta });
+
+test('the signature of shapes ignores names, order, ring start and line direction', () => {
+  const a = U.shapeSignature(25832, plots(100), meta);
+  const turned = [{ features: [{ coords: [...sq(103, 0).slice(2), ...sq(103, 0).slice(0, 2)], label: 'zz' }, { coords: sq(100, 0), label: '' }] }];
+  assert.equal(U.shapeSignature(25832, turned, meta), a);
+  assert.notEqual(U.shapeSignature(25832, plots(100.5), meta), a);
+  assert.notEqual(U.shapeSignature(25833, plots(100), meta), a);
+  assert.equal(U.shapeSignature(25832, plots(100.001), meta), a, 'a millimetre is no difference');
+  const line = (c) => U.shapeSignature(25832, [{ features: [{ coords: c }] }], [{ kind: 'lines' }]);
+  assert.equal(line([[0, 0], [5, 5], [9, 0]]), line([[9, 0], [5, 5], [0, 0]]));
+  assert.equal(line([[0, 0], [5, 5]]), U.shapeSignature(25832, [{ features: [{ coords: [[0, 0], [5, 5]] }] }], [{ kind: 'ab' }]));
+  assert.equal(U.shapeSignature(25832, [{ features: [] }], meta), '');
+});
+
+test('doubles are found: same shapes under other names, and one name twice in a season', () => {
+  const ws = { groups: [{ id: 'g1', name: '2025', fields: ['a', 'b', 'c'] }, { id: 'g2', name: '2026', fields: ['d', 'e'] }],
+    fields: { a: field('a', 'North'), b: field('b', 'north '), c: field('c', 'South'), d: field('d', 'North copy'), e: field('e', 'East') } };
+  const shapes = { a: plots(100), b: plots(300), c: plots(500), d: plots(100), e: plots(700) };
+  const sets = U.findDuplicates(ws, shapes);
+  assert.equal(sets.length, 2);
+  const same = sets.find((s) => s.kind === 'same'), name = sets.find((s) => s.kind === 'name');
+  assert.deepEqual(same.fields.map((f) => f.id), ['a', 'd']); assert.equal(same.sameName, false); assert.equal(same.sameGroup, false);
+  assert.deepEqual(name.fields.map((f) => f.id), ['a', 'b']);
+  assert.deepEqual(U.extras(same).drop.map((f) => f.id), ['d']);
+  // the same name and the same shapes is one set, not two
+  const two = U.findDuplicates({ groups: [{ id: 'g', name: 'S', fields: ['a', 'b'] }], fields: { a: field('a', 'N'), b: field('b', 'N') } }, { a: plots(1), b: plots(1) });
+  assert.equal(two.length, 1); assert.equal(two[0].kind, 'same'); assert.equal(two[0].sameName, true);
+});
+
+test('layers about to be added that are here already', () => {
+  const ws = { groups: [{ id: 'g1', name: '2025', fields: ['a'] }], fields: { a: field('a', 'North') } };
+  const items = [{ field: field('x', 'Anything'), shapes: plots(100) }, { field: field('y', 'New'), shapes: plots(900) }];
+  const hit = U.alreadyHere(ws, { a: plots(100) }, items);
+  assert.deepEqual(hit, [{ index: 0, name: 'Anything', twin: { id: 'a', name: 'North', group: '2025' } }]);
+});
+
+test('a backup carries the workspace, the image list and the settings, and reads back', () => {
+  let ws = addGroup(emptyWorkspace(), '2025', 'g1');
+  ws = { ...ws, zone: 25832, groups: [{ ...ws.groups[0], fields: ['a'] }], fields: { a: field('a', 'North') } };
+  const images = [{ id: 'i2', name: 'b.tif', size: 20, order: 1, opacity: 60, visible: false, geo: { epsg: 25832 }, handle: {}, width: 10, height: 5 }, { id: 'i1', name: 'b.tif', size: 10, order: 0 }];
+  const text = B.serializeBackup(ws, { a: plots(100) }, images, { theme: 'dark' }, '0.29.0', new Date('2026-12-15T10:00:00Z'));
+  assert.ok(!text.includes('handle'));
+  const back = B.parseBackup(text);
+  assert.equal(back.plain, false); assert.equal(back.workspace.groups[0].name, '2025'); assert.deepEqual(back.shapes.a, plots(100));
+  assert.deepEqual(back.images.map((r) => [r.name, r.size, r.file, r.opacity, r.visible, r.order]), [['b.tif', 10, 'images/b.tif', 100, true, 0], ['b.tif', 20, 'images/b (2).tif', 60, false, 1]]);
+  assert.deepEqual(back.prefs, { theme: 'dark' });
+  assert.throws(() => B.parseBackup('{"x":1}'), /not a workspace file/);
+  assert.throws(() => B.parseBackup('nope'), /not a backup/);
+  const m = B.matchImages(back.images, [{ name: 'B (2).tif', size: 20 }, { name: 'other.tif', size: 10 }]);
+  assert.deepEqual(m.found.map((x) => x.saved.size), [20]); assert.deepEqual(m.missing.map((x) => x.size), [10]);
+});
