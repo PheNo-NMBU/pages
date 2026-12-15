@@ -63,7 +63,7 @@ function openBytes(bytes, fileName) {
   $('#home-error').hidden = true;
 }
 
-// The field planner sits beside this app on the same site. The one-file offline copy has no
+// The Field Trial Planner sits beside this app on the same site. The one-file offline copy has no
 // planner next to it, so the button is not offered there.
 const CAN_HAND_OVER = location.protocol.startsWith('http') && 'indexedDB' in window;
 
@@ -74,7 +74,7 @@ async function openOnMap() {
     await putHandoff(handoffItem(s.bytes, s.fileName, Date.now()));
     location.href = `../planner/?${HANDOFF_PARAM}=1`;
   } catch (ex) {
-    openSheet({ title: 'Could not open the map', body: h('p', { class: 'note bad' }, `This browser did not let the app pass the project on (${ex?.message || 'no storage'}). Open the field planner and add the file there instead.`) });
+    openSheet({ title: 'Could not open the map', body: h('p', { class: 'note bad' }, `This browser did not let the app pass the project on (${ex?.message || 'no storage'}). Open the Field Trial Planner and add the file there instead.`) });
   }
 }
 
