@@ -282,3 +282,13 @@ td.fs-edit:hover { background: color-mix(in srgb, var(--accent) 10%, transparent
 /* Help in the top bar: a link that looks like the buttons beside it */
 a.btn.help { text-decoration: none; font-weight: 700; }
 .listhint { margin: 0; padding: 2px calc(var(--gap) * 1.4) 6px; font-size: .85em; color: var(--muted); }
+
+/* What is new, and About in Settings */
+.news section + section { margin-top: 14px; }
+.news h3 { margin: 0 0 4px; font-size: 1em; }
+.news h3 .muted { font-weight: 400; }
+.news ul { margin: 0; padding-left: 1.2em; }
+.news li { margin: 4px 0; }
+.abouthead { margin: 18px 0 4px; font-size: .87em; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.news a { color: var(--accent); }
+.news > p.muted { margin-top: 14px; }

@@ -34,7 +34,9 @@ import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satellitePro
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.34.0';
+import { RELEASES, APP_VERSION, RELEASED, newsSince, releaseTime } from '../releases.js';
+
+export { APP_VERSION };   // the version lives in releases.js, with what changed
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
@@ -1137,6 +1139,25 @@ function satelliteSettings(redraw) {
   return box;
 }
 
+/** What changed, release by release, in plain words, each with a link into the guide. */
+function whatsNewSheet(list, title = 'What is new') {
+  const sheet = openSheet({ title, body: h('div', { class: 'news', id: 'news' },
+    list.map((r) => h('section', {},
+      h('h3', {}, `Version ${r.version}`, h('span', { class: 'muted' }, ` · ${releaseTime(r.date)}`)),
+      h('ul', {}, r.items.map((it) => h('li', {}, it.text, it.guide ? [' ', h('a', { href: `guide.html#${it.guide}`, target: '_blank', rel: 'noopener' }, 'More in the guide')] : null))))),
+    h('p', { class: 'muted' }, 'This list is always under Settings, About. The ? button at the top opens the whole guide.')),
+    foot: [h('button', { class: 'btn primary', id: 'news-ok', onclick: () => sheet.close() }, 'OK')] });
+}
+
+/** After an update: tell what is new since the version this browser last opened. A first visit is not an update. */
+function greetAfterUpdate(hasData) {
+  const seen = loadPref('plannerSeenVersion', '');
+  if (seen === APP_VERSION) return;
+  const news = newsSince(typeof seen === 'string' ? seen : '', hasData);
+  savePref('plannerSeenVersion', APP_VERSION);
+  if (news.length) whatsNewSheet(news, seen ? `New since you were last here (${seen})` : 'What is new');
+}
+
 function settingsSheet() {
   let sheet = null;
   const draw = async () => {
@@ -1151,7 +1172,10 @@ function settingsSheet() {
       h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the list of images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
       h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-strays', onclick: () => { sheet.close(); allStraysSheet(); } }, 'Find misplaced shapes…'), h('button', { class: 'btn', id: 'set-doubles', onclick: () => { sheet.close(); duplicatesSheet(); } }, 'Find layers that are here twice…'), h('button', { class: 'btn', id: 'set-backup', onclick: () => { sheet.close(); backup.open(); } }, 'Backup and restore…')),
       h('p', {}, h('a', { href: 'guide.html', target: '_blank', rel: 'noopener', id: 'guide-link' }, 'A short guide for MiniGIS users')),
-      h('p', { class: 'muted', id: 'about' }, `Field Trial Planner ${APP_VERSION}. Map view with layers, seasons and images, and the trial builder.`),
+      h('h3', { class: 'abouthead' }, 'About'),
+      h('p', { id: 'about' }, `Field Trial Planner, version ${APP_VERSION}, released ${releaseTime(RELEASED)}.`),
+      h('p', { class: 'muted' }, 'It updates by itself when you open it with a connection. After an update it tells you what is new.'),
+      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-news', onclick: () => { sheet.close(); whatsNewSheet(RELEASES, 'What is new, release by release'); } }, 'What is new…')),
     ];
     if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: 'Settings', body, onClose: () => { satDraft = null; } });
   };
@@ -1229,6 +1253,7 @@ async function start() {
   store.set({ ws, images: loaded, backgrounds, ready: true });
   if (ws.groups.length || loaded.length) setTimeout(() => mapview.fit(mapview.allExtent(), false), 80);
   await takeHandedOver();
+  greetAfterUpdate(ws.groups.length > 0 || loaded.length > 0);
 }
 
 // A project sent from MGIS2X Manager with its "On map" button is added as a season.
