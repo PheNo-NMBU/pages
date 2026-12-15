@@ -132,6 +132,10 @@
 <h3>Measure, coordinates, and a picture that sits off</h3>
 <p>The ruler button on the map opens <b class="ui">Tools</b>. <b class="ui">Measure a distance</b>: tap two or more points and read the length, the last piece and its direction. <b class="ui">Measure an area</b>: tap the corners and read square metres, decares and the length around. The points catch on corners and lines like any drawing. <b class="ui">Coordinates of a point</b> shows a tapped place in degrees and in metres, ready to copy; <b class="ui">Go to coordinates…</b> takes a pair you type or paste and marks it on the map.</p>
 <p>When an orthomosaic lies a little beside the plots, open its menu and choose <b class="ui">Move it into place…</b>. Tap a spot you recognise on the picture, then tap where that spot really is, for example the same plot corner. The picture moves by that much; the file itself is not changed, and <b class="ui">Put it back where the file says</b> undoes it.</p>
+<h3>Zones, offset copies, cutting and joining</h3>
+<p>Tap a shape and choose <b class="ui">Zone around it…</b> to draw a zone of a set width around it or its whole layer; the shapes of other layers that come into the zone turn red. <b class="ui">Offset copy…</b> adds copies of a line a set distance to one side (tramlines, for example), or an area grown or shrunk. <b class="ui">Cut with a line…</b> cuts an area along a line of two taps; <b class="ui">Join with a neighbour…</b> joins areas that share an edge, or lines that meet.</p>
+<h3>Plan and check</h3>
+<p>Under <b class="ui">Tools</b>: <b class="ui">How many plots fit…</b> counts plots of a size in the field outline or an area you draw, with gaps and a headland, and draws them. <b class="ui">Check overlaps…</b> finds plots of a season that lie over each other, and plots over the edge of the field outline. <b class="ui">Ground under plots</b> sums the plots of every season.</p>
 <h2 id="data">5. Plot data and labels</h2>
 <p>Plot data is what goes in each plot: variety, treatment, plot name. In the builder, find <b>Plot data</b> and press <b class="ui">Add plot data…</b>. Then do one of these:</p>
 <ul>
@@ -177,6 +181,8 @@
 </ol>
 <p>In MiniGIS the trial shows as a plot layer and a line layer. MiniGIS cannot open it again in its own wizard, so make changes in the planner.</p>
 
+<h3>Print a map at a fixed scale</h3>
+<p>Under <b class="ui">Tools</b>, <b class="ui">Print a map…</b>: choose A4 or A3, landscape or portrait, and a scale such as 1:500. The dashed frame on the map shows what goes on the paper; move the map to place it. <b class="ui">Make the page</b> draws it, with a scale bar, a north arrow and a legend of the seasons; <b class="ui">Print or save as PDF</b> opens the browser's print. Print at 100 % (actual size), not "fit to page", for the scale to hold.</p>
 <h2 id="field">8. In the field: set out and check</h2>
 <p><b>Set out with GPS.</b> Open the planner on a phone in the field and choose <b class="ui">Set out with GPS…</b> in the trial's menu. It tells you how far to walk and in which direction, to a corner of the trial or to the nearest plot corner. It also says how good the position is. A phone alone is several metres off: fine for finding the field, not for plot corners. For plot corners the phone needs a receiver with RTK correction.</p>
 <p><b>Check after sowing.</b> When the plants are up, fly the drone, add the picture, and choose <b class="ui">Compare with a drone picture…</b>. The planner measures the green in every planned plot, names thin plots, and tells you if the sown plots lie a little beside the plan. If they do, <b class="ui">Move the trial onto the sown plots</b> slides the plan onto what was really sown, so later drone flights measure the right ground. The trial is slid, not turned, and undo brings it back.</p>
@@ -186,8 +192,11 @@
 </div>
 <p>After one visit with a connection the planner also opens without one. The background map needs the internet, your own layers and images do not.</p>
 
+<h3>Notes</h3>
+<p>Under <b class="ui">Tools</b>, <b class="ui">Add a note here…</b>: tap the place and write what is there, for example a stone or a wet patch. The note gets a date and, if you want, a season. Tap its pin to read it, change it, move it or mark it done. <b class="ui">Notes…</b> lists them all, hides them from the map, and saves them as a CSV file. Notes go along in the backup and the shared folder.</p>
 <h2 id="tidy">9. The list, the table and keeping a copy</h2>
 <p>These are for when the list grows.</p>
+<p>In a layer's table, <b class="ui">Select by rule…</b> ticks the rows that meet a rule, such as yield more than 4.5 and variety one of A, B. The ticked plots are marked on the map, and Set a value, Move and Copy work on them.</p>
 <ul>
   <li><b>Find a layer.</b> Type in the search box above the list, or press a category chip. While you search, every row has a tick box; <b class="ui">Actions</b> then does one thing for all ticked layers: export, show, hide, move, copy, rename or remove.</li>
   <li><b>Inside a field.</b> A field with plots and AB lines has an arrow that opens its layers. Each has a switch of its own.</li>

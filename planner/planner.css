@@ -322,3 +322,32 @@ a.btn.help { text-decoration: none; font-weight: 700; }
 body.bars-away .modebar { visibility: hidden; }
 .mapbtn.second { top: calc(var(--gap) + var(--ctl) * 3 + 22px); }
 .warnline { color: var(--warn, #b45309); }
+.rulerow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.rulerow .textfield { flex: 1 1 8em; min-width: 0; width: auto; }
+#rule-list .seg { margin-bottom: 6px; }
+#rule-foot { flex-wrap: wrap; gap: 8px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(11em, 1fr)); gap: 0 12px; }
+.result { font-weight: 600; margin-top: 8px; }
+td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#sown-table th, #sown-table td { padding: 6px 8px; }
+/* the page made for printing: not shown on screen, the only thing printed */
+#printsheet { display: none; }
+@media print {
+  body > *:not(#printsheet) { display: none !important; }
+  html, body { background: #fff !important; }
+  #printsheet { display: block; color: #111; font-family: system-ui, sans-serif; }
+  .ps-page { box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; break-after: avoid; }
+  .ps-head { display: flex; flex-direction: column; justify-content: center; }
+  .ps-title { font-size: 16pt; font-weight: 700; }
+  .ps-sub, .ps-small { font-size: 8pt; color: #333; }
+  .ps-map { position: relative; border: 0.3mm solid #111; box-sizing: border-box; overflow: hidden; }
+  .ps-map canvas { display: block; }
+  .ps-north { position: absolute; right: 3mm; top: 3mm; }
+  .ps-foot { display: flex; gap: 6mm; align-items: flex-start; padding-top: 2mm; font-size: 9pt; }
+  .ps-scale { flex: 0 0 auto; }
+  .ps-legend { flex: 1; display: flex; flex-wrap: wrap; gap: 1mm 4mm; align-content: flex-start; }
+  .ps-key { display: inline-flex; align-items: center; gap: 1.5mm; }
+  .ps-key i { width: 4mm; height: 3mm; border-radius: 0.5mm; display: inline-block; }
+  .ps-where { text-align: right; }
+}
+#print-preview { width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius); margin-top: 8px; }

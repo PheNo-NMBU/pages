@@ -37,6 +37,8 @@ export function createMapView(target, cb = {}) {
   const TAP_RANK = { points: 0, labels: 1, plots: 2, lines: 3, ab: 3 };
   map.on('singleclick', (e) => {
     if (mode || Date.now() - modeTap < 500) return;      // that tap drew or picked a line
+    const note = map.forEachFeatureAtPixel(e.pixel, (f) => f.get('note'), { hitTolerance: 10, layerFilter: (l) => l === noteLayer });
+    if (note) { cb.onNoteTap?.(note); return; }
     const guide = map.forEachFeatureAtPixel(e.pixel, (f) => f.get('guide'), { hitTolerance: 8, layerFilter: (l) => l === guideLayer });
     if (guide && !(frame && frameHit(e.pixel, 12))) { cb.onGuideTap?.(guide); return; }
     let hit = null, rank = 9;
@@ -170,6 +172,31 @@ export function createMapView(target, cb = {}) {
   map.addLayer(guideLayer); map.addLayer(modeLayer);
   let guideList = [];
   /** Draw the workspace's guide lines. */
+  // notes: a pin with the first words of the note; those marked done are grey
+  const noteSource = new ol.source.Vector();
+  const noteLayer = new ol.layer.Vector({ source: noteSource, zIndex: 8500, declutter: false, style: (f, res) => {
+    const done = f.get('done'), c = done ? '#6b7280' : '#d97706';
+    return new ol.style.Style({
+      image: new ol.style.RegularShape({ points: 4, radius: 8, angle: Math.PI / 4, fill: new ol.style.Fill({ color: c }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 2 }) }),
+      text: res < 2 ? new ol.style.Text({ text: f.get('title'), offsetY: -16, font: '600 12px system-ui, sans-serif', fill: new ol.style.Fill({ color: '#111820' }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 3 }) }) : undefined,
+    });
+  } });
+  map.addLayer(noteLayer);
+  let noteList = null;
+  /** Draw notes: [{id, at, epsg, title, done}]. */
+  function syncNotes(notes) {
+    if (notes === noteList && noteSource.get('zone') === zone) return;
+    noteList = notes; noteSource.set('zone', zone, true);
+    noteSource.clear();
+    for (const n of notes || []) {
+      const tf = transformer(n.epsg, zone);
+      if (!tf) continue;
+      const f = new ol.Feature(new ol.geom.Point(tf(n.at.slice())));
+      f.set('note', n.id, true); f.set('title', n.title, true); f.set('done', !!n.done, true);
+      noteSource.addFeature(f);
+    }
+  }
+
   function syncGuides(guides) {
     if (guides === guideList && guideSource.get('zone') === zone) return;
     guideList = guides; guideSource.set('zone', zone, true);
@@ -690,7 +717,62 @@ export function createMapView(target, cb = {}) {
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
-    setMarks, marks: () => markSource.getFeatures().length,
+    /** Call fn() whenever the view stops moving; returns a function that stops it. */
+    onMoveEnd(fn) { const k = map.on('moveend', fn); return () => ol.Observable.unByKey(k); },
+    /** The width and height of the map on screen in metres. */
+    viewSize: () => { const s = map.getSize() || [0, 0], r = map.getView().getResolution() || 0; return [s[0] * r, s[1] * r]; },
+    /**
+     * Draw the map of the ground `ground` (w × h metres) around `center` at px screen pixels, for printing.
+     * The picture has the screen's pixel ratio (at most 4000 pixels a side). The map on screen is resized for a moment and put back.
+     * @returns {Promise<HTMLCanvasElement>}
+     */
+    renderAt({ center, ground, px }) {
+      return new Promise((resolve, reject) => {
+        const el = map.getTargetElement(), view = map.getView(), ratio = Math.min(window.devicePixelRatio || 1, 4000 / Math.max(...px));
+        const was = { width: el.style.width, height: el.style.height, position: el.style.position, center: view.getCenter(), res: view.getResolution(), marks: markSource.getFeatures() };
+        const css = px, size = [Math.round(px[0] * ratio), Math.round(px[1] * ratio)];
+        const done = () => {
+          clearTimeout(timer);
+          try {
+            const out = document.createElement('canvas');
+            out.width = size[0]; out.height = size[1];
+            const ctx = out.getContext('2d');
+            ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, size[0], size[1]);
+            for (const c of map.getViewport().querySelectorAll('.ol-layer canvas, canvas.ol-layer')) {
+              if (!(c.width > 0)) continue;
+              const op = c.parentNode.style.opacity || c.style.opacity;
+              ctx.globalAlpha = op === '' ? 1 : Number(op);
+              const t = c.style.transform, m = t && t.match(/^matrix\(([^(]*)\)$/) ? t.match(/^matrix\(([^(]*)\)$/)[1].split(',').map(Number) : [parseFloat(c.style.width) / c.width, 0, 0, parseFloat(c.style.height) / c.height, 0, 0];
+              ctx.setTransform(...m.map((v) => v * ratio));      // the matrix takes the layer's pixels to screen pixels
+              const bg = c.parentNode.style.backgroundColor;
+              if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, c.width, c.height); }
+              ctx.drawImage(c, 0, 0);
+            }
+            ctx.globalAlpha = 1; ctx.setTransform(1, 0, 0, 1, 0, 0);
+            resolve(out);
+          } catch (err) { reject(err); } finally {
+            el.style.width = was.width; el.style.height = was.height; el.style.position = was.position;
+            map.updateSize(); view.setResolution(was.res); view.setCenter(was.center);
+            markSource.clear(); markSource.addFeatures(was.marks);
+          }
+        };
+        const timer = setTimeout(done, 20000);      // tiles that never come must not hold the print back
+        markSource.clear();      // the frame shown while choosing is not printed
+        // a frame of the old size may still be on its way: wait for one of the new size
+        const ready = () => {
+          const sz = map.getSize();
+          if (!sz || Math.abs(sz[0] - css[0]) > 1 || Math.abs(sz[1] - css[1]) > 1 || Math.abs(view.getResolution() - ground[0] / css[0]) > 1e-9) { map.once('rendercomplete', ready); map.render(); return; }
+          done();
+        };
+        el.style.width = `${css[0]}px`; el.style.height = `${css[1]}px`;
+        map.updateSize();
+        view.setResolution(ground[0] / css[0]);
+        view.setCenter(center);
+        map.once('rendercomplete', ready);
+        map.renderSync();
+      });
+    },
+    setMarks, marks: () => markSource.getFeatures().length, syncNotes, notes: () => noteSource.getFeatures().length,
     /** The points of the shape being drawn, in the map's zone. */
     shapePoints: () => (mode?.kind === 'shape' ? mode.pts.map((p) => p.slice()) : []),
     /** Move the view so this place is in the middle, close enough to see plots. */

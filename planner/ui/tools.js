@@ -6,6 +6,10 @@ import { openSheet } from '../../mgis2x/ui/sheet.js';
 import { transformer, zoneName } from '../crs.js';
 import { SNAP_NAMES } from '../snapping.js';
 import * as U from '../measure.js';
+import * as G from '../geometry.js';
+import * as B from '../budget.js';
+import { ringArea } from '../drawing.js';
+import { latestSeason } from '../model.js';
 
 /** @param app {{S, store, mapview, toast, ask, closeLayerSheet, snapSheet, saveImage}} */
 export function setupTools(app) {
@@ -140,6 +144,122 @@ export function setupTools(app) {
     toast('The picture is back where its file says.');
   }
 
+  const numberField = (label, id, value, hint = '') => h('div', { class: 'field' }, h('label', { class: 'lab', for: id }, label),
+    h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', id, value: String(value), 'aria-label': label }), hint ? h('div', { class: 'muted' }, hint) : null);
+  const num = (id) => { const t = String($(`#${id}`)?.value ?? '').trim().replace(',', '.'); return t === '' ? 0 : Number(t); };
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+  /** Which other shapes come into a zone. */
+  function inZone(zone, skipField) {
+    return app.zoneShapes({ visibleOnly: true, skipField }).filter((x) => (x.kind === 'points' ? G.pointInRing(x.coords[0], zone)
+      : G.against(x.coords, zone, x.kind === 'plots') !== 'outside' || (x.kind === 'plots' && x.coords.length >= 3 && G.pointInRing(zone[0], x.coords))));
+  }
+
+  /**
+   * A zone of a chosen width around shapes, and what comes into it.
+   * @param {{kind, coords}[]} list shapes in the map's zone @param {string} what its name in words @param skipField a layer not to count
+   */
+  function buffer(list, what, skipField = null) {
+    const go = () => {
+      const d = num('buf-width');
+      if (!(d > 0)) { $('#buf-note').textContent = 'Give the width in metres, more than 0.'; return; }
+      const zone = G.bufferOf(list, d);
+      if (!zone) { $('#buf-note').textContent = 'No zone can be made around this.'; return; }
+      sheet.close();
+      begin('buffer');
+      const found = inZone(zone, skipField), byLayer = new Map();
+      for (const x of found) byLayer.set(x.fieldId, (byLayer.get(x.fieldId) || { name: x.fieldName, season: x.season, n: 0 })), byLayer.get(x.fieldId).n++;
+      mapview.setMarks([{ kind: 'area', coords: zone, text: `${U.lengthText(d).replace(/\.0+ m$/, ' m')} zone`, dash: true },
+        ...found.slice(0, 400).map((x) => ({ kind: x.kind === 'plots' ? 'area' : x.kind === 'points' ? 'point' : 'line', coords: x.kind === 'points' ? x.coords[0] : x.coords, color: '#dc2626' }))]);
+      show(`${U.lengthText(d)} around ${what}: ${found.length ? `${plural(found.length, 'shape')} of ${plural(byLayer.size, 'other layer')} come${found.length === 1 ? 's' : ''} into it (red).` : 'nothing else comes into it.'}`, [
+        found.length ? h('button', { class: 'btn small', id: 'buf-list', onclick: () => openSheet({ title: 'In the zone', body: h('div', {}, [...byLayer.values()].map((x) => h('div', { class: 'choice' }, h('span', {}, h('div', {}, x.name), h('div', { class: 'sub' }, `${x.season} · ${plural(x.n, 'shape')}`))))) }) }, 'List…') : null,
+        h('button', { class: 'btn small', id: 'buf-keep', onclick: () => app.keepArea(zone, `Zone ${d} m`) }, 'Keep as an area…')]);
+    };
+    const sheet = openSheet({ title: `Zone around ${what}`, body: [numberField('Width of the zone, metres', 'buf-width', 5), h('p', { class: 'muted', id: 'buf-note' }, 'The zone is drawn on the map, and the shapes of other layers that come into it are marked. Use it to check the distance to a neighbour, a ditch or a road.')],
+      foot: h('button', { class: 'btn primary', id: 'buf-go', onclick: go }, 'Show the zone') });
+    $('#buf-width').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  }
+
+  /** Plots of a season that overlap each other, or lie over the field outline. */
+  async function overlaps(groupId = null) {
+    const ws = S().ws, seasons = ws.groups.filter((g) => g.fields.length);
+    if (!seasons.length) { toast('There are no plots to check yet.'); return; }
+    let gid = groupId;
+    if (!gid) {
+      const latest = latestSeason(ws);
+      gid = await ask('Check which season?', seasons.map((g) => ({ key: g.id, label: g.name, sub: g.id === latest?.id ? 'The latest season' : '' })), latest?.id || '');
+      if (!gid) return;
+    }
+    const g = ws.groups.find((x) => x.id === gid), plots = app.zoneShapes({ groupIds: [gid], kinds: ['plots'] }).filter((x) => x.coords.length >= 3);
+    const items = plots.map((x, k) => ({ key: k, ring: x.coords }));
+    const found = G.findOverlaps(items, 0.01);
+    const outline = app.outlineRing(), off = outline ? plots.map((x, k) => ({ k, where: G.against(x.coords, outline) })).filter((x) => x.where !== 'inside') : [];
+    const name = (x) => `${x.label || 'plot'} (${x.fieldName})`;
+    begin('overlaps');
+    const marks = [
+      ...found.slice(0, 300).map((o) => { const a = plots[o.a].coords, b = plots[o.b].coords, part = G.isConvex(b) ? G.clipConvex(a, b) : b; return { kind: 'area', coords: part, color: '#dc2626' }; }),
+      ...off.slice(0, 300).map((x) => ({ kind: 'area', coords: plots[x.k].coords, color: x.where === 'outside' ? '#7c3aed' : '#ea580c' })),
+    ];
+    mapview.setMarks(marks);
+    const crossing = off.filter((x) => x.where === 'crossing').length, outside = off.length - crossing;
+    const text = `${g.name}: ${plural(plots.length, 'plot')} checked. ${found.length ? `${plural(found.length, 'overlap')} (red).` : 'No plots overlap.'}${outline ? ` ${crossing ? `${plural(crossing, 'plot')} cross the field outline (orange). ` : ''}${outside ? `${plural(outside, 'plot')} lie outside it (purple).` : crossing ? '' : 'All lie inside the field outline.'}` : ''}`;
+    const list = () => openSheet({ title: 'What the check found', body: h('div', { id: 'ov-list' },
+      !outline ? h('p', { class: 'muted' }, 'No field outline is set, so plots were not checked against one. Tap the field\'s shape and choose "This is the field outline" to add that check.') : null,
+      found.length ? h('h3', { class: 'lab' }, 'Overlaps') : null,
+      ...found.slice(0, 100).map((o) => h('button', { class: 'choice', onclick: () => { mapview.fit(G.convexHull([...plots[o.a].coords, ...plots[o.b].coords]).reduce((e, p) => [Math.min(e[0], p[0]), Math.min(e[1], p[1]), Math.max(e[2], p[0]), Math.max(e[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity])); } },
+        h('span', {}, h('div', {}, `${name(plots[o.a])} and ${name(plots[o.b])}`), h('div', { class: 'sub' }, `${o.area < 1 ? o.area.toFixed(2) : o.area.toFixed(1)} m² overlap: tap to see`)))),
+      off.length ? h('h3', { class: 'lab' }, 'Against the field outline') : null,
+      ...off.slice(0, 100).map((x) => h('button', { class: 'choice', onclick: () => { const c = plots[x.k].coords; mapview.fit([Math.min(...c.map((p) => p[0])) - 5, Math.min(...c.map((p) => p[1])) - 5, Math.max(...c.map((p) => p[0])) + 5, Math.max(...c.map((p) => p[1])) + 5]); } },
+        h('span', {}, h('div', {}, name(plots[x.k])), h('div', { class: 'sub' }, x.where === 'outside' ? 'Outside the field outline' : 'Crosses the field outline')))),
+      found.length > 100 || off.length > 100 ? h('p', { class: 'muted' }, 'The first 100 of each are listed.') : null) });
+    show(text, [found.length || off.length || !outline ? h('button', { class: 'btn small', id: 'ov-open', onclick: list }, 'List…') : null]);
+  }
+
+  /** How many plots of a size fit in an area. */
+  async function budget() {
+    const outline = app.outlineRing();
+    let how = 'draw';
+    if (outline) { how = await ask('How many plots fit: where?', [{ key: 'outline', label: 'In the field outline' }, { key: 'draw', label: 'In an area I draw' }]); if (!how) return; }
+    const withArea = (ring) => {
+      const go = () => {
+        const o = { length: num('bu-length'), width: num('bu-width'), gapAlong: num('bu-gap-along'), gapAcross: num('bu-gap-across'), headland: num('bu-headland'), turn: $('#bu-turn').getAttribute('aria-pressed') === 'true' };
+        const r = B.plotsThatFit(ring, o);
+        if (r.problem) { $('#bu-result').textContent = r.problem; return; }
+        $('#bu-result').textContent = `${plural(r.count, 'plot')}: ${plural(r.columns, 'column')} of up to ${r.longest}. Under plots ${U.areaText(r.sown)} of ${U.areaText(r.area)} (${Math.round(r.share * 100)} %).`;
+        mapview.setMarks([{ kind: 'area', coords: ring, dash: true, color: '#2563eb' }, ...r.plots.slice(0, 3000).map((p) => ({ kind: 'area', coords: p, color: '#16a34a' }))]);
+      };
+      const turn = h('button', { class: 'chip', id: 'bu-turn', 'aria-pressed': 'false', onclick: () => { turn.setAttribute('aria-pressed', String(turn.getAttribute('aria-pressed') !== 'true')); go(); } }, 'Columns across the longest side');
+      const sheet = openSheet({ title: 'How many plots fit', onClose: () => {}, body: [
+        h('p', { class: 'muted' }, `The area is ${U.areaText(Math.abs(ringArea(ring)))}. Plots go in columns along its longest side, kept whole inside it.`),
+        h('div', { class: 'grid2' }, numberField('Plot length, m', 'bu-length', 8), numberField('Plot width, m', 'bu-width', 1.5), numberField('Gap between plots in a column, m', 'bu-gap-along', 0.5), numberField('Gap between columns, m', 'bu-gap-across', 0), numberField('Headland along the edge, m', 'bu-headland', 0)),
+        h('div', { class: 'seg' }, turn),
+        h('p', { id: 'bu-result', class: 'result' }, '')], foot: h('button', { class: 'btn primary', id: 'bu-go', onclick: go }, 'Count') });
+      sheet.el.classList.add('dock'); sheet.el.parentElement.classList.add('dockwrap');      // the map stays in view above it
+      sheet.body.style.overflow = 'auto';
+      for (const el of sheet.body.querySelectorAll('input')) el.addEventListener('change', go);
+      begin('budget');
+      show('How many plots fit: the plots are drawn in green.', []);
+      go();
+    };
+    if (how === 'outline') { withArea(outline); return; }
+    begin('budget');
+    const tell = (n) => show(n < 3 ? `How many plots fit: tap the corners of the area (${n} so far).` : `${n} corners. Tap the first corner, or Finish.`, [snapButton(),
+      n ? h('button', { class: 'btn small', id: 'tool-undo', onclick: () => mapview.shapeUndo() }, 'Undo') : null,
+      n >= 3 ? h('button', { class: 'btn small primary', id: 'tool-finish', onclick: () => mapview.shapeFinish() }, 'Finish') : null]);
+    tell(0);
+    mapview.startShape({ kind: 'plots', onChange: (n) => tell(n), onCancel: gaveUp, onDone: (pts) => withArea(pts) });
+  }
+
+  /** Ground under plots in every season. */
+  function sown() {
+    const ws = S().ws, rows = B.sownBySeason(app.zoneShapes({ kinds: ['plots'] }).filter((x) => x.coords.length >= 3).map((x) => ({ season: x.season, category: x.category, ring: x.coords })));
+    const td = (v) => h('td', { class: 'num' }, v);
+    openSheet({ title: 'Ground under plots', body: [
+      rows.length ? h('div', { class: 'tablewrap' }, h('table', { id: 'sown-table' }, h('tr', {}, h('th', {}, 'Season'), h('th', {}, 'Plots'), h('th', {}, 'Under plots'), h('th', {}, 'Research plots'), h('th', {}, 'Border and other')),
+        rows.map((r) => h('tr', {}, h('td', {}, r.season), td(String(r.plots)), td(U.areaText(r.area)), td(U.areaText(r.research)), td(U.areaText(r.other)))))) : h('p', {}, 'There are no plots yet.'),
+      h('p', { class: 'muted' }, `Every area shape of a season counts as a plot, hidden ones too; plots taken out of a trial do not. ${ws.groups.length > rows.length ? 'Seasons without plots are left out.' : ''}`)] });
+  }
+
   /** The list of tools, from the button on the map. */
   async function menu() {
     const key = await ask('Tools', [
@@ -149,8 +269,17 @@ export function setupTools(app) {
       { head: 'Coordinates' },
       { key: 'coordinates', label: 'Coordinates of a point', sub: 'Tap a point: degrees, and metres in the map\'s system' },
       { key: 'goto', label: 'Go to coordinates…', sub: 'Type or paste a place and see it on the map' },
+      { head: 'Plan and check' },
+      { key: 'budget', label: 'How many plots fit…', sub: 'Plots of a size in the field outline or an area you draw' },
+      { key: 'overlaps', label: 'Check overlaps…', sub: 'Plots of a season over each other or over the field outline' },
+      { key: 'sown', label: 'Ground under plots', sub: 'Plots and area per season' },
+      { key: 'buffer-hint', label: 'Zone around a shape or a layer…', sub: 'In the sheet of a shape, or the menu of a layer: Zone around it' },
       ...(app.moreTools ? app.moreTools() : []),
     ]);
+    if (key === 'budget') { budget(); return; }
+    if (key === 'overlaps') { overlaps(); return; }
+    if (key === 'sown') { sown(); return; }
+    if (key === 'buffer-hint') { toast('Tap a shape on the map and choose "Zone around it", or open a layer\'s menu and choose "Zone around it…".'); return; }
     if (key === 'distance') measure(false);
     else if (key === 'area') measure(true);
     else if (key === 'coordinates') coordinates();
@@ -158,5 +287,5 @@ export function setupTools(app) {
     else if (key) app.runTool?.(key);
   }
 
-  return { menu, measure, coordinates, goTo, shiftImage, unshiftImage, stop, busy: () => !!running, show, begin, gaveUp, snapButton, done: () => { running = ''; bar.hidden = true; } };
+  return { menu, measure, coordinates, goTo, shiftImage, unshiftImage, buffer, overlaps, budget, sown, stop, busy: () => !!running, show, begin, gaveUp, snapButton, done: () => { running = ''; bar.hidden = true; } };
 }

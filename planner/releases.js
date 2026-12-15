@@ -7,9 +7,18 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
-  { version: '0.39.0', date: '2026-12-15T22:00:00Z', items: [
+  { version: '0.42.0', date: '2026-12-16T00:00:00Z', items: [
     { text: 'An empty map opens far out, on the equator over Africa. Zoom in to your own fields from there.', guide: 'start' },
     { text: 'Try the sample asks you to zoom in and tap the map, and puts the invented sample there.', guide: 'start' },
+  ] },
+  { version: '0.41.0', date: '2026-12-15T23:30:00Z', items: [
+    { text: 'Notes on the map: Tools, Add a note here, then tap a place. Tap a pin to read, change, move or mark it done.', guide: 'field' },
+    { text: 'Print a map: A4 or A3 at a fixed scale such as 1:500, with scale bar, north arrow and legend, or save it as PDF.', guide: 'export' },
+  ] },
+  { version: '0.40.0', date: '2026-12-15T22:30:00Z', items: [
+    { text: 'A layer\'s table has Select by rule: tick the rows where, for example, yield is more than 4.5 and variety is one of A, B.', guide: 'tidy' },
+    { text: 'Tap a shape for Zone around it, Offset copy, Cut with a line and Join with a neighbour.', guide: 'place' },
+    { text: 'Tools has How many plots fit, Check overlaps against each other and the field outline, and Ground under plots per season.', guide: 'place' },
   ] },
   { version: '0.38.0', date: '2026-12-15T21:30:00Z', items: [
     { text: 'The ruler button on the map opens Tools: measure a distance with its direction, or an area in square metres and decares.', guide: 'place' },
