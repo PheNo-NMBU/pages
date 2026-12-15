@@ -220,3 +220,4 @@ select.textfield { appearance: auto; }
 .stake-acc[data-level="ok"] { border-left-color: #008a17; }
 .stake-acc[data-level="warn"] { border-left-color: #d97706; }
 .stake-acc[data-level="bad"] { border-left-color: var(--bad); }
+.emptymap a, #guide-link { color: var(--accent); }
