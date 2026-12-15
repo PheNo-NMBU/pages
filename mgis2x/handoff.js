@@ -1,4 +1,4 @@
-// Passing an open project from MGIS2X Manager to the field planner. Both apps are served from
+// Passing an open project from MGIS2X Manager to the Field Trial Planner. Both apps are served from
 // the same site, so one small browser database holds the file for the moment between the two
 // pages. The planner takes it out again, so nothing is left behind.
 

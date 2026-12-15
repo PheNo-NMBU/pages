@@ -163,7 +163,7 @@ details summary { cursor: pointer; min-height: calc(var(--ctl) * .8); display: f
     <h1 id="title">MGIS2X Manager</h1>
     <div id="subtitle" class="sub">MiniGIS projects to My Maps</div>
   </div>
-  <button id="btn-map" class="btn withicon" hidden aria-label="Show on the map" title="Show this project in the field planner">
+  <button id="btn-map" class="btn withicon" hidden aria-label="Show on the map" title="Show this project in the Field Trial Planner">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>On map</span>
   </button>
   <button id="btn-open" class="btn" hidden>Open…</button>
@@ -1243,7 +1243,7 @@ function sampleProject() {
 return { sampleProject };
 })();
 __m["handoff.js"] = (() => {
-// Passing an open project from MGIS2X Manager to the field planner. Both apps are served from
+// Passing an open project from MGIS2X Manager to the Field Trial Planner. Both apps are served from
 // the same site, so one small browser database holds the file for the moment between the two
 // pages. The planner takes it out again, so nothing is left behind.
 
@@ -1606,7 +1606,7 @@ function openBytes(bytes, fileName) {
   $('#home-error').hidden = true;
 }
 
-// The field planner sits beside this app on the same site. The one-file offline copy has no
+// The Field Trial Planner sits beside this app on the same site. The one-file offline copy has no
 // planner next to it, so the button is not offered there.
 const CAN_HAND_OVER = location.protocol.startsWith('http') && 'indexedDB' in window;
 
@@ -1617,7 +1617,7 @@ async function openOnMap() {
     await putHandoff(handoffItem(s.bytes, s.fileName, Date.now()));
     location.href = `../planner/?${HANDOFF_PARAM}=1`;
   } catch (ex) {
-    openSheet({ title: 'Could not open the map', body: h('p', { class: 'note bad' }, `This browser did not let the app pass the project on (${ex?.message || 'no storage'}). Open the field planner and add the file there instead.`) });
+    openSheet({ title: 'Could not open the map', body: h('p', { class: 'note bad' }, `This browser did not let the app pass the project on (${ex?.message || 'no storage'}). Open the Field Trial Planner and add the file there instead.`) });
   }
 }
 

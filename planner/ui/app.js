@@ -1,4 +1,4 @@
-// Field planner: the map view. One store holds the state; render() draws the panel and
+// Field Trial Planner: the map view. One store holds the state; render() draws the panel and
 // tells the map what to show. Shapes of fields are kept beside the store (they are large).
 
 import { createStore, loadPref, savePref } from '../../mgis2x/ui/store.js';
@@ -1145,7 +1145,7 @@ function settingsSheet() {
       h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the list of images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
       h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-strays', onclick: () => { sheet.close(); allStraysSheet(); } }, 'Find misplaced shapes…'), h('button', { class: 'btn', id: 'set-doubles', onclick: () => { sheet.close(); duplicatesSheet(); } }, 'Find layers that are here twice…'), h('button', { class: 'btn', id: 'set-backup', onclick: () => { sheet.close(); backup.open(); } }, 'Backup and restore…')),
       h('p', {}, h('a', { href: 'guide.html', target: '_blank', rel: 'noopener', id: 'guide-link' }, 'A short guide for MiniGIS users')),
-      h('p', { class: 'muted', id: 'about' }, `Field planner ${APP_VERSION}. Map view with layers, seasons and images, and the trial builder.`),
+      h('p', { class: 'muted', id: 'about' }, `Field Trial Planner ${APP_VERSION}. Map view with layers, seasons and images, and the trial builder.`),
     ];
     if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: 'Settings', body, onClose: () => { satDraft = null; } });
   };

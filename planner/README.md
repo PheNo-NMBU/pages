@@ -1,4 +1,4 @@
-# Field planner (web): map view
+# Field Trial Planner (web): map view
 
 Field layers and the user's own orthomosaics on one map, grouped by season. Runs in the browser; files are read on the device.
 
