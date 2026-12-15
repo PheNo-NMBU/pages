@@ -52,3 +52,19 @@ test('a name follows the season it goes to', () => {
   assert.equal(L.suggestName('Oats 2026', 'Season 2026', 'Permanent'), 'Oats 2026', 'no year in the target: no change');
   assert.equal(L.suggestName('Oats 2026', 'Season 2026', 'Season 2026 copy'), 'Oats 2026');
 });
+
+test('names: many at once, and through a CSV', () => {
+  assert.equal(L.renamed('26 North barley', { find: '26', replace: '27', suffix: '_ML' }), '27 North barley_ML');
+  assert.equal(L.renamed('27 Oats', { prefix: '27 ' }), '27 Oats', 'a prefix is not put on twice');
+  assert.equal(L.renamed('x', { find: 'x' }), 'x', 'never an empty name');
+  const csv = L.namesCsv(ws, 'g1');
+  assert.ok(csv.startsWith('﻿id,season,name,new_name,category\r\na,Season 2026,26 North barley,,Plots\r\n'), csv);
+  assert.equal(csv.trim().split('\r\n').length, 4);
+  const filled = csv.replace('26 North barley,,', '26 North barley,"27 North, barley",').replace('Vollebekk outline,,', 'Vollebekk outline,Outline,');
+  const out = L.namesFromCsv(ws, filled);
+  assert.deepEqual(out, { changes: [{ id: 'a', from: '26 North barley', to: '27 North, barley' }, { id: 'c', from: 'Vollebekk outline', to: 'Outline' }], missed: [] });
+  // a spreadsheet may save with semicolons and without the id column: the name finds the layer
+  const byName = L.namesFromCsv(ws, 'name;new_name\r\nSoil probes;Probes\r\nNobody;X\r\n26 North barley;\r\n');
+  assert.deepEqual(byName, { changes: [{ id: 'd', from: 'Soil probes', to: 'Probes' }], missed: ['Nobody'] });
+  assert.throws(() => L.namesFromCsv(ws, 'a,b\r\n1,2'), /new_name/);
+});

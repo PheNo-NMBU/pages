@@ -72,7 +72,7 @@ export function removeGroup(ws, id) {
 /** Move a group one place up (-1) or down (+1) in the list. The first group draws on top. */
 export function moveGroup(ws, id, step) {
   const i = ws.groups.findIndex((g) => g.id === id), j = i + step;
-  if (i < 0 || j < 0 || j >= ws.groups.length) return ws;
+  if (i < 0 || j < 0 || j >= ws.groups.length || ws.groups[i].locked || ws.groups[j].locked) return ws;
   const groups = ws.groups.slice();
   [groups[i], groups[j]] = [groups[j], groups[i]];
   return { ...ws, groups };
@@ -96,6 +96,34 @@ export function addFields(ws, groupId, fields) {
   const all = { ...ws.fields };
   for (const f of fields) all[f.id] = f;
   return mapGroup({ ...ws, fields: all }, groupId, (g) => ({ ...g, fields: [...g.fields, ...fields.map((f) => f.id)] }));
+}
+
+/** Seasons (or the groups outside seasons) in order of their names; the other kind keeps its place. Locked ones do not move. */
+export function sortGroups(ws, permanent, descending = false) {
+  const mine = (g) => !!g.permanent === !!permanent && !g.locked;
+  const sorted = ws.groups.filter(mine).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) * (descending ? -1 : 1));
+  let i = 0;
+  return { ...ws, groups: ws.groups.map((g) => (mine(g) ? sorted[i++] : g)) };
+}
+
+/** Lock or free the order of a group: a locked group is not moved or sorted, and neither are its layers. */
+export const lockGroup = (ws, id, on) => mapGroup(ws, id, (g) => ({ ...g, locked: on ?? !g.locked }));
+export const lockGroups = (ws, permanent, on) => ({ ...ws, groups: ws.groups.map((g) => (!!g.permanent === !!permanent ? { ...g, locked: !!on } : g)) });
+
+/** Move a layer one place up or down inside its group (higher is drawn on top). */
+export function stepField(ws, fieldId, step) {
+  return { ...ws, groups: ws.groups.map((g) => {
+    const i = g.fields.indexOf(fieldId), j = i + step;
+    if (i < 0 || g.locked || j < 0 || j >= g.fields.length) return g;
+    const fields = g.fields.slice();
+    [fields[i], fields[j]] = [fields[j], fields[i]];
+    return { ...g, fields };
+  }) };
+}
+
+/** The layers of a group in order of their names. */
+export function sortFields(ws, groupId, descending = false) {
+  return mapGroup(ws, groupId, (g) => (g.locked ? g : { ...g, fields: g.fields.slice().sort((a, b) => (ws.fields[a]?.name || '').localeCompare(ws.fields[b]?.name || '', undefined, { numeric: true, sensitivity: 'base' }) * (descending ? -1 : 1)) }));
 }
 
 export function moveField(ws, fieldId, toGroupId) {

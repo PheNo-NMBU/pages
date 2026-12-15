@@ -134,3 +134,21 @@ test('workspace file: out and in again; a file from elsewhere is refused', () =>
   delete partial.shapes.f2;   // a field whose shapes are missing is dropped, not shown empty
   assert.deepEqual(M.parseWorkspace(JSON.stringify(partial)).workspace.groups[1].fields, []);
 });
+
+test('order: seasons and layers are sorted and moved, a locked group stays', () => {
+  const f = (id, name) => ({ id, name, visible: true, epsg: 25832, layers: [] });
+  let w = M.addGroup(M.addGroup(M.addGroup(M.addGroup(M.emptyWorkspace(), 'Season 2027', 'b'), 'Permanent', 'p', true), 'Season 2026', 'a'), 'Season 2100', 'c');
+  assert.deepEqual(M.sortGroups(w, false).groups.map((g) => g.id), ['a', 'p', 'b', 'c'], 'the group outside seasons keeps its place');
+  assert.deepEqual(M.sortGroups(w, false, true).groups.map((g) => g.id), ['c', 'p', 'b', 'a']);
+  w = M.addFields(w, 'b', [f('x', 'Plot 10'), f('y', 'Plot 2'), f('z', 'AB')]);
+  assert.deepEqual(M.sortFields(w, 'b').groups[0].fields, ['z', 'y', 'x'], 'numbers count as numbers');
+  assert.deepEqual(M.stepField(w, 'z', -1).groups[0].fields, ['x', 'z', 'y']);
+  assert.deepEqual(M.stepField(w, 'x', -1).groups[0].fields, ['x', 'y', 'z'], 'the first one cannot go higher');
+  const locked = M.lockGroup(w, 'b');
+  assert.equal(locked.groups[0].locked, true);
+  assert.deepEqual(M.sortFields(locked, 'b').groups[0].fields, ['x', 'y', 'z']);
+  assert.deepEqual(M.stepField(locked, 'z', -1).groups[0].fields, ['x', 'y', 'z']);
+  assert.deepEqual(M.sortGroups(locked, false).groups.map((g) => g.id), ['b', 'p', 'a', 'c'], 'the locked season stays first');
+  assert.equal(M.moveGroup(locked, 'b', 1), locked);
+  assert.deepEqual(M.lockGroups(w, false, true).groups.map((g) => !!g.locked), [true, false, true, true]);
+});

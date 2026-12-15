@@ -229,3 +229,5 @@ select.textfield { appearance: auto; }
 .swbtn:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
 .prow.sel { box-shadow: inset 4px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
 .prow > .ptick { margin-left: 2px; }
+
+.rn-list { margin: 0; padding: 8px 12px; list-style: none; display: grid; gap: 4px; font-size: .93em; overflow-wrap: anywhere; }

@@ -124,3 +124,79 @@ export function suggestName(name, fromSeason, toSeason) {
   const other = YEAR.exec(name);
   return other ? name.replace(other[0], toFull) : `${name} ${toFull}`;
 }
+
+// ---- names: many at once, and through a spreadsheet ---------------------------------------------------------
+
+/**
+ * A new name from an old one: text found is replaced first, then the prefix and suffix are put on
+ * (not twice: a name that already starts or ends with them is left as it is there).
+ * @param {{prefix?: string, suffix?: string, find?: string, replace?: string}} rule
+ */
+export function renamed(name, rule = {}) {
+  let n = String(name);
+  if (rule.find) n = n.split(rule.find).join(rule.replace || '');
+  if (rule.prefix && !n.startsWith(rule.prefix)) n = rule.prefix + n;
+  if (rule.suffix && !n.endsWith(rule.suffix)) n += rule.suffix;
+  return n.trim() || String(name);
+}
+
+const cell = (v) => { const t = String(v ?? ''); return /[",;\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+
+/** The layers of a group (or of every group) as CSV: id, season, name, new_name, category. Fill new_name and read it back. */
+export function namesCsv(ws, groupId = null) {
+  const rows = [['id', 'season', 'name', 'new_name', 'category']];
+  for (const g of ws.groups) {
+    if (groupId && g.id !== groupId) continue;
+    for (const id of g.fields) { const f = ws.fields[id]; if (f) rows.push([id, g.name, f.name, '', categoryOf(ws, f).name]); }
+  }
+  return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+
+function parseCsv(text) {
+  const t = String(text).replace(/^﻿/, ''), first = t.split(/\r?\n/)[0] || '';
+  const sep = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : first.includes('\t') && !first.includes(',') ? '\t' : ',';
+  const rows = [];
+  let row = [], cur = '', quoted = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (quoted) { if (ch === '"' && t[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') quoted = false; else cur += ch; }
+    else if (ch === '"') quoted = true;
+    else if (ch === sep) { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && t[i + 1] === '\n') i++; row.push(cur); cur = ''; if (row.some((c) => c !== '')) rows.push(row); row = []; }
+    else cur += ch;
+  }
+  row.push(cur);
+  if (row.some((c) => c !== '')) rows.push(row);
+  return rows;
+}
+
+/**
+ * The names a CSV asks for. A row names its layer by `id`, or without one by its `name` (and `season`
+ * when the file has that column); `new_name` is the name it gets. Rows with an empty new_name are skipped.
+ * @returns {{changes: {id: string, from: string, to: string}[], missed: string[]}} missed: rows that fit no layer, or more than one
+ */
+export function namesFromCsv(ws, text) {
+  const rows = parseCsv(text);
+  if (!rows.length) throw new Error('The file is empty.');
+  const head = rows[0].map((c) => c.trim().toLowerCase().replace(/\s+/g, '_')), col = (k) => head.indexOf(k);
+  const cId = col('id'), cName = col('name'), cNew = col('new_name'), cSeason = col('season');
+  if (cNew < 0 || (cId < 0 && cName < 0)) throw new Error('The file needs a column new_name, and a column id or name to find the layer.');
+  const seasonOf = new Map();
+  for (const g of ws.groups) for (const id of g.fields) seasonOf.set(id, g.name);
+  const changes = [], missed = [], seen = new Set();
+  for (const r of rows.slice(1)) {
+    const to = (r[cNew] || '').trim();
+    if (!to) continue;
+    let ids = [];
+    const id = cId >= 0 ? (r[cId] || '').trim() : '';
+    if (id && ws.fields[id]) ids = [id];
+    else if (cName >= 0) {
+      const name = (r[cName] || '').trim(), season = cSeason >= 0 ? (r[cSeason] || '').trim() : '';
+      ids = [...seasonOf.keys()].filter((k) => ws.fields[k]?.name === name && (!season || seasonOf.get(k) === season));
+    }
+    if (ids.length !== 1 || seen.has(ids[0])) { missed.push((cName >= 0 && r[cName]) || id || to); continue; }
+    seen.add(ids[0]);
+    if (ws.fields[ids[0]].name !== to) changes.push({ id: ids[0], from: ws.fields[ids[0]].name, to });
+  }
+  return { changes, missed };
+}

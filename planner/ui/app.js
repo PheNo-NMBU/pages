@@ -27,7 +27,7 @@ import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satellitePro
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.24.0';
+export const APP_VERSION = '0.25.0';
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
@@ -274,7 +274,7 @@ function panelHtml() {
     const allTicked = list.length > 0 && list.every((id) => s.picked.has(id));
     let o = `<div class="prow" data-group="${esc(g.id)}"><input type="checkbox" class="ptick" data-act="pick-group" data-id="${esc(g.id)}" ${allTicked ? 'checked' : ''} ${list.length ? '' : 'disabled'} aria-label="Tick every layer of ${esc(g.name)}" title="Tick every layer shown here">${sw(g.visible, 'g-toggle', g.id, `Show ${g.name}`)}
       <button class="swbtn" data-act="g-style" data-id="${esc(g.id)}" title="Colours and labels" aria-label="Colours and labels of ${esc(g.name)}"><i class="swatch" style="background:${esc(g.style.color)}"></i></button>
-      <button class="grow" data-act="g-zoom" data-id="${esc(g.id)}" title="Zoom to everything in it"><span><div class="pname">${esc(g.name)}</div><div class="psub">${filtering ? `${list.length} of ` : ''}${g.fields.length} field${g.fields.length === 1 ? '' : 's'}</div></span></button>
+      <button class="grow" data-act="g-zoom" data-id="${esc(g.id)}" title="Zoom to everything in it"><span><div class="pname">${esc(g.name)}${g.locked ? ' <span class="tag" title="The order of this group and of its layers is locked">Locked</span>' : ''}</div><div class="psub">${filtering ? `${list.length} of ` : ''}${g.fields.length} field${g.fields.length === 1 ? '' : 's'}</div></span></button>
       <button class="iconbtn" data-act="g-expand" data-id="${esc(g.id)}" aria-expanded="${open}" aria-label="Show the fields of ${esc(g.name)}" ${filtering ? 'disabled' : ''}>${CHEVRON}</button>
       <button class="iconbtn" data-act="g-menu" data-id="${esc(g.id)}" aria-label="More for ${esc(g.name)}">⋯</button></div>`;
     if (!open) return o;
@@ -291,10 +291,10 @@ function panelHtml() {
     return o;
   };
   const seasons = ws.groups.filter((g) => !g.permanent), permanent = ws.groups.filter((g) => g.permanent);
-  out += '<div class="psec"><h3>Seasons</h3><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>';
+  out += '<div class="psec"><h3>Seasons</h3><button class="btn small" data-act="order" data-id="seasons" title="Sort and lock the order">Order</button><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>';
   if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
   out += seasons.map(groupRows).join('');
-  out += `<div class="psec"><h3>Not tied to a season</h3>${permanent.length ? `<button class="btn small" data-act="perm-toggle" aria-pressed="${permanent.some((g) => g.visible)}" title="Show or hide every group here on the map">${permanent.some((g) => g.visible) ? 'Hide all' : 'Show all'}</button>` : ''}<button class="btn small" data-act="new-perm">New group</button></div>`;
+  out += `<div class="psec"><h3>Not tied to a season</h3>${permanent.length ? `<button class="btn small" data-act="perm-toggle" aria-pressed="${permanent.some((g) => g.visible)}" title="Show or hide every group here on the map">${permanent.some((g) => g.visible) ? 'Hide all' : 'Show all'}</button>` : ''}${permanent.length > 1 ? '<button class="btn small" data-act="order" data-id="permanent" title="Sort and lock the order">Order</button>' : ''}<button class="btn small" data-act="new-perm">New group</button></div>`;
   if (!permanent.length) out += '<div class="pnote">For what stays from year to year: permanent sensors, reference features, larger boundaries. Move or copy fields here from a season.</div>';
   out += permanent.map(groupRows).join('');
   if (filtering && !found.ids.length) out += '<div class="pnote" id="p-nothing">No layer matches the search.</div>';
@@ -380,6 +380,7 @@ async function panelAction(e) {
   }
   else if (act === 'g-zoom') { zoomToGroup(id, false); store.set({ expanded: new Set([...S().expanded, id]) }); }
   else if (act === 'perm-toggle') { const on = !ws.groups.some((g) => g.permanent && g.visible); let next = ws; for (const g of ws.groups) if (g.permanent) next = M.toggleGroup(next, g.id, on); setWs(next); }
+  else if (act === 'order') orderSheet(id === 'permanent');
   else if (act === 'i-compact') store.set({ imagesCompact: !s.imagesCompact });
   else if (act === 'cat-filter') { const c = new Set(s.catFilter); c.has(id) ? c.delete(id) : c.add(id); store.set({ catFilter: c }); }
   else if (act === 'cats-manage') categoriesSheet();
@@ -437,12 +438,19 @@ async function groupMenu(id) {
     ...(g.fields.length ? [{ key: 'showall', label: 'Show every layer', sub: 'Switches each of its layers on, one by one' }, { key: 'hideall', label: 'Hide every layer', sub: 'Switches each layer off; the season itself stays on' }] : []),
     ...(g.fields.length ? [{ key: 'export', label: 'Export…', sub: 'Files or a package for a machine, for all or some of its fields, with boundaries if you like' }] : []),
     ...(g.fields.length ? [{ key: 'copy', label: 'Copy the season…', sub: 'All its fields and trials, into a new season or another one' }] : []),
-    ...(i > 0 ? [{ key: 'up', label: 'Move up', sub: 'Seasons higher in the list are drawn on top' }] : []),
-    ...(i < n - 1 ? [{ key: 'down', label: 'Move down' }] : []),
+    ...(i > 0 && !g.locked ? [{ key: 'up', label: 'Move up', sub: 'Groups higher in the list are drawn on top' }] : []),
+    ...(i < n - 1 && !g.locked ? [{ key: 'down', label: 'Move down' }] : []),
+    ...(g.fields.length > 1 && !g.locked ? [{ key: 'sortaz', label: 'Sort its layers by name' }] : []),
+    { key: 'lock', label: g.locked ? 'Unlock the order' : 'Lock the order', sub: g.locked ? 'It and its layers can be moved and sorted again' : 'It keeps its place, and its layers keep theirs' },
+    ...(g.fields.length ? [{ key: 'names', label: 'Layer names to a CSV file', sub: 'Fill the column new_name in a spreadsheet, then read the file back' }, { key: 'names-in', label: 'Update layer names from a CSV file…' }] : []),
     { key: 'remove', label: 'Remove…', danger: true },
   ]);
   if (key === 'export') { closeLayerSheet(); exporter.open(id); return; }
   if (key === 'copy') { await copyFieldsAsk([...g.fields], `Copy the fields of "${g.name}" to`, g); return; }
+  if (key === 'sortaz') { setWs(M.sortFields(S().ws, id)); return; }
+  if (key === 'lock') { setWs(M.lockGroup(S().ws, id)); return; }
+  if (key === 'names') { const name = `layer-names_${safeName(g.name)}_${timeStamp(new Date())}.csv`; download(name, L.namesCsv(S().ws, id), 'text/csv'); toast(`Saved ${name}. Fill the column new_name and read the file back from this menu.`); return; }
+  if (key === 'names-in') { namesFromFile(); return; }
   if (key === 'showall' || key === 'hideall') { setWs(L.setFieldsVisible(key === 'showall' ? M.toggleGroup(S().ws, id, true) : S().ws, g.fields, key === 'showall')); return; }
   if (key === 'style') styleSheet(id);
   else if (key === 'rename') { const name = await nameSheet('Rename season', g.name); if (name) setWs(M.renameGroup(S().ws, id, name)); }
@@ -501,16 +509,75 @@ async function categoriesSheet() {
   else if (what === 'remove') { if (await confirmSheet('Remove this category?', `The fields of "${c.name}" stay and go back to the category Plots.`, 'Remove')) { store.set({ catFilter: new Set([...S().catFilter].filter((k) => k !== c.id)) }); setWs(L.removeCategory(S().ws, c.id), { style: true }); } }
 }
 
+const safeName = (s) => String(s).replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'layers';
+
+/** Sort the seasons (or the groups outside seasons) and lock or free their order. */
+async function orderSheet(permanent) {
+  const what = permanent ? 'groups outside seasons' : 'seasons', mine = S().ws.groups.filter((g) => !!g.permanent === permanent);
+  if (!mine.length) { toast(`There are no ${what} yet.`); return; }
+  const key = await ask(`Order of the ${what}`, [
+    { key: 'az', label: 'Sort by name, A to Z', sub: 'Numbers count as numbers: Season 2026 comes before Season 2027' }, { key: 'za', label: 'Sort by name, Z to A', sub: 'The newest season on top' },
+    { key: 'lock', label: 'Lock the order of all', sub: 'Nothing here is moved or sorted until it is unlocked, and neither are the layers inside' }, { key: 'unlock', label: 'Unlock all' }]);
+  if (key === 'az' || key === 'za') { setWs(M.sortGroups(S().ws, permanent, key === 'za'), { style: true }); if (mine.some((g) => g.locked)) toast('Locked ones kept their place.'); }
+  else if (key === 'lock' || key === 'unlock') setWs(M.lockGroups(S().ws, permanent, key === 'lock'));
+}
+
+/** Rename the ticked layers together: text before, text after, text replaced. Shows what the names become. */
+function renameManySheet(ids) {
+  const rule = { prefix: '', suffix: '', find: '', replace: '' };
+  const list = h('ul', { class: 'rn-list', id: 'rn-list' }), go = h('button', { class: 'btn primary', id: 'rn-go' }, 'Rename');
+  const plan = () => ids.map((id) => ({ id, from: S().ws.fields[id]?.name || '', to: L.renamed(S().ws.fields[id]?.name || '', rule) })).filter((x) => x.from && x.to !== x.from);
+  const draw = () => {
+    const p = plan();
+    go.disabled = !p.length; go.textContent = p.length ? `Rename ${p.length}` : 'Rename';
+    list.replaceChildren(...(p.length ? p.slice(0, 40).map((x) => h('li', {}, h('span', { class: 'muted' }, x.from), ' → ', h('b', {}, x.to))) : [h('li', { class: 'muted' }, 'No name changes yet.')]), ...(p.length > 40 ? [h('li', { class: 'muted' }, `and ${p.length - 40} more`)] : []));
+  };
+  const input = (id, label, k, ph) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', id, placeholder: ph, autocomplete: 'off', oninput: (e) => { rule[k] = e.target.value; draw(); } }));
+  const sheet = openSheet({ title: `Rename ${ids.length} layer${ids.length === 1 ? '' : 's'}`, body: [
+    h('div', { class: 'tb-grid' }, input('rn-prefix', 'Put before', 'prefix', '27 '), input('rn-suffix', 'Put after', 'suffix', '_2027'), input('rn-find', 'Replace this text', 'find', '2026'), input('rn-replace', 'with', 'replace', '2027')),
+    h('div', { class: 'tablewrap', 'data-own-touch': true }, list)], foot: [go] });
+  go.onclick = () => {
+    const p = plan();
+    let ws = S().ws;
+    for (const x of p) ws = renameField(ws, x.id, x.to);
+    setWs(ws);
+    sheet.close();
+    toast(`Renamed ${p.length} layer${p.length === 1 ? '' : 's'}.`);
+  };
+  draw();
+}
+
+/** Read a CSV of names (written here, filled in a spreadsheet) and rename the layers it names. */
+function namesFromFile() {
+  const input = h('input', { type: 'file', accept: '.csv,.txt,text/csv', hidden: true });
+  input.onchange = async () => { const f = input.files[0]; input.remove(); if (f) applyNamesCsv(await f.text(), f.name); };
+  document.body.append(input);
+  input.click();
+}
+async function applyNamesCsv(text, fileName = 'the file') {
+  let out;
+  try { out = L.namesFromCsv(S().ws, text); } catch (e) { toast(`${fileName}: ${e.message}`, 'bad'); return; }
+  if (!out.changes.length) { toast(`${fileName}: no name changes.${out.missed.length ? ` ${out.missed.length} row${out.missed.length === 1 ? '' : 's'} fit no layer.` : ''}`, out.missed.length ? 'warn' : ''); return; }
+  const eg = out.changes[0];
+  if (!(await confirmSheet(`Rename ${out.changes.length} layer${out.changes.length === 1 ? '' : 's'}?`, `For example "${eg.from}" becomes "${eg.to}".${out.missed.length ? ` ${out.missed.length} row${out.missed.length === 1 ? ' fits' : 's fit'} no single layer and ${out.missed.length === 1 ? 'is' : 'are'} skipped: ${out.missed.slice(0, 5).join(', ')}.` : ''}`, 'Rename'))) return;
+  let ws = S().ws;
+  for (const c of out.changes) ws = renameField(ws, c.id, c.to);
+  setWs(ws);
+  toast(`Renamed ${out.changes.length} layer${out.changes.length === 1 ? '' : 's'}.`);
+}
+
 /** One action for all ticked fields. */
 async function bulkSheet(ids) {
   if (!ids.length) return;
   const n = `${ids.length} field${ids.length === 1 ? '' : 's'}`;
   const key = await ask(`${n} ticked`, [
     { key: 'export', label: 'Export…', sub: 'Files, Google My Maps KML as plots or as outlines, or a package for a machine' },
+    { key: 'rename', label: 'Rename…', sub: 'Put text before or after every name, or replace text in them' },
     { key: 'category', label: 'Set the category…' }, { key: 'show', label: 'Show on the map' }, { key: 'hide', label: 'Hide on the map' },
     { key: 'move', label: 'Move to a season…' }, { key: 'copy', label: 'Copy to a season…' }, { key: 'remove', label: 'Remove…', danger: true }]);
   const ws = S().ws, groupsOf = new Set(ids.map((id) => M.groupOfField(ws, id)?.id));
   if (key === 'export') { closeLayerSheet(); groupsOf.size === 1 ? exporter.open([...groupsOf][0], { fields: ids }) : exporter.open(null, { fields: ids, name: 'Ticked layers' }); }
+  else if (key === 'rename') renameManySheet(ids);
   else if (key === 'category') { const c = await pickCategory(`Category for ${n}`); if (c) setWs(L.setFieldCategory(S().ws, ids, c), { style: true }); }
   else if (key === 'show' || key === 'hide') setWs(L.setFieldsVisible(ws, ids, key === 'show'));
   else if (key === 'copy') await copyFieldsAsk(ids, `Copy ${n} to`, groupsOf.size === 1 ? ws.groups.find((g) => g.id === [...groupsOf][0]) : null);
@@ -576,8 +643,11 @@ async function copyFieldsAsk(ids, title, fromGroup) {
 async function fieldMenu(id) {
   const f = S().ws.fields[id], g = M.groupOfField(S().ws, id);
   const others = S().ws.groups.filter((x) => x.id !== g.id);
-  const key = await ask(f.name, [{ key: 'zoom', label: 'Zoom to' }, { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile, or a package for a tractor or seeder' }, { key: 'rename', label: 'Rename…' }, ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' }, { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` }, { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
+  const key = await ask(f.name, [{ key: 'zoom', label: 'Zoom to' }, { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile, or a package for a tractor or seeder' }, { key: 'rename', label: 'Rename…' },
+    ...(g.fields.indexOf(id) > 0 && !g.locked ? [{ key: 'up', label: 'Move up', sub: 'Of two layers of a kind, the higher one is drawn on top' }] : []), ...(g.fields.indexOf(id) < g.fields.length - 1 && !g.locked ? [{ key: 'down', label: 'Move down' }] : []),
+    ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' }, { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` }, { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
   if (key === 'copy') { await copyFieldsAsk([id], `Copy "${f.name}" to`, g); return; }
+  if (key === 'up' || key === 'down') { setWs(M.stepField(S().ws, id, key === 'up' ? -1 : 1), { style: true }); return; }
   if (key === 'export') { closeLayerSheet(); exporter.open(g.id, { fields: [id] }); return; }
   if (key === 'rename') { const name = await nameSheet('Rename the layer', f.name); if (name && name !== f.name) setWs(renameField(S().ws, id, name)); return; }
   if (key === 'zoom') { mapview.fit(mapview.fieldExtent(id)); closeLayerSheet(); }
@@ -843,7 +913,7 @@ images.bind($('#panel'));
 const trials = setupTrials({ openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
-window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles };
+window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
