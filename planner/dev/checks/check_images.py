@@ -567,10 +567,10 @@ with server() as url, browser() as b:
         p2.wait_for_function(f"{IMAGES}.filter(r => r.preview && r.status === 'ready').length === {len(with_preview)}")
         P2 = '.sheet .panelbody'
         p2.click('#btn-layers')
-        assert 'Preview' in p2.inner_text(f'{P2} .pimg:has-text("20260703 Vollebekk M3M.tif")')
+        assert 'Preview' in p2.inner_text(f'{P2} .pimg:has-text("20260703 Lindmark M3M.tif")')
         close_sheets(p2)
         p2.set_input_files('#file-images', dated[0])
-        p2.wait_for_function(f"{IMAGES}.filter(r => r.name === '20260703 Vollebekk M3M.tif').length === 1 && !{IMAGES}.find(r => r.name === '20260703 Vollebekk M3M.tif').preview", timeout=120000)
+        p2.wait_for_function(f"{IMAGES}.filter(r => r.name === '20260703 Lindmark M3M.tif').length === 1 && !{IMAGES}.find(r => r.name === '20260703 Lindmark M3M.tif').preview", timeout=120000)
         ctx2.close()
         ctx.close()
 
