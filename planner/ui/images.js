@@ -4,6 +4,8 @@
 
 import { $, esc, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
+import { loadPref, savePref } from '../../mgis2x/ui/store.js';
+import * as O from '../orthonames.js';
 import { epsgInfo } from '../../mgis2x/utm.js';
 import { TiffError, openTiff } from '../tiff.js';
 import { fileReader } from '../blocks.js';
@@ -15,6 +17,7 @@ import { canRemember, copyImage, findSource, fingerprint, keepStorage, keptCopy,
 const BYTES_PER_PIXEL = 0.5;      // measured size of a kept small level, per pixel of it
 const SORTS = [
   { key: 'name', label: 'Name, A to Z' }, { key: 'name-desc', label: 'Name, Z to A' },
+  { key: 'date', label: 'Date in the name, newest on top' },
   { key: 'new', label: 'Added last, first' }, { key: 'old', label: 'Added first, first' },
 ];
 const GRIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></g></svg>';
@@ -203,30 +206,91 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
 
   // ---- the list ------------------------------------------------------------------------------------------------
 
-  function panelHtml() {
-    const s = S(), ws = s.ws, n = s.images.length;
-    let out = `<div class="psec"><h3>My images</h3>${n ? `<button class="btn small" data-act="i-compact" aria-pressed="${!!s.imagesCompact}" title="Show only the names, or every detail">${s.imagesCompact ? 'Details' : 'Names only'}</button>` : ''}${n > 1 ? '<button class="btn small" data-act="i-sort">Sort</button>' : ''}<button class="btn small" data-act="add-images">Add image</button></div>`;
-    if (!n) out += '<div class="pnote">Orthomosaics (GeoTIFF) are shown at full resolution, read from your own file. They stay listed here until you remove them.</div>';
-    else if (n > 1) out += '<div class="pnote">The image at the top is drawn over the others. Drag the handle to change the order, or use the arrow keys on it.</div>';
-    for (const r of s.images) {
-      const ready = r.status === 'ready';
-      const mix = ws.zone && datumOf(r.geo.epsg) && datumOf(ws.zone) && datumOf(r.geo.epsg) !== datumOf(ws.zone);
-      out += `<div class="pimg" data-image="${esc(r.id)}"><div class="prow">
-        ${n > 1 ? `<button class="draghandle" data-act="i-drag" data-id="${esc(r.id)}" data-own-touch aria-label="Move ${esc(r.name)}: drag, or press the up or down arrow key" title="Drag to change the order">${GRIP}</button>` : ''}
+  // ---- the list: one list in drawing order, or in groups read from the names ("yyyymmdd location drone") --------------
+  let groupBy = loadPref('imagesBy', null), shut = new Set(loadPref('imagesShut', []));
+  /** How the list is grouped now: the user's choice, else by season as soon as a name starts with a date. */
+  const grouping = () => groupBy || (S().images.some((r) => O.parseOrthoName(r.name)) ? 'season' : 'list');
+  const CHEV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const groupOf = (key) => O.groupImages(S().images, grouping()).find((g) => g.key === key);
+
+  async function setMany(ids, patch) {
+    const set = new Set(ids), images = S().images.map((r) => (set.has(r.id) ? { ...r, ...(typeof patch === 'function' ? patch(r) : patch) } : r));
+    store.set({ images });
+    for (const r of images) if (set.has(r.id)) await saveImage(r);
+  }
+
+  function rowHtml(r, n, s, ws, grouped) {
+    const ready = r.status === 'ready', facts = O.nameFacts(r.name);
+    const mix = ws.zone && datumOf(r.geo.epsg) && datumOf(ws.zone) && datumOf(r.geo.epsg) !== datumOf(ws.zone);
+    let out = `<div class="pimg${grouped ? ' ingroup' : ''}" data-image="${esc(r.id)}"><div class="prow">
+        ${n > 1 && !grouped ? `<button class="draghandle" data-act="i-drag" data-id="${esc(r.id)}" data-own-touch aria-label="Move ${esc(r.name)}: drag, or press the up or down arrow key" title="Drag to change the order">${GRIP}</button>` : ''}
         ${sw(r.visible !== false && ready, 'i-toggle', r.id, `Show ${r.name}`, ready ? '' : 'disabled')}
         <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="Zoom to this image"><span><div class="pname">${esc(r.name)}</div>
-          ${s.imagesCompact ? '' : `<div class="psub">${fmtInt(r.width)} × ${fmtInt(r.height)} · ${esc(zoneName(r.geo.epsg))}</div>`}
+          ${s.imagesCompact ? '' : `<div class="psub">${facts ? `${esc(facts)} · ` : ''}${fmtInt(r.width)} × ${fmtInt(r.height)} · ${esc(zoneName(r.geo.epsg))}</div>`}
           ${r.status === 'missing' ? '<div class="pwarn">Choose the file again to show it.</div>' : ''}
           ${r.status === 'locked' ? '<div class="pwarn">The browser asks before it reads the file again.</div>' : ''}
           ${r.old && ready ? '<div class="pwarn">An older, reduced copy is shown. Choose the file once to see it at full resolution.</div>' : ''}
           ${mix ? `<div class="pwarn">${datumOf(r.geo.epsg)} image on an ${datumOf(ws.zone)} map: it may sit up to about 0.8 m off.</div>` : ''}</span></button>
         <button class="iconbtn" data-act="i-menu" data-id="${esc(r.id)}" aria-label="More for ${esc(r.name)}">⋯</button></div>`;
-      if (r.status === 'missing' || (r.old && ready)) out += `<div class="pact"><button class="btn small" data-act="i-file" data-id="${esc(r.id)}">Choose the file</button></div>`;
-      if (r.status === 'locked') out += `<div class="pact"><button class="btn small" data-act="i-allow" data-id="${esc(r.id)}">Allow</button></div>`;
-      if (ready && !s.imagesCompact) out += `<div class="prange"><input type="range" min="0" max="100" step="5" value="${r.opacity ?? 100}" data-act="i-opacity" data-id="${esc(r.id)}" aria-label="Opacity of ${esc(r.name)}"><span>${r.opacity ?? 100} %</span></div>`;
-      out += '</div>';
+    if (r.status === 'missing' || (r.old && ready)) out += `<div class="pact"><button class="btn small" data-act="i-file" data-id="${esc(r.id)}">Choose the file</button></div>`;
+    if (r.status === 'locked') out += `<div class="pact"><button class="btn small" data-act="i-allow" data-id="${esc(r.id)}">Allow</button></div>`;
+    if (ready && !s.imagesCompact) out += `<div class="prange"><input type="range" min="0" max="100" step="5" value="${r.opacity ?? 100}" data-act="i-opacity" data-id="${esc(r.id)}" aria-label="Opacity of ${esc(r.name)}"><span>${r.opacity ?? 100} %</span></div>`;
+    return `${out}</div>`;
+  }
+
+  function panelHtml() {
+    const s = S(), ws = s.ws, n = s.images.length, by = grouping(), grouped = by !== 'list';
+    let out = `<div class="psec"><h3>My images</h3>${n ? `<button class="btn small" data-act="i-group" title="List the images by season, location or drone, or as one list">${grouped ? O.GROUPINGS.find((g) => g.key === by).label : 'Group'}</button>` : ''}${n ? `<button class="btn small" data-act="i-compact" aria-pressed="${!!s.imagesCompact}" title="Show only the names, or every detail">${s.imagesCompact ? 'Details' : 'Names only'}</button>` : ''}${n > 1 ? '<button class="btn small" data-act="i-sort">Sort</button>' : ''}<button class="btn small" data-act="add-images">Add image</button></div>`;
+    if (!n) out += '<div class="pnote">Orthomosaics (GeoTIFF) are shown at full resolution, read from your own file. They stay listed here until you remove them.</div>';
+    else if (n > 1 && !grouped) out += '<div class="pnote">The image at the top is drawn over the others. Drag the handle to change the order, or use the arrow keys on it.</div>';
+    if (!grouped) { for (const r of s.images) out += rowHtml(r, n, s, ws, false); return out; }
+    for (const g of O.groupImages(s.images, by)) {
+      const ready = g.items.filter((r) => r.status === 'ready'), on = ready.filter((r) => r.visible !== false).length, open = !shut.has(g.key);
+      out += `<div class="prow igroup" data-igroup="${esc(g.key)}">${sw(on > 0, 'i-gtoggle', g.key, `Show the images of ${g.label}`, ready.length ? '' : 'disabled')}
+        <button class="grow" data-act="i-gzoom" data-id="${esc(g.key)}" title="Zoom to the images shown of ${esc(g.label)}"><span><div class="pname">${esc(g.label)}</div><div class="psub">${on} of ${g.items.length} shown</div></span></button>
+        <button class="iconbtn" data-act="i-gexpand" data-id="${esc(g.key)}" aria-expanded="${open}" aria-label="Show the images of ${esc(g.label)}">${CHEV}</button>
+        <button class="iconbtn" data-act="i-gmenu" data-id="${esc(g.key)}" aria-label="More for ${esc(g.label)}">⋯</button></div>`;
+      if (open) for (const r of g.items) out += rowHtml(r, n, s, ws, true);
     }
+    out += '<div class="pnote">Which image lies on top is set in "One list" (the Group button), or with Sort.</div>';
     return out;
+  }
+
+  async function groupingMenu() {
+    const key = await ask('List the images', O.GROUPINGS.map((g) => ({ ...g })), grouping());
+    if (!key) return;
+    groupBy = key; savePref('imagesBy', key);
+    shut = new Set(); savePref('imagesShut', []);
+    store.set({ images: [...S().images] });
+  }
+
+  async function groupMenu(key) {
+    const g = groupOf(key);
+    if (!g) return;
+    const ready = g.items.filter((r) => r.status === 'ready'), ids = ready.map((r) => r.id), newest = O.newestPerLocation(ready);
+    const pick = await ask(`${g.label}: ${g.items.length} image${g.items.length === 1 ? '' : 's'}`, [
+      { key: 'all', label: 'Show all' }, { key: 'none', label: 'Hide all' },
+      ...(newest.size && newest.size < ready.length ? [{ key: 'newest', label: 'Show only the newest of each location', sub: 'By the date at the start of the name; the others here are hidden' }] : []),
+      { key: 'only', label: 'Show only these', sub: 'Hides every image outside this group' },
+      { key: 'opacity', label: 'Opacity for all of them…' }, { key: 'top', label: 'Draw them on top of the other images' }, { key: 'zoom', label: 'Zoom to' },
+    ]);
+    if (pick === 'all') await setMany(ids, { visible: true });
+    else if (pick === 'none') await setMany(ids, { visible: false });
+    else if (pick === 'newest') await setMany(ids, (r) => ({ visible: newest.has(r.id) }));
+    else if (pick === 'only') { const mine = new Set(ids); await setMany(S().images.map((r) => r.id), (r) => ({ visible: mine.has(r.id) })); }
+    else if (pick === 'opacity') {
+      const v = await ask('Opacity', [100, 80, 60, 40, 20].map((x) => ({ key: String(x), label: `${x} %` })));
+      if (v) await setMany(ids, { opacity: Number(v) });
+    } else if (pick === 'top') { const mine = new Set(g.items.map((r) => r.id)); await setOrder([...g.items, ...S().images.filter((r) => !mine.has(r.id))], `The images of ${g.label} are drawn on top.`); }
+    else if (pick === 'zoom') zoomGroup(key);
+  }
+
+  function zoomGroup(key) {
+    const g = groupOf(key), ex = [Infinity, Infinity, -Infinity, -Infinity];
+    const shown = (g?.items || []).filter((r) => r.status === 'ready' && r.visible !== false), list = shown.length ? shown : (g?.items || []).filter((r) => r.status === 'ready');
+    for (const r of list) { const e = mapview.imageExtent(r.id); if (e) { ex[0] = Math.min(ex[0], e[0]); ex[1] = Math.min(ex[1], e[1]); ex[2] = Math.max(ex[2], e[2]); ex[3] = Math.max(ex[3], e[3]); } }
+    if (ex[0] === Infinity) return;
+    mapview.fit(ex); closeLayerSheet();
   }
 
   /** A click in the panel. @returns {boolean} true when it was about images */
@@ -238,6 +302,11 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     else if (act === 'i-file') pick(id);
     else if (act === 'i-allow') allow(id);
     else if (act === 'i-sort') sortMenu();
+    else if (act === 'i-group') groupingMenu();
+    else if (act === 'i-gmenu') groupMenu(id);
+    else if (act === 'i-gzoom') zoomGroup(id);
+    else if (act === 'i-gexpand') { shut.has(id) ? shut.delete(id) : shut.add(id); savePref('imagesShut', [...shut]); store.set({ images: [...S().images] }); }
+    else if (act === 'i-gtoggle') { const g = groupOf(id), ready = (g?.items || []).filter((r) => r.status === 'ready'), on = ready.some((r) => r.visible !== false); setMany(ready.map((r) => r.id), { visible: !on }); }
     else return act === 'i-drag';
     return true;
   }
@@ -246,7 +315,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
 
   async function sortMenu() {
     const key = await ask('Sort the images', SORTS.map((o) => ({ ...o, sub: o.key === 'name' ? 'Numbers and dates in a name are put in order' : '' })));
-    if (key) await setOrder(sortedImages(S().images, key), `Images sorted: ${SORTS.find((o) => o.key === key).label}.`);
+    if (key) await setOrder(key === 'date' ? O.sortedByDate(S().images) : sortedImages(S().images, key), `Images sorted: ${SORTS.find((o) => o.key === key).label}.`);
   }
 
   function move(id, to) {
@@ -264,8 +333,15 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       ...(r.kept ? [{ key: 'unkeep', label: 'Delete the copy kept in this browser…', sub: fmtBytes(r.size) }] : []),
       ...(i > 0 ? [{ key: 'top', label: 'Move to the top', sub: 'Images higher in the list are drawn on top' }, { key: 'up', label: 'Move up' }] : []),
       ...(i < n - 1 ? [{ key: 'down', label: 'Move down' }, { key: 'bottom', label: 'Move to the bottom' }] : []),
+      { key: 'season', label: 'Season…', sub: r.season ? `Set by hand: ${r.season}` : O.parseOrthoName(r.name) ? `${O.seasonOf(r)}, from the date in the name` : 'The name has no date: set the year by hand' },
       { key: 'remove', label: 'Remove…', danger: true },
     ]);
+    if (key === 'season') {
+      const now = new Date().getFullYear(), years = Array.from({ length: 8 }, (_, k) => String(now + 1 - k));
+      const y = await ask(`Season of "${r.name}"`, [{ key: '-', label: 'From the name', sub: O.parseOrthoName(r.name)?.year || 'no date in the name' }, ...years.map((x) => ({ key: x, label: x }))], r.season ? String(r.season) : '-');
+      if (y) { const { season: _, ...rest } = find(id); const next = y === '-' ? rest : { ...rest, season: y }; store.set({ images: S().images.map((x) => (x.id === id ? next : x)) }); await saveImage(next); }
+      return;
+    }
     if (key === 'zoom') { mapview.fit(mapview.imageExtent(id)); closeLayerSheet(); }
     else if (key === 'details') details(r);
     else if (key === 'keep') keepCopy(id);
@@ -401,7 +477,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   /** Give images the opacity, visibility and place in the list a backup holds for them (matched by name and size). */
   async function restoreSettings(saved) {
     const key = (r) => `${String(r.name).toLowerCase()}|${r.size}`, by = new Map(saved.map((r) => [key(r), r]));
-    const list = S().images.map((r) => { const b = by.get(key(r)); return b ? { ...r, opacity: b.opacity ?? r.opacity, visible: b.visible !== false, order: b.order ?? r.order } : { ...r, order: (r.order ?? 0) + saved.length }; });
+    const list = S().images.map((r) => { const b = by.get(key(r)); return b ? { ...r, opacity: b.opacity ?? r.opacity, visible: b.visible !== false, order: b.order ?? r.order, ...(b.season ? { season: String(b.season) } : {}) } : { ...r, order: (r.order ?? 0) + saved.length }; });
     list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
     await setOrder(list);
   }

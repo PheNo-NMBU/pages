@@ -34,7 +34,7 @@ import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satellitePro
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.31.1';
+export const APP_VERSION = '0.33.0';
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
@@ -559,6 +559,7 @@ async function groupMenu(id) {
   const key = await ask(g.name, [
     { key: 'style', label: 'Colours and labels…' }, { key: 'rename', label: 'Rename…' }, { key: 'zoom', label: 'Zoom to' },
     ...(g.fields.length ? [{ key: 'showall', label: 'Show every layer', sub: 'Switches each of its layers on, one by one' }, { key: 'hideall', label: 'Hide every layer', sub: 'Switches each layer off; the season itself stays on' }] : []),
+    ...(g.permanent ? [] : [{ key: 'trial', label: 'New trial here…', sub: 'Design a trial that goes to this season' }]),
     { key: 'draw', label: 'Draw a new layer here…', sub: 'An area, a line or a point, drawn by hand' },
     ...(g.fields.length ? [{ key: 'export', label: 'Export…', sub: 'Files or a package for a machine, for all or some of its fields, with boundaries if you like' }] : []),
     ...(g.fields.length ? [{ key: 'copy', label: 'Copy the season…', sub: 'All its fields and trials, into a new season or another one' }] : []),
@@ -570,6 +571,7 @@ async function groupMenu(id) {
     ...(g.fields.length ? [{ key: 'names', label: 'Layer names to a CSV file', sub: 'Fill the column new_name in a spreadsheet, then read the file back' }, { key: 'names-in', label: 'Update layer names from a CSV file…' }] : []),
     { key: 'remove', label: 'Remove…', danger: true },
   ]);
+  if (key === 'trial') { draw.noteAction('new-trial'); closeLayerSheet(); trials.openBuilder(null, { groupId: id }); return; }
   if (key === 'draw') { draw.start(null, { groupId: id }); return; }
   if (['export', 'copy', 'remove', 'names-in'].includes(key)) draw.noteAction(key);
   if (key === 'export') { closeLayerSheet(); exporter.open(id); return; }
