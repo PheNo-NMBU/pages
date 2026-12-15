@@ -8,7 +8,8 @@ import { installGestures } from '../../mgis2x/ui/gestures.js';
 import { readProject, ProjectError } from '../../mgis2x/reader.js';
 import { epsgInfo } from '../../mgis2x/utm.js';
 import { sampleProject } from '../../mgis2x/sample.js';
-import { SAMPLE_BOUNDARY, SAMPLE_GUIDE, SAMPLE_SEASON, SAMPLE_ZONE, sampleBoundaryGeoJSON, sampleGuide, sampleTrial } from '../sample.js';
+import { setupHelp } from './help.js';
+import { SAMPLE_BOUNDARY, SAMPLE_GUIDE, SAMPLE_SEASON, SAMPLE_TRIAL, SAMPLE_ZONE, sampleBoundaryGeoJSON, sampleGuide, sampleTrial } from '../sample.js';
 import { addGuide } from '../guides.js';
 import { timeStamp } from '../../mgis2x/exporter.js';
 import { HANDOFF_PARAM, takeHandoff } from '../../mgis2x/handoff.js';
@@ -1186,8 +1187,8 @@ function whatsNewSheet(list, title = 'What is new') {
   const sheet = openSheet({ title, body: h('div', { class: 'news', id: 'news' },
     list.map((r) => h('section', {},
       h('h3', {}, `Version ${r.version}`, h('span', { class: 'muted' }, ` · ${releaseTime(r.date)}`)),
-      h('ul', {}, r.items.map((it) => h('li', {}, it.text, it.guide ? [' ', h('a', { href: `guide.html#${it.guide}`, target: '_blank', rel: 'noopener' }, 'More in the guide')] : null))))),
-    h('p', { class: 'muted' }, 'This list is always under Settings, About. The ? button at the top opens the whole guide.')),
+      h('ul', {}, r.items.map((it) => h('li', {}, it.text, it.guide ? [' ', h('a', { href: `guide.html#${it.guide}`, target: '_blank', rel: 'noopener', onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); sheet.close(); help.open(it.guide); } }, 'More in the guide')] : null))))),
+    h('p', { class: 'muted' }, 'This list is always under Settings, About, and under the ? button at the top, with the guide.')),
     foot: [h('button', { class: 'btn primary', id: 'news-ok', onclick: () => sheet.close() }, 'OK')] });
 }
 
@@ -1213,7 +1214,7 @@ function settingsSheet() {
       h('p', { class: 'note', id: 'storage-note' }, `What is kept for your images takes ${fmtBytes(images.keptBytes())}.` + (space.quota ? ` This browser allows about ${fmtBytes(space.quota)} for all PheNo tools; ${fmtBytes(space.used)} is used.` : '')),
       h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the list of images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
       h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-strays', onclick: () => { sheet.close(); allStraysSheet(); } }, 'Find misplaced shapes…'), h('button', { class: 'btn', id: 'set-doubles', onclick: () => { sheet.close(); duplicatesSheet(); } }, 'Find layers that are here twice…'), h('button', { class: 'btn', id: 'set-backup', onclick: () => { sheet.close(); backup.open(); } }, 'Backup and restore…')),
-      h('p', {}, h('a', { href: 'guide.html', target: '_blank', rel: 'noopener', id: 'guide-link' }, 'A short guide for MiniGIS users')),
+      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'guide-link', onclick: () => { sheet.close(); help.open(); } }, 'Help and the guide…')),
       h('h3', { class: 'abouthead' }, 'About'),
       h('p', { id: 'about' }, `Field Trial Planner, version ${APP_VERSION}, released ${releaseTime(RELEASED)}.`),
       h('p', { class: 'muted' }, 'It updates by itself when you open it with a connection. After an update it tells you what is new.'),
@@ -1251,6 +1252,8 @@ $('#panel').addEventListener('input', panelInput);
 $('#btn-add').addEventListener('click', addSheet);
 $('#btn-add2').addEventListener('click', addSheet);
 $('#btn-sample').addEventListener('click', addSample);
+$('#btn-help').addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); help.open(); });   // with a key held, the guide opens in its own tab as any link does
+$('#btn-tour').addEventListener('click', () => help.tour());
 $('#btn-layers').addEventListener('click', openLayerSheet);
 $('#btn-settings').addEventListener('click', settingsSheet);
 $('#btn-fit').addEventListener('click', () => { mapview.fit(mapview.allExtent()); tellLeftOut(); });
@@ -1325,7 +1328,9 @@ const backup = setupBackup({ S, toast, confirmSheet, shapes: () => shapes, image
 const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
-window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, duplicatesSheet, straysSheet, straysOf };
+const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => whatsNewSheet(RELEASES, 'What is new, release by release'),
+  sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
+window.planner = { help, store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

@@ -8,9 +8,9 @@
 
 export const RELEASES = [
   { version: '0.34.0', date: '2026-12-15T17:45:00Z', items: [
-    { text: 'The ? button at the top opens the guide.', guide: '' },
+    { text: 'The ? button at the top opens help: the guide with a search box, and a one-minute tour of the screen.', guide: '' },
+    { text: 'Try the sample now holds a finished trial with varieties, a field boundary and a guide line.', guide: 'start' },
     { text: 'A trial\'s menu and the Add list are sorted under headings, so things are quicker to find.', guide: 'words' },
-    { text: 'A new trial is shown beside its position sheet and gets a name of its own, such as Trial 1.', guide: 'build' },
     { text: 'After an update this list tells you what is new. Settings shows the version and when it was released.', guide: '' },
   ] },
   { version: '0.33.1', date: '2026-12-15T17:03:00Z', items: [

@@ -18,11 +18,44 @@ with server() as url, browser() as b:
 
         # help is in the top bar and fits beside the other buttons
         assert page.get_attribute('#btn-help', 'href') == 'guide.html'
+        page.click('#btn-help')
+        page.wait_for_selector('#help-topics .choice')
+        assert page.locator('#help-topics .choice').count() >= 9, 'every section of the guide is a topic'
+        page.fill('#help-search', 'trimble seeder')
+        found = page.evaluate("[...document.querySelectorAll('#help-topics .choice')].map((e) => e.dataset.key)")
+        assert 'export' in found and 'copy' not in found, found
+        page.click('#help-topics .choice[data-key="export"]')
+        page.wait_for_selector('.help-text img')
+        assert page.evaluate("(() => { const s = document.querySelector('.sheet:last-child .sheet-body'); return s.scrollWidth <= s.clientWidth + 1; })()"), 'a topic fits the sheet'
+        shot(page, f'firstrun-help-{device}')
+        page.click('#help-back')
+        assert page.input_value('#help-search') == 'trimble seeder', 'the search is kept'
+        page.keyboard.press('Escape')
         assert page.evaluate("[...document.querySelectorAll('.top .btn')].every((e) => { const r = e.getBoundingClientRect(); return r.width === 0 || (r.left >= 0 && r.right <= innerWidth); })"), 'the top bar fits'
         shot(page, f'firstrun-empty-{device}')
 
-        # the sample: the project's season, and in it a field boundary as the outline, a guide line and a trial with varieties
-        page.click('#btn-sample')
+        # the tour starts on the empty map, adds the sample, and points at something on every step
+        page.click('#btn-tour')
+        page.wait_for_selector('#tour[data-step="welcome"]')
+        seen = []
+        for _ in range(12):
+            seen.append(page.get_attribute('#tour', 'data-step'))
+            box = page.evaluate("(() => { const r = document.querySelector('#tour').getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()")
+            assert box, f'the words of step {seen[-1]} are on the screen'
+            if seen[-1] != 'welcome':
+                assert page.is_visible('.tour-ring'), f'step {seen[-1]} points at something'
+            if seen[-1] == 'trial':
+                shot(page, f'firstrun-tour-{device}')
+            page.click('#tour-next')
+            if seen[-1] == 'welcome':
+                page.wait_for_function("Object.values(planner.store.get().ws.fields).some((f) => f.trial)")
+            page.wait_for_timeout(150)
+            if page.locator('#tour').count() == 0:
+                break
+        assert seen == ['welcome', 'add', 'list', 'trial', 'map', 'export', 'help'], seen
+        assert page.locator('.tour-ring').count() == 0
+
+        # the sample (the tour added it): the project's season, and in it a field boundary as the outline, a guide line and a trial with varieties
         page.wait_for_function("Object.values(planner.store.get().ws.fields).some((f) => f.trial)")
         ws = page.evaluate("planner.store.get().ws")
         assert len(ws['groups']) == 1 and len(ws['groups'][0]['fields']) == 8, ws['groups']
