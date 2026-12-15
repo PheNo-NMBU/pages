@@ -223,3 +223,9 @@ select.textfield { appearance: auto; }
 .emptymap a, #guide-link { color: var(--accent); }
 
 .xp-key .k-point { width: 10px; height: 10px; border-radius: 50%; background: #f47230; border: 1.5px solid #fff; box-shadow: 0 0 0 1px var(--line); }
+
+/* the list: a tick on every row, the season's colour as its own small button, the layer of the shape that was tapped */
+.swbtn { flex: none; display: grid; place-items: center; width: calc(var(--ctl) * .8); height: var(--ctl); padding: 0; border: 0; background: none; cursor: pointer; border-radius: 8px; }
+.swbtn:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.prow.sel { box-shadow: inset 4px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+.prow > .ptick { margin-left: 2px; }

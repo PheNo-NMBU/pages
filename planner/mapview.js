@@ -47,6 +47,21 @@ export function createMapView(target, cb = {}) {
     if (frame && frameHit(e.pixel, 12)) return;     // a tap on the trial being moved is not a question about a plot
     cb.onTap?.(hit);
   });
+  // a right click asks for the menu of what lies under it
+  map.getViewport().addEventListener('contextmenu', (e) => {
+    if (!cb.onMenu) return;
+    e.preventDefault();
+    if (mode) return;
+    let hit = null, rank = 9;
+    map.forEachFeatureAtPixel(map.getEventPixel(e), (f, layer) => {
+      const ref = layer?.get('ref');
+      if (!ref) return false;
+      const r = TAP_RANK[vectorLayers.get(`${ref.fieldId}:${ref.n}`)?.kind] ?? 8;
+      if (r < rank) { rank = r; hit = { fieldId: ref.fieldId, layer: ref.n, index: f.get('i') }; }
+      return false;
+    }, { hitTolerance: 6 });
+    cb.onMenu(hit);
+  });
 
   // ---- the frame of the trial being moved: drag inside to move, drag a corner to turn around the pivot ----
   let frame = null, drag = null;     // frame: {corners: {bl, br, tr, tl}, pivot}; drag: {mode, corner, start, pixel, moved}

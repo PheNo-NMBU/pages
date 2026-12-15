@@ -27,11 +27,11 @@ import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satellitePro
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.23.0';
+export const APP_VERSION = '0.24.0';
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
-  ws: M.emptyWorkspace(), images: [], expanded: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
+  ws: M.emptyWorkspace(), images: [], expanded: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, imagesCompact: false, styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
   theme: loadPref('theme', 'device'), size: loadPref('size', 'auto'), motion: loadPref('motion', 'full'),
 });
 const S = () => store.get();
@@ -40,6 +40,8 @@ let layerSheet = null;
 const wide = () => matchMedia('(min-width: 1000px)').matches;
 
 const mapview = createMapView($('#map'), { onTap: (hit) => { if (hit && !trials.plotTap(hit)) featureSheet(hit); },
+  // a right click on a shape opens the menu of its layer; on empty map, what can be added
+  onMenu: (hit) => { if (!hit) { addSheet(); return; } store.set({ selField: hit.fieldId }); (S().ws.fields[hit.fieldId]?.trial ? trials.trialMenu(hit.fieldId) : fieldMenu(hit.fieldId)); },
   onGuideTap: (id) => guides.guideSheet(id),
   onImageError: (id) => images.lost(id),
   onFrameEdit: (c) => trials.frame.edit(c), onFramePivot: (c) => trials.frame.pivot(c), onFrameDrag: (c) => trials.frame.live(c) });
@@ -255,22 +257,24 @@ function panelHtml() {
   const s = S(), ws = s.ws;
   let out = `<div class="psum" id="psum">${esc(M.summary(ws, s.images))}</div>`;
   // search, categories and ticking: the list shows what the search leaves, and the ticked fields take one action together
-  const found = L.findFields(ws, s.query, s.catFilter), filtering = found.active, picking = filtering || s.picking;
+  const found = L.findFields(ws, s.query, s.catFilter), filtering = found.active, picking = true;
   const ticked = [...s.picked].filter((id) => ws.fields[id]);
-  out += `<div class="psearch"><input type="search" id="p-search" class="textfield" placeholder="Search layers; -word leaves out" value="${esc(s.query)}" data-act="search" aria-label="Search layers" autocomplete="off"><button class="btn small" data-act="pick-mode" aria-pressed="${picking}" ${filtering ? 'disabled' : ''}>Select</button></div>`;
+  out += `<div class="psearch"><input type="search" id="p-search" class="textfield" placeholder="Search layers; -word leaves out" value="${esc(s.query)}" data-act="search" aria-label="Search layers" autocomplete="off"></div>`;
   const counts = L.categoryCounts(ws);
   if (counts.length > 1 || s.catFilter.size || counts.some((c) => c.category.id !== L.DEFAULT_CATEGORY)) {
     out += '<div class="pcats" role="group" aria-label="Categories">';
     for (const { category: c, count } of counts) out += `<button class="chip" aria-pressed="${s.catFilter.has(c.id)}" data-act="cat-filter" data-id="${esc(c.id)}"><i class="swatch${c.color ? '' : ' none'}" style="background:${esc(c.color || 'transparent')}"></i>${esc(c.name)} <span class="n">${count}</span></button>`;
     out += '<button class="btn small" data-act="cats-manage">Categories…</button></div>';
   }
-  if (picking) out += `<div class="pbulk" id="p-bulk"><span class="grow" id="p-count">${found.ids.length} shown · ${ticked.length} ticked</span><button class="btn small" data-act="pick-all">Tick all shown</button><button class="btn small" data-act="pick-none" ${ticked.length ? '' : 'disabled'}>None</button><button class="btn small primary" data-act="bulk" ${ticked.length ? '' : 'disabled'}>Actions…</button></div>`;
+  if (filtering || ticked.length) out += `<div class="pbulk" id="p-bulk"><span class="grow" id="p-count">${found.ids.length} shown · ${ticked.length} ticked</span><button class="btn small" data-act="pick-all">Tick all shown</button><button class="btn small" data-act="pick-none" ${ticked.length ? '' : 'disabled'}>None</button><button class="btn small primary" data-act="bulk" ${ticked.length ? '' : 'disabled'}>Actions…</button></div>`;
   const groupRows = (g) => {
     const list = filtering ? found.byGroup.get(g.id) || [] : g.fields;
     if (filtering && !list.length) return '';
     const open = filtering || s.expanded.has(g.id);
-    let o = `<div class="prow" data-group="${esc(g.id)}">${sw(g.visible, 'g-toggle', g.id, `Show ${g.name}`)}
-      <button class="grow" data-act="g-style" data-id="${esc(g.id)}" title="Colours and labels"><i class="swatch" style="background:${esc(g.style.color)}"></i><span><div class="pname">${esc(g.name)}</div><div class="psub">${filtering ? `${list.length} of ` : ''}${g.fields.length} field${g.fields.length === 1 ? '' : 's'}</div></span></button>
+    const allTicked = list.length > 0 && list.every((id) => s.picked.has(id));
+    let o = `<div class="prow" data-group="${esc(g.id)}"><input type="checkbox" class="ptick" data-act="pick-group" data-id="${esc(g.id)}" ${allTicked ? 'checked' : ''} ${list.length ? '' : 'disabled'} aria-label="Tick every layer of ${esc(g.name)}" title="Tick every layer shown here">${sw(g.visible, 'g-toggle', g.id, `Show ${g.name}`)}
+      <button class="swbtn" data-act="g-style" data-id="${esc(g.id)}" title="Colours and labels" aria-label="Colours and labels of ${esc(g.name)}"><i class="swatch" style="background:${esc(g.style.color)}"></i></button>
+      <button class="grow" data-act="g-zoom" data-id="${esc(g.id)}" title="Zoom to everything in it"><span><div class="pname">${esc(g.name)}</div><div class="psub">${filtering ? `${list.length} of ` : ''}${g.fields.length} field${g.fields.length === 1 ? '' : 's'}</div></span></button>
       <button class="iconbtn" data-act="g-expand" data-id="${esc(g.id)}" aria-expanded="${open}" aria-label="Show the fields of ${esc(g.name)}" ${filtering ? 'disabled' : ''}>${CHEVRON}</button>
       <button class="iconbtn" data-act="g-menu" data-id="${esc(g.id)}" aria-label="More for ${esc(g.name)}">⋯</button></div>`;
     if (!open) return o;
@@ -279,7 +283,7 @@ function panelHtml() {
       const f = ws.fields[id];
       if (!f) continue;
       const cat = L.categoryOf(ws, f), other = cat.id !== L.DEFAULT_CATEGORY;
-      o += `<div class="prow sub" data-field="${esc(id)}">${picking ? `<input type="checkbox" class="ptick" data-act="pick" data-id="${esc(id)}" ${s.picked.has(id) ? 'checked' : ''} aria-label="Tick ${esc(f.name)}">` : ''}${sw(f.visible, 'f-toggle', id, `Show ${f.name}`)}
+      o += `<div class="prow sub${s.selField === id ? ' sel' : ''}" data-field="${esc(id)}">${picking ? `<input type="checkbox" class="ptick" data-act="pick" data-id="${esc(id)}" ${s.picked.has(id) ? 'checked' : ''} aria-label="Tick ${esc(f.name)}">` : ''}${sw(f.visible, 'f-toggle', id, `Show ${f.name}`)}
         <button class="grow" data-act="f-zoom" data-id="${esc(id)}" title="Zoom to this field">${other ? `<i class="swatch" style="background:${esc(cat.color)}"></i>` : ''}<span><div class="pname">${esc(f.name)}${f.trial ? ` <span class="tag">${f.trial.record.final ? 'Trial, final' : 'Trial'}</span>` : ''}</div><div class="psub">${other ? `${esc(cat.name)} · ` : ''}${esc(fieldSub(f))}</div></span></button>
         <button class="iconbtn" data-act="f-menu" data-id="${esc(id)}" aria-label="More for ${esc(f.name)}">⋯</button></div>`;
     }
@@ -290,7 +294,7 @@ function panelHtml() {
   out += '<div class="psec"><h3>Seasons</h3><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>';
   if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
   out += seasons.map(groupRows).join('');
-  out += '<div class="psec"><h3>Not tied to a season</h3><button class="btn small" data-act="new-perm">New group</button></div>';
+  out += `<div class="psec"><h3>Not tied to a season</h3>${permanent.length ? `<button class="btn small" data-act="perm-toggle" aria-pressed="${permanent.some((g) => g.visible)}" title="Show or hide every group here on the map">${permanent.some((g) => g.visible) ? 'Hide all' : 'Show all'}</button>` : ''}<button class="btn small" data-act="new-perm">New group</button></div>`;
   if (!permanent.length) out += '<div class="pnote">For what stays from year to year: permanent sensors, reference features, larger boundaries. Move or copy fields here from a season.</div>';
   out += permanent.map(groupRows).join('');
   if (filtering && !found.ids.length) out += '<div class="pnote" id="p-nothing">No layer matches the search.</div>';
@@ -368,6 +372,15 @@ async function panelAction(e) {
   else if (act === 'pick-mode') store.set({ picking: !s.picking, picked: s.picking ? new Set() : s.picked });
   else if (act === 'pick-all') store.set({ picked: new Set([...s.picked, ...L.findFields(ws, s.query, s.catFilter).ids]) });
   else if (act === 'pick-none') store.set({ picked: new Set() });
+  else if (act === 'pick-group') {
+    const g = ws.groups.find((x) => x.id === id), found = L.findFields(ws, s.query, s.catFilter), list = found.active ? found.byGroup.get(id) || [] : g?.fields || [];
+    const p = new Set(s.picked), all = list.every((k) => p.has(k));
+    for (const k of list) all ? p.delete(k) : p.add(k);
+    store.set({ picked: p });
+  }
+  else if (act === 'g-zoom') { zoomToGroup(id, false); store.set({ expanded: new Set([...S().expanded, id]) }); }
+  else if (act === 'perm-toggle') { const on = !ws.groups.some((g) => g.permanent && g.visible); let next = ws; for (const g of ws.groups) if (g.permanent) next = M.toggleGroup(next, g.id, on); setWs(next); }
+  else if (act === 'i-compact') store.set({ imagesCompact: !s.imagesCompact });
   else if (act === 'cat-filter') { const c = new Set(s.catFilter); c.has(id) ? c.delete(id) : c.add(id); store.set({ catFilter: c }); }
   else if (act === 'cats-manage') categoriesSheet();
   else if (act === 'bulk') bulkSheet([...s.picked].filter((k) => ws.fields[k]));
@@ -398,10 +411,30 @@ function panelInput(e) {
 }
 const closeLayerSheet = () => { if (layerSheet) layerSheet.sheet.close(); };
 
+/** Bring everything of a season into view. @returns {boolean} false when it has nothing on the map */
+function zoomToGroup(id, close = true) {
+  const g = S().ws.groups.find((x) => x.id === id), ex = ol.extent.createEmpty();
+  for (const f of g?.fields || []) { const e = mapview.fieldExtent(f); if (e) ol.extent.extend(ex, e); }
+  if (ol.extent.isEmpty(ex)) return false;
+  mapview.fit(ex);
+  if (close) closeLayerSheet();
+  return true;
+}
+
+/** A right click (or a long press on a touch screen) on a row opens the menu its three dots open. */
+function panelContext(e) {
+  const row = e.target.closest('.prow');
+  const btn = row?.querySelector('[data-act$="-menu"]');
+  if (!btn) return;
+  e.preventDefault();
+  btn.click();
+}
+
 async function groupMenu(id) {
   const g = S().ws.groups.find((x) => x.id === id), i = S().ws.groups.indexOf(g), n = S().ws.groups.length;
   const key = await ask(g.name, [
     { key: 'style', label: 'Colours and labels…' }, { key: 'rename', label: 'Rename…' }, { key: 'zoom', label: 'Zoom to' },
+    ...(g.fields.length ? [{ key: 'showall', label: 'Show every layer', sub: 'Switches each of its layers on, one by one' }, { key: 'hideall', label: 'Hide every layer', sub: 'Switches each layer off; the season itself stays on' }] : []),
     ...(g.fields.length ? [{ key: 'export', label: 'Export…', sub: 'Files or a package for a machine, for all or some of its fields, with boundaries if you like' }] : []),
     ...(g.fields.length ? [{ key: 'copy', label: 'Copy the season…', sub: 'All its fields and trials, into a new season or another one' }] : []),
     ...(i > 0 ? [{ key: 'up', label: 'Move up', sub: 'Seasons higher in the list are drawn on top' }] : []),
@@ -410,9 +443,10 @@ async function groupMenu(id) {
   ]);
   if (key === 'export') { closeLayerSheet(); exporter.open(id); return; }
   if (key === 'copy') { await copyFieldsAsk([...g.fields], `Copy the fields of "${g.name}" to`, g); return; }
+  if (key === 'showall' || key === 'hideall') { setWs(L.setFieldsVisible(key === 'showall' ? M.toggleGroup(S().ws, id, true) : S().ws, g.fields, key === 'showall')); return; }
   if (key === 'style') styleSheet(id);
   else if (key === 'rename') { const name = await nameSheet('Rename season', g.name); if (name) setWs(M.renameGroup(S().ws, id, name)); }
-  else if (key === 'zoom') { const ex = ol.extent.createEmpty(); for (const f of g.fields) { const e = mapview.fieldExtent(f); if (e) ol.extent.extend(ex, e); } if (!ol.extent.isEmpty(ex)) { mapview.fit(ex); closeLayerSheet(); } }
+  else if (key === 'zoom') zoomToGroup(id);
   else if (key === 'up' || key === 'down') setWs(M.moveGroup(S().ws, id, key === 'up' ? -1 : 1));
   else if (key === 'remove') {
     const text = g.fields.length ? `"${g.name}" and its ${g.fields.length} field${g.fields.length === 1 ? '' : 's'} are removed from this app. Files on your disk are not touched.` : `"${g.name}" is removed.`;
@@ -542,8 +576,10 @@ async function copyFieldsAsk(ids, title, fromGroup) {
 async function fieldMenu(id) {
   const f = S().ws.fields[id], g = M.groupOfField(S().ws, id);
   const others = S().ws.groups.filter((x) => x.id !== g.id);
-  const key = await ask(f.name, [{ key: 'zoom', label: 'Zoom to' }, ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' }, { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` }, { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
+  const key = await ask(f.name, [{ key: 'zoom', label: 'Zoom to' }, { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile, or a package for a tractor or seeder' }, { key: 'rename', label: 'Rename…' }, ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' }, { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` }, { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
   if (key === 'copy') { await copyFieldsAsk([id], `Copy "${f.name}" to`, g); return; }
+  if (key === 'export') { closeLayerSheet(); exporter.open(g.id, { fields: [id] }); return; }
+  if (key === 'rename') { const name = await nameSheet('Rename the layer', f.name); if (name && name !== f.name) setWs(renameField(S().ws, id, name)); return; }
   if (key === 'zoom') { mapview.fit(mapview.fieldExtent(id)); closeLayerSheet(); }
   else if (key === 'move') {
     await moveFieldAsk(id);
@@ -634,6 +670,10 @@ function styleSheet(groupId) {
 function featureSheet(hit) {
   const f = S().ws.fields[hit.fieldId];
   if (!f) return;
+  // the layer it belongs to is opened and marked in the list
+  const own = M.groupOfField(S().ws, hit.fieldId);
+  store.set({ selField: hit.fieldId, expanded: new Set([...S().expanded, ...(own ? [own.id] : [])]) });
+  setTimeout(() => { for (const el of document.querySelectorAll('.prow.sel')) el.scrollIntoView({ block: 'nearest' }); }, 30);
   const feat = shapes[hit.fieldId]?.[hit.layer]?.features[hit.index], layer = f.layers[hit.layer], g = M.groupOfField(S().ws, hit.fieldId);
   if (!feat) return;
   const rows = [['Field', f.name], ['Season', g?.name || ''], ['Layer', layer.name], ...Object.entries(feat.attrs || {}).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])];
@@ -671,6 +711,7 @@ async function addSample() {
 function openLayerSheet() {
   const panel = h('div', { class: 'panelbody' });
   panel.addEventListener('click', panelAction);
+  panel.addEventListener('contextmenu', panelContext);
   panel.addEventListener('input', panelInput);
   images.bind(panel);
   const sheet = openSheet({ title: 'Layers', body: panel, onClose: () => { layerSheet = null; } });
@@ -732,6 +773,7 @@ function settingsSheet() {
 // ---- events and start -----------------------------------------------------------------------------------------------------
 
 $('#panel').addEventListener('click', panelAction);
+$('#panel').addEventListener('contextmenu', panelContext);
 $('#panel').addEventListener('input', panelInput);
 $('#btn-add').addEventListener('click', addSheet);
 $('#btn-add2').addEventListener('click', addSheet);

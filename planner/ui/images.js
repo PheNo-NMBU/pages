@@ -205,7 +205,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
 
   function panelHtml() {
     const s = S(), ws = s.ws, n = s.images.length;
-    let out = `<div class="psec"><h3>My images</h3>${n > 1 ? '<button class="btn small" data-act="i-sort">Sort</button>' : ''}<button class="btn small" data-act="add-images">Add image</button></div>`;
+    let out = `<div class="psec"><h3>My images</h3>${n ? `<button class="btn small" data-act="i-compact" aria-pressed="${!!s.imagesCompact}" title="Show only the names, or every detail">${s.imagesCompact ? 'Details' : 'Names only'}</button>` : ''}${n > 1 ? '<button class="btn small" data-act="i-sort">Sort</button>' : ''}<button class="btn small" data-act="add-images">Add image</button></div>`;
     if (!n) out += '<div class="pnote">Orthomosaics (GeoTIFF) are shown at full resolution, read from your own file. They stay listed here until you remove them.</div>';
     else if (n > 1) out += '<div class="pnote">The image at the top is drawn over the others. Drag the handle to change the order, or use the arrow keys on it.</div>';
     for (const r of s.images) {
@@ -215,7 +215,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
         ${n > 1 ? `<button class="draghandle" data-act="i-drag" data-id="${esc(r.id)}" data-own-touch aria-label="Move ${esc(r.name)}: drag, or press the up or down arrow key" title="Drag to change the order">${GRIP}</button>` : ''}
         ${sw(r.visible !== false && ready, 'i-toggle', r.id, `Show ${r.name}`, ready ? '' : 'disabled')}
         <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="Zoom to this image"><span><div class="pname">${esc(r.name)}</div>
-          <div class="psub">${fmtInt(r.width)} × ${fmtInt(r.height)} · ${esc(zoneName(r.geo.epsg))}</div>
+          ${s.imagesCompact ? '' : `<div class="psub">${fmtInt(r.width)} × ${fmtInt(r.height)} · ${esc(zoneName(r.geo.epsg))}</div>`}
           ${r.status === 'missing' ? '<div class="pwarn">Choose the file again to show it.</div>' : ''}
           ${r.status === 'locked' ? '<div class="pwarn">The browser asks before it reads the file again.</div>' : ''}
           ${r.old && ready ? '<div class="pwarn">An older, reduced copy is shown. Choose the file once to see it at full resolution.</div>' : ''}
@@ -223,7 +223,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
         <button class="iconbtn" data-act="i-menu" data-id="${esc(r.id)}" aria-label="More for ${esc(r.name)}">⋯</button></div>`;
       if (r.status === 'missing' || (r.old && ready)) out += `<div class="pact"><button class="btn small" data-act="i-file" data-id="${esc(r.id)}">Choose the file</button></div>`;
       if (r.status === 'locked') out += `<div class="pact"><button class="btn small" data-act="i-allow" data-id="${esc(r.id)}">Allow</button></div>`;
-      if (ready) out += `<div class="prange"><input type="range" min="0" max="100" step="5" value="${r.opacity ?? 100}" data-act="i-opacity" data-id="${esc(r.id)}" aria-label="Opacity of ${esc(r.name)}"><span>${r.opacity ?? 100} %</span></div>`;
+      if (ready && !s.imagesCompact) out += `<div class="prange"><input type="range" min="0" max="100" step="5" value="${r.opacity ?? 100}" data-act="i-opacity" data-id="${esc(r.id)}" aria-label="Opacity of ${esc(r.name)}"><span>${r.opacity ?? 100} %</span></div>`;
       out += '</div>';
     }
     return out;
