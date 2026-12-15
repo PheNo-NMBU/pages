@@ -327,6 +327,15 @@ export function setupTrials(app) {
       toast(`Saved the design "${name}".`);
     }
 
+    /** A name no other layer has: the name of the first starter design ("Default") becomes "Trial 1", a name that is taken gets the next number. */
+    function newTrialName(typed) {
+      const taken = new Set(Object.values(S().ws.fields).map((x) => x.name));
+      const starter = typed === STARTER_DESIGNS[0].pattern.name;
+      if (!starter && !taken.has(typed)) return typed;
+      const base = starter ? 'Trial' : typed;
+      for (let n = starter ? 1 : 2; ; n++) if (!taken.has(`${base} ${n}`)) return `${base} ${n}`;
+    }
+
     async function place() {
       if (!design) return;
       if (editing) {
@@ -334,15 +343,15 @@ export function setupTrials(app) {
         if (change(fieldId, (ws) => T.editTrial(name !== editing.name ? T.renameTrial(ws, fieldId, name) : ws, fieldId, { design, data: plotData || { columns: [], plots: {} } }, 'Design changed'))) { sheet.close(); toast(`"${name}" was changed and stays at its anchor corner (${ANCHOR_NAMES[editing.trial.record.corner]}). Undo brings the earlier design back.`); }
         return;
       }
-      const name = form.name.trim() || design.pattern.name, zone = S().ws.zone || 25832;
+      const name = newTrialName(form.name.trim() || design.pattern.name), zone = S().ws.zone || 25832;
       let made;
       try { made = T.newTrialField(name, { design, data: plotData, record: T.recordAtCenter(design, zone, mapview.viewCenter()) }); } catch (e) { toast(e.message, 'bad'); return; }
       sheet.close();
       const to = seasonSel.value !== '+new' && S().ws.groups.some((x) => x.id === seasonSel.value) ? seasonSel.value : null;
       const g = await app.addFieldsToGroup([made], NEW_SEASON, false, to);
       if (!g) return;
-      toast(`"${name}" is on the map in "${g.name}", in the middle of the view. Open its menu to set its position.`);
-      positionSheet(made.field.id);
+      toast(`"${name}" is on the map in "${g.name}". Drag it into place, or type its position.`);
+      positionSheet(made.field.id, true);
     }
 
     const fileIn = h('input', { type: 'file', accept: '.json', hidden: true, id: 'tb-file', onchange: async (e) => {
@@ -383,7 +392,7 @@ export function setupTrials(app) {
 
   let active = null;     // the open position sheet: {moveBy, turnBy, setCorner, live, close}
 
-  function positionSheet(fieldId) {
+  function positionSheet(fieldId, fresh = false) {
     active?.close();
     labelling?.close();
     let sheet = null, corner = S().ws.fields[fieldId]?.trial.record.corner || 'bl';
@@ -547,6 +556,8 @@ export function setupTrials(app) {
     active = me;
     draw();
     if (sheet) bringIntoView();
+    // a trial placed just now: once more when the sheet has slid in, for only then is it known how much of the map it covers
+    if (fresh) setTimeout(() => { if (active === me && sheet) bringIntoView(); }, 400);
     return sheet;
   }
 
@@ -729,7 +740,7 @@ export function setupTrials(app) {
     if (!f) return null;
     if (f.trial.record.final) { toast('This trial is marked final. Reopen it to change it.', 'warn'); return null; }
     const zone = f.trial.record.zone, outline = outlineIn(zone);
-    if (!outline) { toast('Mark a field outline first: tap a polygon of a layer, then "Use as field outline".', 'warn'); return null; }
+    if (!outline) { toast('Mark a field outline first: tap a polygon of a layer, then "Use as the field outline".', 'warn'); return null; }
     const obstacles = obstaclesIn(zone, fieldId);
     const o = fillChoice || (fillChoice = { headland: '6', clearance: '2', direction: 'best' });
     const DIRS = [{ key: 'best', label: "Along the field's longest side", sub: 'Tried both ways round; the one with more plots is taken' }, { key: 'now', label: 'As the trial lies now', sub: 'The direction is kept' }];
@@ -881,19 +892,25 @@ export function setupTrials(app) {
   async function trialMenu(fieldId) {
     const f = S().ws.fields[fieldId], g = M.groupOfField(S().ws, fieldId), others = S().ws.groups.filter((x) => x.id !== g.id), final = f.trial.record.final;
     const key = await ask(f.name, [
+      { head: 'Place' },
       { key: 'position', label: 'Position and turning…', sub: 'Typed east, north and bearing; pivot around a corner' },
-      ...(final ? [] : [{ key: 'design', label: 'Change the design…', sub: 'Rows, columns, sizes, lines, plot data. The trial stays at its anchor corner' }]),
       ...(final ? [] : [{ key: 'anchor', label: 'Anchor corner…', sub: `Now ${ANCHOR_NAMES[f.trial.record.corner]}. That corner stays put when the design changes` }]),
-      { key: 'labels', label: 'Labels and kinds of plot…', sub: 'Label plots, mark border plots, take plots out, see problems' },
-      { key: 'export', label: 'Export…', sub: 'GeoJSON, KML or Shapefile, with a map of what is written; boundaries if you like' },
-      { key: 'machine', label: 'Files for a machine…', sub: 'WINTERSTEIGER plot seeder, Trimble display' },
       ...(final ? [] : [{ key: 'fill', label: 'Fill the field…', sub: 'As many rows and columns as fit inside the field outline, with a headland' }]),
+      { key: 'zoom', label: 'Zoom to' },
+      { head: 'Design and plots' },
+      ...(final ? [] : [{ key: 'design', label: 'Change the design…', sub: 'Rows, columns, sizes, lines, plot data. The trial stays at its anchor corner' }]),
+      { key: 'labels', label: 'Labels and kinds of plot…', sub: 'Label plots, mark border plots, take plots out, see problems' },
       { key: 'fit', label: 'Does it suit the machine?…', sub: 'Plot widths, ways between rows and headlands against the machine' },
+      { head: 'Export' },
+      { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile or a trial file for MiniGIS, with a map of what is written' },
+      { key: 'machine', label: 'Files for a machine…', sub: 'WINTERSTEIGER plot seeder, Trimble display' },
+      { head: 'In the field' },
       { key: 'stake', label: 'Set out with GPS…', sub: 'Walk to a corner of the trial or of a plot. Plot corners need a receiver with RTK correction' },
       { key: 'flight', label: 'Compare with a drone picture…', sub: 'After sowing: green in each plot, thin plots, and whether the sowing lies beside the plan' },
+      { head: 'Keep and tidy' },
       { key: 'history', label: 'History…', sub: `${f.trial.versions.length} version${f.trial.versions.length === 1 ? '' : 's'}` },
       { key: 'final', label: final ? 'Reopen…' : 'Mark final', sub: final ? 'It is frozen now' : 'Freezes the trial until it is reopened' },
-      { key: 'zoom', label: 'Zoom to' }, { key: 'rename', label: 'Rename…' },
+      { key: 'rename', label: 'Rename…' },
       ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []),
       { key: 'copy', label: 'Copy to a season…', sub: 'Same design, place and plot data; a history of its own' },
       { key: 'category', label: 'Category…' },

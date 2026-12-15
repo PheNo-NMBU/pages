@@ -8,6 +8,9 @@ import { installGestures } from '../../mgis2x/ui/gestures.js';
 import { readProject, ProjectError } from '../../mgis2x/reader.js';
 import { epsgInfo } from '../../mgis2x/utm.js';
 import { sampleProject } from '../../mgis2x/sample.js';
+import { setupHelp } from './help.js';
+import { SAMPLE_BOUNDARY, SAMPLE_GUIDE, SAMPLE_SEASON, SAMPLE_TRIAL, SAMPLE_ZONE, sampleBoundaryGeoJSON, sampleGuide, sampleTrial } from '../sample.js';
+import { addGuide } from '../guides.js';
 import { timeStamp } from '../../mgis2x/exporter.js';
 import { HANDOFF_PARAM, takeHandoff } from '../../mgis2x/handoff.js';
 import * as M from '../model.js';
@@ -34,7 +37,9 @@ import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satellitePro
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.33.1';
+import { RELEASES, APP_VERSION, RELEASED, newsSince, releaseTime } from '../releases.js';
+
+export { APP_VERSION };   // the version lives in releases.js, with what changed
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
@@ -75,9 +80,9 @@ function ask(title, options, value = '') {
   return new Promise((resolve) => {
     let picked = null;
     const sheet = openSheet({ title, onClose: () => resolve(picked),
-      body: h('div', {}, options.map((o) => h('button', { class: `choice${o.danger ? ' danger' : ''}`, 'data-key': o.key, role: 'menuitem',
+      body: h('div', {}, options.map((o) => (o.head ? h('div', { class: 'choicehead', role: 'presentation' }, o.head) : h('button', { class: `choice${o.danger ? ' danger' : ''}`, 'data-key': o.key, role: 'menuitem',
         'aria-checked': value && o.key === value ? 'true' : null,
-        onclick: () => { picked = o.key; sheet.close(); } }, h('span', {}, h('div', {}, o.label), o.sub ? h('div', { class: 'sub' }, o.sub) : null)))) });
+        onclick: () => { picked = o.key; sheet.close(); } }, h('span', {}, h('div', {}, o.label), o.sub ? h('div', { class: 'sub' }, o.sub) : null))))) });
   });
 }
 
@@ -347,6 +352,7 @@ function panelHtml() {
   out += `<div class="psec">${sectionTick(seasons, 'seasons', 'all seasons')}<h3>Seasons</h3>${ws.groups.length > 1 ? `<button class="btn small" data-act="expand-all" title="Open or close every season and group in the list">${anyOpen ? 'Close all' : 'Open all'}</button>` : ''}<button class="btn small" data-act="order" data-id="seasons" title="Sort and lock the order">Order</button><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>`;
   if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
   out += seasons.map(groupRows).join('');
+  if (seasons.length) out += '<div class="pnote" id="menu-hint">Right click or long press a row for its menu. A tap on a shape on the map marks its layer here.</div>';
   out += `<div class="psec">${sectionTick(permanent, 'permanent', 'the groups not tied to a season')}<h3>Not tied to a season</h3>${permanent.length ? `<button class="btn small" data-act="perm-toggle" aria-pressed="${permanent.some((g) => g.visible)}" title="Show or hide every group here on the map">${permanent.some((g) => g.visible) ? 'Hide all' : 'Show all'}</button>` : ''}${permanent.length > 1 ? '<button class="btn small" data-act="order" data-id="permanent" title="Sort and lock the order">Order</button>' : ''}<button class="btn small" data-act="draw" id="p-draw" title="Draw an area, a line or a point by hand">Draw</button><button class="btn small" data-act="new-perm">New group</button></div>`;
   if (!permanent.length) out += '<div class="pnote">For what stays from year to year: permanent sensors, reference features, larger boundaries. Move or copy fields here from a season.</div>';
   out += permanent.map(groupRows).join('');
@@ -368,7 +374,7 @@ function render() {
   root.dataset.motion = s.motion;
   if (!s.ready) return;
   const ws = s.ws;
-  $('#subtitle').textContent = ws.groups.length || s.images.length ? M.summary(ws, s.images) : 'Field layers and your images on one map';
+  $('#subtitle').textContent = ws.groups.length || s.images.length ? M.summary(ws, s.images) : 'Build trials, place them, make files for the tractor';
   $('#empty').hidden = !!(ws.groups.length || s.images.length || ws.guides?.length || guides.busy());
   $('#btn-fit').hidden = !(ws.groups.length || s.images.length);
 
@@ -1098,21 +1104,40 @@ function featureSheet(hit) {
 function addSheet() {
   const act = (fn) => () => { sheet.close(); draw.noteAction('import'); fn(); };
   const sheet = openSheet({ title: 'Add to the map', body: h('div', {},
+    h('div', { class: 'choicehead' }, 'Make new'),
     h('button', { class: 'choice', id: 'add-trial', onclick: act(() => trials.openBuilder()) }, h('span', {}, h('div', {}, 'New trial…'), h('div', { class: 'sub' }, 'Design a plot or spray trial and place it on the map'))),
     h('button', { class: 'choice', id: 'add-guide', onclick: act(() => guides.draw()) }, h('span', {}, h('div', {}, 'Guide line…'), h('div', { class: 'sub' }, 'Draw a line on the map to lay trials along'))),
     h('button', { class: 'choice', id: 'add-draw', onclick: act(() => draw.start()) }, h('span', {}, h('div', {}, 'Draw an area, a line or a point…'), h('div', { class: 'sub' }, 'For a layer of your own: buildings, drains, sensors. You name the layer when the shape is done, then add more to it'))),
-    h('button', { class: 'choice', id: 'add-tractor', onclick: act(() => $('#file-tractor').click()) }, h('span', {}, h('div', {}, 'Lines from the tractor…'), h('div', { class: 'sub' }, 'The AB lines of a Trimble display: a zip of its AgGPS folder, or the Swaths files of one field. They become a group of guide lines.'))),
+    h('div', { class: 'choicehead' }, 'Bring in files'),
     h('button', { class: 'choice', id: 'add-layers', onclick: act(() => $('#file-layers').click()) }, h('span', {}, h('div', {}, 'Layers or a project…'), h('div', { class: 'sub' }, 'MiniGIS project (.mgis2x), GeoJSON, shapefile (.shp with .dbf and .prj, or a zip), KML, KMZ, GPX'))),
+    h('button', { class: 'choice', id: 'add-tractor', onclick: act(() => $('#file-tractor').click()) }, h('span', {}, h('div', {}, 'Lines from the tractor…'), h('div', { class: 'sub' }, 'The AB lines of a Trimble display: a zip of its AgGPS folder, or the Swaths files of one field. They become a group of guide lines.'))),
     h('button', { class: 'choice', id: 'add-images', onclick: act(() => images.pick()) }, h('span', {}, h('div', {}, 'Orthomosaics…'), h('div', { class: 'sub' }, 'GeoTIFF, 8-bit colour. Shown at full resolution from your file'))),
+    h('button', { class: 'choice', id: 'add-sample', onclick: act(addSample) }, h('span', {}, h('div', {}, 'Try the sample'), h('div', { class: 'sub' }, 'Invented: four fields from a MiniGIS project, a field boundary, a guide line and a placed trial with varieties'))),
+    h('div', { class: 'choicehead' }, 'Save and restore'),
     h('button', { class: 'choice', id: 'add-workspace', onclick: act(() => $('#file-workspace').click()) }, h('span', {}, h('div', {}, 'Open a workspace file…'), h('div', { class: 'sub' }, 'Seasons, fields and styles saved from this app'))),
     S().ws.groups.length ? h('button', { class: 'choice', id: 'save-workspace', onclick: act(saveWorkspace) }, h('span', {}, h('div', {}, 'Save a workspace file'), h('div', { class: 'sub' }, 'To keep a copy, or to move to another device'))) : null,
-    h('button', { class: 'choice', id: 'add-backup', onclick: act(() => backup.open()) }, h('span', {}, h('div', {}, 'Backup and restore…'), h('div', { class: 'sub' }, 'Everything with the orthomosaics, into a folder for another computer; and back again'))),
-    h('button', { class: 'choice', id: 'add-sample', onclick: act(addSample) }, h('span', {}, h('div', {}, 'Try the sample'), h('div', { class: 'sub' }, 'An invented project with four fields')))) });
+    h('button', { class: 'choice', id: 'add-backup', onclick: act(() => backup.open()) }, h('span', {}, h('div', {}, 'Backup and restore…'), h('div', { class: 'sub' }, 'Everything with the orthomosaics, into a folder for another computer; and back again')))) });
 }
 
+/**
+ * The sample: an invented MiniGIS project as a season, and beside it what shows the whole job:
+ * a field boundary marked as the field outline, a guide line along its edge, and a placed trial with varieties.
+ */
 async function addSample() {
-  const bytes = sampleProject();
-  await importLayerFiles([new File([bytes], 'Demo trials 2026.mgis2x')]);
+  const before = new Set(S().ws.groups.map((g) => g.id));
+  await importLayerFiles([new File([sampleProject()], `${SAMPLE_SEASON}.mgis2x`)]);
+  const g = S().ws.groups.find((x) => !before.has(x.id));
+  if (!g || S().ws.zone !== SAMPLE_ZONE) return;      // it was here already and was left out, or the map is in another zone
+  try {
+    const boundary = M.fieldFromLayers(SAMPLE_BOUNDARY, parseGeoJSON(sampleBoundaryGeoJSON(), SAMPLE_BOUNDARY), 'Sample');
+    const t = sampleTrial(), trial = T.newTrialField(t.name, { design: t.design, data: t.data, record: t.record });
+    if (!(await addFieldsToGroup([boundary, trial], g.name, false, g.id))) return;
+    let ws = L.setFieldCategory(S().ws, [boundary.field.id], 'boundary');
+    ws = addGuide({ ...ws, outline: { fieldId: boundary.field.id, layer: 0, index: 0 } }, sampleGuide(), SAMPLE_ZONE, SAMPLE_GUIDE);
+    setWs(ws, { style: true });
+    setTimeout(() => mapview.fit(mapview.allExtent()), 120);
+    toast(`The sample is on the map: four fields from a MiniGIS project, a field boundary, a guide line and the trial "${t.name}". Open the trial's menu (the three dots) to move it, label it or export it.`, '', true);
+  } catch (ex) { toast(`The sample's trial could not be added (${ex.message}).`, 'warn'); }
 }
 
 function openLayerSheet() {
@@ -1157,6 +1182,25 @@ function satelliteSettings(redraw) {
   return box;
 }
 
+/** What changed, release by release, in plain words, each with a link into the guide. */
+function whatsNewSheet(list, title = 'What is new') {
+  const sheet = openSheet({ title, body: h('div', { class: 'news', id: 'news' },
+    list.map((r) => h('section', {},
+      h('h3', {}, `Version ${r.version}`, h('span', { class: 'muted' }, ` · ${releaseTime(r.date)}`)),
+      h('ul', {}, r.items.map((it) => h('li', {}, it.text, it.guide ? [' ', h('a', { href: `guide.html#${it.guide}`, target: '_blank', rel: 'noopener', onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); sheet.close(); help.open(it.guide); } }, 'More in the guide')] : null))))),
+    h('p', { class: 'muted' }, 'This list is always under Settings, About, and under the ? button at the top, with the guide.')),
+    foot: [h('button', { class: 'btn primary', id: 'news-ok', onclick: () => sheet.close() }, 'OK')] });
+}
+
+/** After an update: tell what is new since the version this browser last opened. A first visit is not an update. */
+function greetAfterUpdate(hasData) {
+  const seen = loadPref('plannerSeenVersion', '');
+  if (seen === APP_VERSION) return;
+  const news = newsSince(typeof seen === 'string' ? seen : '', hasData);
+  savePref('plannerSeenVersion', APP_VERSION);
+  if (news.length) whatsNewSheet(news, seen ? `New since you were last here (${seen})` : 'What is new');
+}
+
 function settingsSheet() {
   let sheet = null;
   const draw = async () => {
@@ -1170,8 +1214,11 @@ function settingsSheet() {
       h('p', { class: 'note', id: 'storage-note' }, `What is kept for your images takes ${fmtBytes(images.keptBytes())}.` + (space.quota ? ` This browser allows about ${fmtBytes(space.quota)} for all PheNo tools; ${fmtBytes(space.used)} is used.` : '')),
       h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the list of images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
       h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-strays', onclick: () => { sheet.close(); allStraysSheet(); } }, 'Find misplaced shapes…'), h('button', { class: 'btn', id: 'set-doubles', onclick: () => { sheet.close(); duplicatesSheet(); } }, 'Find layers that are here twice…'), h('button', { class: 'btn', id: 'set-backup', onclick: () => { sheet.close(); backup.open(); } }, 'Backup and restore…')),
-      h('p', {}, h('a', { href: 'guide.html', target: '_blank', rel: 'noopener', id: 'guide-link' }, 'A short guide for MiniGIS users')),
-      h('p', { class: 'muted', id: 'about' }, `Field Trial Planner ${APP_VERSION}. Map view with layers, seasons and images, and the trial builder.`),
+      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'guide-link', onclick: () => { sheet.close(); help.open(); } }, 'Help and the guide…')),
+      h('h3', { class: 'abouthead' }, 'About'),
+      h('p', { id: 'about' }, `Field Trial Planner, version ${APP_VERSION}, released ${releaseTime(RELEASED)}.`),
+      h('p', { class: 'muted' }, 'It updates by itself when you open it with a connection. After an update it tells you what is new.'),
+      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-news', onclick: () => { sheet.close(); whatsNewSheet(RELEASES, 'What is new, release by release'); } }, 'What is new…')),
     ];
     if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: 'Settings', body, onClose: () => { satDraft = null; } });
   };
@@ -1205,6 +1252,8 @@ $('#panel').addEventListener('input', panelInput);
 $('#btn-add').addEventListener('click', addSheet);
 $('#btn-add2').addEventListener('click', addSheet);
 $('#btn-sample').addEventListener('click', addSample);
+$('#btn-help').addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); help.open(); });   // with a key held, the guide opens in its own tab as any link does
+$('#btn-tour').addEventListener('click', () => help.tour());
 $('#btn-layers').addEventListener('click', openLayerSheet);
 $('#btn-settings').addEventListener('click', settingsSheet);
 $('#btn-fit').addEventListener('click', () => { mapview.fit(mapview.allExtent()); tellLeftOut(); });
@@ -1249,6 +1298,7 @@ async function start() {
   store.set({ ws, images: loaded, backgrounds, ready: true });
   if (ws.groups.length || loaded.length) setTimeout(() => mapview.fit(mapview.allExtent(), false), 80);
   await takeHandedOver();
+  greetAfterUpdate(ws.groups.length > 0 || loaded.length > 0);
 }
 
 // A project sent from MGIS2X Manager with its "On map" button is added as a season.
@@ -1278,7 +1328,9 @@ const backup = setupBackup({ S, toast, confirmSheet, shapes: () => shapes, image
 const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
-window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, duplicatesSheet, straysSheet, straysOf };
+const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => whatsNewSheet(RELEASES, 'What is new, release by release'),
+  sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
+window.planner = { help, store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
