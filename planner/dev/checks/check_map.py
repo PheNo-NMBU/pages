@@ -1,6 +1,7 @@
 """Seasons, switches, styling, layer files and the workspace file, at phone, tablet and desktop size."""
 import json
 import os
+import re
 import subprocess
 import tempfile
 
@@ -135,6 +136,64 @@ with server() as url, browser() as b:
         page.click('.choice >> text=Column name')
         page.wait_for_function("window.planner.store.get().ws.groups[1].style.label.source === 'attr:name'")
         assert page.evaluate("window.planner.store.get().ws.groups[0].style.mode") == 'one', 'the other season is untouched'
+        # line types for outlines, lines and AB lines; AB lines get a colour apart from the plots, or a chosen one
+        G1 = "window.planner.store.get().ws.groups[1].style"
+        assert page.inner_text('#ab-dash') == 'Dashed' and page.get_attribute('#ab-auto', 'aria-pressed') == 'true'
+        ab_stroke = page.get_attribute('#style-preview-ab', 'stroke')
+        assert ab_stroke.lower() != '#c2185b' and 'stroke-dasharray' in page.evaluate("document.querySelector('#style-preview-ab').outerHTML")
+        page.click('#polygon-dash')
+        assert page.locator('.choice').count() >= 7
+        page.click('.choice[data-key="dotted"]')
+        page.wait_for_function(f"{G1}.polygon.dash === 'dotted'")
+        assert 'stroke-linecap="round"' in page.inner_html('#style-preview')
+        page.click('#line-dash')
+        page.click('.choice[data-key="dashdot"]')
+        page.wait_for_function(f"{G1}.line.dash === 'dashdot'")
+        page.click('#ab-dash')
+        page.click('.choice[data-key="long"]')
+        page.wait_for_function(f"{G1}.ab.dash === 'long'")
+        page.click('#ab-auto')
+        page.wait_for_selector('.sheet [aria-label="AB line colour"]')
+        page.click('.sheet [aria-label="AB line colour"] [data-colour="#1565c0"]')
+        page.wait_for_function(f"{G1}.ab.color === '#1565c0'")
+        assert page.get_attribute('#style-preview-ab', 'stroke') == '#1565c0'
+        page.wait_for_timeout(300)
+        shot(page, f'{device}-style-lines')
+        # the same line types in every season; colours stay
+        page.click('#style-lines-all')
+        page.wait_for_function("window.planner.store.get().ws.groups[0].style.polygon.dash === 'dotted'")
+        g0 = page.evaluate("window.planner.store.get().ws.groups[0].style")
+        assert g0['ab']['dash'] == 'long' and g0['line']['dash'] == 'dashdot' and g0['color'] == colours[0] and g0['ab']['color'] == '', g0
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        # presets: save this look, it is in the workspace; reset; apply it again keeping the colours; a built-in one; remove
+        page.click('#style-presets')
+        page.click('.choice[data-key="save"]')
+        page.fill('#name-input', 'Dotted map')
+        page.keyboard.press('Enter')
+        page.wait_for_function("(window.planner.store.get().ws.stylePresets || []).some(p => p.name === 'Dotted map')")
+        page.click('#style-reset')
+        page.wait_for_function(f"{G1}.polygon.dash === 'solid' && {G1}.mode === 'one' && {G1}.polygon.fill === true && {G1}.label.source === 'label'")
+        assert page.evaluate(f"{G1}.color") == colours[1], 'a reset keeps the colour of the season'
+        page.click('#style-presets')
+        shot(page, f'{device}-style-presets')
+        page.click('.choice >> text=Dotted map')
+        page.click('.choice[data-key="all"]')
+        page.wait_for_function(f"{G1}.polygon.dash === 'dotted' && {G1}.mode === 'separate' && {G1}.ab.color === '#1565c0' && {G1}.label.source === 'attr:name' && {G1}.polygon.fill === false")
+        page.click('#style-presets')
+        page.click('.choice[data-key="use:builtin:outline"]')
+        page.wait_for_function(f"{G1}.polygon.width === 3 && {G1}.polygon.fill === false && {G1}.polygon.dash === 'solid'")
+        page.click('#style-presets')
+        page.click('.choice >> text=Dotted map')
+        page.click('.choice[data-key="all"]')
+        page.wait_for_function(f"{G1}.polygon.dash === 'dotted'")
+        assert 'stylePresets' in page.evaluate("window.planner.M.serializeWorkspace(window.planner.store.get().ws, {})") if page.evaluate("!!window.planner.M") else True
+        page.click('#style-presets')
+        page.click('.choice[data-key="remove"]')
+        page.click('.choice >> text=Dotted map')
+        page.wait_for_function("!window.planner.store.get().ws.stylePresets")
+        # back to what the checks below expect
+        page.evaluate("window.planner.setWs((() => { const ws = structuredClone(window.planner.store.get().ws); for (const g of ws.groups) { g.style.polygon.dash = 'solid'; g.style.line.dash = 'solid'; g.style.ab = { color: '', width: 2, dash: 'dashed' }; } return ws; })(), { style: true })") if page.evaluate("!!window.planner.setWs") else None
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
         close_sheets(page)
 
         # manage seasons: rename, reorder, move a field, remove with a confirmation that names what goes
@@ -610,6 +669,34 @@ with server() as url, browser() as b:
         page.click('#dr-save')
         page.wait_for_function(f"window.planner.store.get().ws.fields['{drawn['id']}'].layers[0].count === 2")
         assert page.evaluate(f"window.planner.shapes()['{drawn['id']}'][0].features[1].label") == 'Area 2'
+        # snapping: the next first point catches the midpoint of an edge of the first area; the choice is kept
+        mid = page.evaluate(f"(() => {{ const c = window.planner.shapes()['{drawn['id']}'][0].features[0].coords; return [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2]; }})()")
+        px = page.evaluate(f"window.planner.mapview.pixelOf ? window.planner.mapview.pixelOf({json.dumps(mid)}) : null")
+        assert px, 'the map tells where a place is on screen'
+        page.mouse.click(box['x'] + px[0] + 1, box['y'] + px[1] - 1)
+        page.wait_for_function(f"{DEBUG}.mode === 'shape:1'")
+        assert re.search(r'Caught: (midpoint|end or corner|crossing)\.', page.inner_text('#drawbar-text')), page.inner_text('#drawbar-text')   # the middle of an edge can be a plot corner as well
+        page.wait_for_timeout(200)
+        shot(page, f'{device}-snap')
+        page.click('#draw-snap')
+        page.wait_for_selector('#snap-kinds')
+        assert page.locator('#snap-kinds .choice').count() == 7 and page.locator('#snap-kinds .choice[aria-checked="true"]').count() == 7
+        shot(page, f'{device}-snap-sheet')
+        page.click('#snap-kinds .choice[data-key="mids"]')
+        page.wait_for_function("window.planner.mapview.getSnap().mids === false")
+        assert json.loads(page.evaluate("localStorage.getItem(Object.keys(localStorage).find(k => k.endsWith('snap')))"))['mids'] is False
+        page.click('#snap-on')
+        page.wait_for_function("window.planner.mapview.getSnap().on === false")
+        assert page.locator('#snap-kinds .choice[disabled]').count() == 7
+        close_sheets(page)
+        assert page.evaluate("window.planner.draw.busy()"), 'the snap sheet does not end drawing'
+        page.click('#draw-undo')
+        page.wait_for_function(f"{DEBUG}.mode === 'shape:0'")
+        page.mouse.click(box['x'] + px[0] + 1, box['y'] + px[1] - 1)
+        page.wait_for_function(f"{DEBUG}.mode === 'shape:1'")
+        assert 'Caught' not in page.inner_text('#drawbar-text'), 'nothing catches while snapping is off'
+        page.click('#draw-undo')
+        page.evaluate("window.planner.mapview.setSnap(null); localStorage.removeItem(Object.keys(localStorage).find(k => k.endsWith('snap')))")
         # looking around keeps it open, a guide line ends it
         P = panel(page, device)
         page.click(f'{P} [data-act="g-expand"] >> nth=0')

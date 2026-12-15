@@ -19,14 +19,120 @@ export function emptyWorkspace() {
   return { zone: null, background: 'topo', groups: [], fields: {}, bin: [], guides: [], guidesOff: [] };
 }
 
+/** Line types for lines, AB lines and the outlines of areas. `dash` is in line widths; null is an unbroken line. */
+export const LINE_TYPES = [
+  { key: 'solid', label: 'Solid', dash: null },
+  { key: 'dashed', label: 'Dashed', dash: [4, 3] },
+  { key: 'long', label: 'Long dashes', dash: [8, 4] },
+  { key: 'short', label: 'Short dashes', dash: [2, 2] },
+  { key: 'dotted', label: 'Dotted', dash: [0.1, 2.5], round: true },
+  { key: 'dashdot', label: 'Dash and dot', dash: [5, 2.5, 0.1, 2.5], round: true },
+  { key: 'dashdotdot', label: 'Dash and two dots', dash: [5, 2.5, 0.1, 2.5, 0.1, 2.5], round: true },
+];
+
+/** The line type of a saved value; older files hold true (dashed) or false (solid). */
+export function lineType(value, fallback = 'solid') {
+  if (value === true) return 'dashed';
+  return LINE_TYPES.some((t) => t.key === value) ? value : fallback;
+}
+
+/** The dash pattern in pixels for a line of this type and width, and whether its ends are round. */
+export function dashOf(type, width) {
+  const t = LINE_TYPES.find((x) => x.key === type);
+  if (!t || !t.dash) return { dash: null, cap: 'butt' };
+  const w = Math.max(2, width);
+  return { dash: t.dash.map((n) => Math.round(n * w * 10) / 10), cap: t.round ? 'round' : 'butt' };
+}
+
+/**
+ * A colour that stands apart from this one: the opposite hue, strong and of middle lightness.
+ * AB lines take it, so they are told from the plots of their own season.
+ */
+export function apartColor(hex) {
+  const c = /^#[0-9a-f]{6}$/i.test(hex) ? hex : '#888888';
+  const n = parseInt(c.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
+  let hue = 0;
+  if (d > 0.02) hue = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  hue = ((hue * 60 + 180) % 360 + 360) % 360;
+  const light = l > 0.5 ? 0.32 : 0.6, sat = 0.85;
+  const k = (1 - Math.abs(2 * light - 1)) * sat, x = k * (1 - Math.abs((hue / 60) % 2 - 1)), m = light - k / 2;
+  const [r2, g2, b2] = hue < 60 ? [k, x, 0] : hue < 120 ? [x, k, 0] : hue < 180 ? [0, k, x] : hue < 240 ? [0, x, k] : hue < 300 ? [x, 0, k] : [k, 0, x];
+  return `#${[r2, g2, b2].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('')}`;
+}
+
 export function defaultStyle(color) {
   return {
     mode: 'one', color, colorBy: '',      // colorBy: '' | 'category' | 'attr:<column>' (see colorby.js)
-    polygon: { color, width: 2, fill: true, opacity: 25 },
-    line: { color, width: 2, dash: false },
+    polygon: { color, width: 2, fill: true, opacity: 25, dash: 'solid' },
+    line: { color, width: 2, dash: 'solid' },
+    ab: { color: '', width: 2, dash: 'dashed' },   // color '': a colour apart from the plots, worked out
     point: { color, size: 8, shape: 'circle' },
     label: { source: 'label', size: 12 },
   };
+}
+
+/** The style a season starts with, in the colour it has now. */
+export function resetStyle(ws, id) {
+  return mapGroup(ws, id, (g) => ({ ...g, style: defaultStyle(g.style.color) }));
+}
+
+/** Looks that come with the app. They hold no colour: a season keeps its own. */
+export const BUILT_IN_PRESETS = [
+  { id: 'builtin:outline', name: 'Outlines only', sub: 'No fill, a thicker outline', patch: { polygon: { fill: false, width: 3 } } },
+  { id: 'builtin:light', name: 'Light', sub: 'Thin lines and a faint fill', patch: { polygon: { fill: true, opacity: 10, width: 1 }, line: { width: 1 }, ab: { width: 1 } } },
+  { id: 'builtin:dotted', name: 'Dotted outlines', sub: 'Dotted plot outlines, AB lines dash and dot', patch: { polygon: { dash: 'dotted' }, ab: { dash: 'dashdot' } } },
+];
+
+const cloneStyle = (style) => JSON.parse(JSON.stringify(style));
+
+/**
+ * Keep the look of a season as a preset. Presets live in the workspace, so they travel with its
+ * file, the backup and a shared folder. A preset of the same name is replaced.
+ */
+export function saveStylePreset(ws, groupId, name, id = newId('p')) {
+  const g = ws.groups.find((x) => x.id === groupId), n = (name || '').trim().slice(0, 60);
+  if (!g || !n) return ws;
+  const { unique: _u, ...style } = cloneStyle(g.style);
+  const rest = (ws.stylePresets || []).filter((p) => p.name.toLowerCase() !== n.toLowerCase());
+  return { ...ws, stylePresets: [...rest, { id, name: n, style }] };
+}
+
+export function removeStylePreset(ws, presetId) {
+  const rest = (ws.stylePresets || []).filter((p) => p.id !== presetId);
+  const { stylePresets: _p, ...bare } = ws;
+  return rest.length ? { ...ws, stylePresets: rest } : bare;
+}
+
+/**
+ * Give a season the look of a preset (saved or built in).
+ * @param {boolean} colours also take the preset's colours; else the season keeps its own colours
+ */
+export function applyStylePreset(ws, groupId, presetId, colours = false) {
+  const built = BUILT_IN_PRESETS.find((p) => p.id === presetId);
+  if (built) return setStyle({ ...resetStyle(ws, groupId) }, groupId, built.patch);
+  const p = (ws.stylePresets || []).find((x) => x.id === presetId);
+  if (!p) return ws;
+  return mapGroup(ws, groupId, (g) => {
+    const base = defaultStyle(colours ? p.style.color || g.style.color : g.style.color), style = cloneStyle(p.style), now = g.style;
+    const merged = { ...base, ...style, polygon: { ...base.polygon, ...style.polygon }, line: { ...base.line, ...style.line }, ab: { ...base.ab, ...style.ab }, point: { ...base.point, ...style.point }, label: { ...base.label, ...style.label } };
+    if (!colours) {
+      merged.mode = now.mode; merged.color = now.color;
+      merged.polygon.color = now.polygon?.color || now.color; merged.line.color = now.line?.color || now.color;
+      merged.point.color = now.point?.color || now.color; merged.ab.color = now.ab?.color || '';
+    }
+    return { ...g, style: merged };
+  });
+}
+
+/** Give every other season the line types and widths of this one. Protected seasons are left alone. */
+export function lineTypesToAll(ws, groupId) {
+  const from = ws.groups.find((x) => x.id === groupId);
+  if (!from) return ws;
+  const s = from.style, d = defaultStyle(s.color);
+  const part = (k) => ({ width: s[k]?.width ?? d[k].width, dash: lineType(s[k]?.dash, d[k].dash) });
+  return { ...ws, groups: ws.groups.map((g) => (g.id === groupId || g.protected ? g
+    : { ...g, style: { ...g.style, polygon: { ...g.style.polygon, ...part('polygon') }, line: { ...g.style.line, ...part('line') }, ab: { ...(g.style.ab || d.ab), ...part('ab') } } })) };
 }
 
 /** The first palette colour no group uses yet (then the palette repeats). */
@@ -224,21 +330,27 @@ export function rgba(hex, opacityPct) {
 
 /**
  * The drawing style of one layer kind in a group, ready for the map.
- * @returns {{stroke: string, width: number, fill: string|null, dash: number[]|null, size: number, shape: string}}
+ * @returns {{stroke: string, width: number, fill: string|null, dash: number[]|null, cap: string, size: number, shape: string}}
  */
 /** color: a colour that replaces the season's own for this layer (the colour of the field's category), or null. */
 export function effectiveStyle(group, kind, color = null) {
   const s = color ? { ...group.style, mode: 'one', color } : group.style, one = s.mode === 'one';
   if (kind === 'plots') {
     const c = one ? s.color : s.polygon.color;
-    return { stroke: c, width: s.polygon.width, fill: s.polygon.fill ? rgba(c, s.polygon.opacity) : null, dash: null, size: 0, shape: '' };
+    return { stroke: c, width: s.polygon.width, fill: s.polygon.fill ? rgba(c, s.polygon.opacity) : null, ...dashOf(lineType(s.polygon.dash), s.polygon.width), size: 0, shape: '' };
   }
-  if (kind === 'ab' || kind === 'lines') {
+  if (kind === 'ab') {
+    // AB lines are told from the plots of their season: a chosen colour, else one apart from the plot colour
+    const ab = s.ab || {}, width = ab.width || s.line.width;
+    const c = ab.color || apartColor(one ? s.color : s.polygon.color);
+    return { stroke: c, width, fill: null, ...dashOf(lineType(ab.dash, 'dashed'), width), size: 0, shape: '' };
+  }
+  if (kind === 'lines') {
     const c = one ? s.color : s.line.color;
-    return { stroke: c, width: s.line.width, fill: null, dash: kind === 'ab' || s.line.dash ? [8, 6] : null, size: 0, shape: '' };
+    return { stroke: c, width: s.line.width, fill: null, ...dashOf(lineType(s.line.dash), s.line.width), size: 0, shape: '' };
   }
   const c = one ? s.color : s.point.color;
-  return { stroke: c, width: 1.5, fill: c, dash: null, size: s.point.size, shape: s.point.shape };
+  return { stroke: c, width: 1.5, fill: c, dash: null, cap: 'butt', size: s.point.size, shape: s.point.shape };
 }
 
 /** Text shown on a feature, by the group's label setting. */

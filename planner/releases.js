@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.37.0', date: '2026-12-15T20:15:00Z', items: [
+    { text: 'AB lines are drawn in a colour apart from the plots of their season; choose another under Colours and labels.', guide: 'data' },
+    { text: 'Plot outlines, lines and AB lines each take a line type: solid, dashed, dotted and more, for one season or for all.', guide: 'data' },
+    { text: 'Colours and labels has Reset to default and Presets; a saved preset travels with the workspace and its backup.', guide: 'data' },
+    { text: 'Drawing catches on ends, crossings, midpoints and edges, and keeps lines square, parallel or in line. Snap sets what.', guide: 'place' },
+  ] },
   { version: '0.36.0', date: '2026-12-15T19:45:00Z', items: [
     { text: 'Backup and restore can share everything into one OneDrive or Teams folder; colleagues open that folder and take what is new.', guide: '' },
     { text: 'Backup and restore writes seasons as MiniGIS project files: one season, every season, or everything in one file.', guide: '' },

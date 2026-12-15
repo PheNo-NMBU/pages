@@ -319,3 +319,4 @@ a.btn.help { text-decoration: none; font-weight: 700; }
 .help-text, .help-text td, .help-text p, .help-text li { white-space: normal; overflow-wrap: anywhere; }
 .help-text table { table-layout: fixed; }
 .help-text > div { max-width: 100%; overflow-x: auto; }
+body.bars-away .modebar { visibility: hidden; }

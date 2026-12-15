@@ -58,7 +58,7 @@ test('fields move between seasons and take the new season', () => {
 test('style: one colour for all, or separate; fill on, off and its opacity; dashed AB lines', () => {
   let ws = twoGroups();
   const g = () => ws.groups[0];
-  assert.deepEqual(M.effectiveStyle(g(), 'plots'), { stroke: '#0f766e', width: 2, fill: 'rgba(15, 118, 110, 0.25)', dash: null, size: 0, shape: '' });
+  assert.deepEqual(M.effectiveStyle(g(), 'plots'), { stroke: '#0f766e', width: 2, fill: 'rgba(15, 118, 110, 0.25)', dash: null, cap: 'butt', size: 0, shape: '' });
   ws = M.setStyle(ws, 'g1', { polygon: { fill: false } });
   assert.equal(M.effectiveStyle(g(), 'plots').fill, null);
   ws = M.setStyle(ws, 'g1', { polygon: { fill: true, opacity: 50, color: '#ff0000' }, line: { color: '#00ff00', width: 4 }, point: { color: '#0000ff', shape: 'square' } });
@@ -67,6 +67,7 @@ test('style: one colour for all, or separate; fill on, off and its opacity; dash
   assert.equal(M.effectiveStyle(g(), 'plots').fill, 'rgba(255, 0, 0, 0.5)');
   assert.deepEqual([M.effectiveStyle(g(), 'lines').stroke, M.effectiveStyle(g(), 'lines').width, M.effectiveStyle(g(), 'lines').dash], ['#00ff00', 4, null]);
   assert.deepEqual(M.effectiveStyle(g(), 'ab').dash, [8, 6]);
+  assert.notEqual(M.effectiveStyle(g(), 'ab').stroke.toLowerCase(), M.effectiveStyle(g(), 'plots').stroke.toLowerCase());
   assert.deepEqual([M.effectiveStyle(g(), 'points').fill, M.effectiveStyle(g(), 'points').shape], ['#0000ff', 'square']);
   assert.equal(ws.groups[1].style.polygon.opacity, 25, 'the other season is untouched');
 });
@@ -194,4 +195,52 @@ test('new work goes to the latest season that is open', () => {
   assert.equal(M.latestSeason({ groups: [g('a', 'Vollebekk 25'), g('b', 'Vollebekk 26')] }), 'b');
   assert.equal(M.latestSeason({ groups: [g('a', 'Oats'), g('b', 'Barley')] }), 'a');
   assert.equal(M.latestSeason({ groups: [g('p', 'Fixed', { permanent: true })] }), null);
+});
+
+test('line types, AB lines apart from the plots, reset, presets and line types for every season', () => {
+  let ws = M.addGroup(M.addGroup(M.emptyWorkspace(), 'A', 'a'), 'B', 'b');
+  const g = (id = 'a') => ws.groups.find((x) => x.id === id);
+  // older files: true was dashed, false solid; AB lines stay dashed without a setting
+  assert.deepEqual([M.lineType(true), M.lineType(false), M.lineType('dotted'), M.lineType('nonsense'), M.lineType(undefined, 'dashed')], ['dashed', 'solid', 'dotted', 'solid', 'dashed']);
+  const old = { ...g(), style: { mode: 'one', color: '#0f766e', polygon: { color: '#0f766e', width: 2, fill: true, opacity: 25 }, line: { color: '#0f766e', width: 2, dash: true }, point: { color: '#0f766e', size: 8, shape: 'circle' }, label: { source: 'label', size: 12 } } };
+  assert.deepEqual([M.effectiveStyle(old, 'lines').dash, M.effectiveStyle(old, 'ab').dash, M.effectiveStyle(old, 'plots').dash], [[8, 6], [8, 6], null]);
+  // every palette colour gets an AB colour that is far from it
+  for (const c of M.PALETTE) {
+    const a = M.apartColor(c), n = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const d = Math.hypot(...n(a).map((v, i) => v - n(c)[i]));
+    assert.match(a, /^#[0-9a-f]{6}$/); assert.ok(d > 120, `${c} and ${a} are ${d} apart`);
+  }
+  assert.match(M.apartColor('#808080'), /^#[0-9a-f]{6}$/);
+  // a chosen AB colour, width and type; dotted has round ends and grows with the width
+  ws = M.setStyle(ws, 'a', { ab: { color: '#ff00ff', width: 4, dash: 'dotted' }, polygon: { dash: 'dashdot', width: 3, fill: false }, line: { dash: 'long' } });
+  assert.deepEqual(M.effectiveStyle(g(), 'ab'), { stroke: '#ff00ff', width: 4, fill: null, dash: [0.4, 10], cap: 'round', size: 0, shape: '' });
+  assert.deepEqual([M.effectiveStyle(g(), 'plots').dash, M.effectiveStyle(g(), 'lines').dash], [[15, 7.5, 0.3, 7.5], [16, 8]]);
+  // a layer's own colour moves its AB lines apart from that colour, unless the season chose one
+  assert.equal(M.effectiveStyle(g('b'), 'ab', '#ff0000').stroke, M.apartColor('#ff0000'));
+  assert.equal(M.effectiveStyle(g(), 'ab', '#ff0000').stroke, '#ff00ff');
+  // presets: saved in the workspace, same name replaces, applied with or without colours
+  ws = M.saveStylePreset(ws, 'a', ' Field map ', 'p1');
+  ws = M.saveStylePreset(ws, 'b', 'field map', 'p2');
+  assert.deepEqual(ws.stylePresets.map((p) => [p.id, p.name]), [['p2', 'field map']]);
+  ws = M.saveStylePreset(ws, 'a', 'Bold', 'p1');
+  const colourB = g('b').style.color;
+  ws = M.applyStylePreset(ws, 'b', 'p1');
+  assert.deepEqual([g('b').style.color, g('b').style.polygon.dash, g('b').style.polygon.fill, g('b').style.ab.dash, g('b').style.ab.color, g('b').style.line.dash], [colourB, 'dashdot', false, 'dotted', '', 'long']);
+  ws = M.applyStylePreset(ws, 'b', 'p1', true);
+  assert.deepEqual([g('b').style.color, g('b').style.ab.color], [g().style.color, '#ff00ff']);
+  assert.equal(M.parseWorkspace(M.serializeWorkspace(ws, {})).workspace.stylePresets.length, 2);
+  // reset: the default look in the colour it has; built-in presets start from the default too
+  ws = M.resetStyle(ws, 'b');
+  assert.deepEqual(g('b').style, M.defaultStyle(g().style.color));
+  ws = M.applyStylePreset(ws, 'b', 'builtin:outline');
+  assert.deepEqual([g('b').style.polygon.fill, g('b').style.polygon.width, g('b').style.color], [false, 3, g().style.color]);
+  // line types and widths to every season, but not to a protected one, and no colours
+  ws = M.addGroup(ws, 'C', 'c');
+  ws = M.protectGroup ? M.protectGroup(ws, 'c', true) : ws;
+  ws = M.lineTypesToAll(ws, 'a');
+  assert.deepEqual([g('b').style.polygon.dash, g('b').style.ab.width, g('b').style.line.dash, g('b').style.polygon.fill], ['dashdot', 4, 'long', false]);
+  assert.equal(g('c').style.polygon.dash, 'solid');
+  assert.ok(!M.protectedChange(M.addGroup(M.emptyWorkspace(), 'x', 'x'), M.saveStylePreset(M.addGroup(M.emptyWorkspace(), 'x', 'x'), 'x', 'n')));
+  ws = M.removeStylePreset(M.removeStylePreset(ws, 'p1'), 'p2');
+  assert.equal('stylePresets' in ws, false);
 });
