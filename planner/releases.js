@@ -7,6 +7,10 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.35.0', date: '2026-12-15T19:30:00Z', items: [
+    { text: 'A backup now holds a light preview of each orthomosaic, so a phone shows them under your plots without the large files.', guide: '' },
+    { text: 'A picture shown from its preview is marked Preview in the list; choose its full file there to see it at full resolution.', guide: '' },
+  ] },
   { version: '0.34.0', date: '2026-12-15T17:45:00Z', items: [
     { text: 'The ? button at the top opens help: the guide with a search box, and a one-minute tour of the screen.', guide: '' },
     { text: 'Try the sample now holds a finished trial with varieties, a field boundary and a guide line.', guide: 'start' },

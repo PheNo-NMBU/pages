@@ -6,6 +6,7 @@ import { $, esc, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import { loadPref, savePref } from '../../mgis2x/ui/store.js';
 import * as O from '../orthonames.js';
+import * as PV from '../preview.js';
 import { epsgInfo } from '../../mgis2x/utm.js';
 import { TiffError, openTiff } from '../tiff.js';
 import { fileReader } from '../blocks.js';
@@ -117,6 +118,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
         width: done.width, height: done.height, geo: { ...done.geo, epsg, epsgInFile: tiff.geo.epsg }, bytes: done.bytes, ms: done.ms, packing: tiff.compression,
         tiled: tiff.tiled, inFile: done.inFile, made: done.made, kept: !!copy, notes: done.notes, status: 'ready', visible: true, old: false, handle: handle || known?.handle || null };
       await saveImage(rec);
+      for (const p of S().images.filter((x) => x.preview && x.size === file.size && x.name.toLowerCase() === file.name.toLowerCase())) { hide(p.id); await removeImage(p.id); }     // the file takes the place of its preview
       await show(id, file);
       let ws = S().ws;
       if (!ws.zone) { ws = { ...ws, zone: epsgInfo(epsg).kind === 'utm' ? epsg : zoneFor(done.geo.originX, done.geo.originY) }; setWs(ws); }
@@ -175,6 +177,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     try {
       images = await listImages();
       for (const r of images) {
+        if (r.preview) { tiles.set(r.id, { preview: r.previewData, close() {} }); r.status = 'ready'; continue; }     // here only as a light picture from a backup
         const kept = await keptVersion(r.id);
         r.old = kept === 1;
         if (kept === 1) { await show(r.id, null); r.status = 'ready'; continue; }
@@ -225,7 +228,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     let out = `<div class="pimg${grouped ? ' ingroup' : ''}" data-image="${esc(r.id)}"><div class="prow">
         ${n > 1 && !grouped ? `<button class="draghandle" data-act="i-drag" data-id="${esc(r.id)}" data-own-touch aria-label="Move ${esc(r.name)}: drag, or press the up or down arrow key" title="Drag to change the order">${GRIP}</button>` : ''}
         ${sw(r.visible !== false && ready, 'i-toggle', r.id, `Show ${r.name}`, ready ? '' : 'disabled')}
-        <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="Zoom to this image"><span><div class="pname">${esc(r.name)}</div>
+        <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="Zoom to this image"><span><div class="pname">${esc(r.name)}${r.preview ? ' <span class="tag" title="A light picture from a backup; the full file is not on this device">Preview</span>' : ''}</div>
           ${s.imagesCompact ? '' : `<div class="psub">${facts ? `${esc(facts)} · ` : ''}${fmtInt(r.width)} × ${fmtInt(r.height)} · ${esc(zoneName(r.geo.epsg))}</div>`}
           ${r.status === 'missing' ? '<div class="pwarn">Choose the file again to show it.</div>' : ''}
           ${r.status === 'locked' ? '<div class="pwarn">The browser asks before it reads the file again.</div>' : ''}
@@ -328,14 +331,15 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   async function menu(id) {
     const r = find(id), i = S().images.indexOf(r), n = S().images.length, ready = r.status === 'ready';
     const key = await ask(r.name, [
-      ...(ready ? [{ key: 'zoom', label: 'Zoom to' }] : []), { key: 'details', label: 'Details' },
-      ...(ready && !r.old && !r.kept ? [{ key: 'keep', label: 'Keep a copy in this browser…', sub: `An exact copy of the file (${fmtBytes(r.size)}), so it opens by itself next time` }] : []),
+      ...(ready ? [{ key: 'zoom', label: 'Zoom to' }] : []), ...(r.preview ? [{ key: 'full', label: 'Choose the full file…', sub: 'This is a light preview from a backup. With the file on this device it is shown at full resolution.' }] : [{ key: 'details', label: 'Details' }]),
+      ...(ready && !r.old && !r.kept && !r.preview ? [{ key: 'keep', label: 'Keep a copy in this browser…', sub: `An exact copy of the file (${fmtBytes(r.size)}), so it opens by itself next time` }] : []),
       ...(r.kept ? [{ key: 'unkeep', label: 'Delete the copy kept in this browser…', sub: fmtBytes(r.size) }] : []),
       ...(i > 0 ? [{ key: 'top', label: 'Move to the top', sub: 'Images higher in the list are drawn on top' }, { key: 'up', label: 'Move up' }] : []),
       ...(i < n - 1 ? [{ key: 'down', label: 'Move down' }, { key: 'bottom', label: 'Move to the bottom' }] : []),
       { key: 'season', label: 'Season…', sub: r.season ? `Set by hand: ${r.season}` : O.parseOrthoName(r.name) ? `${O.seasonOf(r)}, from the date in the name` : 'The name has no date: set the year by hand' },
       { key: 'remove', label: 'Remove…', danger: true },
     ]);
+    if (key === 'full') { pick(); return; }
     if (key === 'season') {
       const now = new Date().getFullYear(), years = Array.from({ length: 8 }, (_, k) => String(now + 1 - k));
       const y = await ask(`Season of "${r.name}"`, [{ key: '-', label: 'From the name', sub: O.parseOrthoName(r.name)?.year || 'no date in the name' }, ...years.map((x) => ({ key: x, label: x }))], r.season ? String(r.season) : '-');
@@ -472,6 +476,43 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   /** Bytes kept in this browser for all images. */
   const keptBytes = () => S().images.reduce((a, r) => a + (r.bytes || 0) + (r.kept ? r.size : 0), 0);
 
+  /**
+   * A small picture of an image as a data URL, for a backup: drawn from the level that fits about 1600 pixels.
+   * null when the image cannot be read now.
+   */
+  async function makePreview(id) {
+    const r = find(id), t = tiles.get(id);
+    if (r?.preview) return r.previewData || null;
+    if (!r || !t?.tile) return null;
+    const n = PV.previewLevel(t.meta.levels), L = t.meta.levels[n], size = PV.previewSize(L), tile = t.meta.tile, k = size.w / L.w;
+    const canvas = document.createElement('canvas');
+    canvas.width = size.w; canvas.height = size.h;
+    const ctx = canvas.getContext('2d');
+    for (let row = 0; row < L.rows; row++) for (let col = 0; col < L.cols; col++) {
+      const got = await t.tile(n, col, row);
+      if (!got) continue;
+      const bmp = got instanceof Blob ? await createImageBitmap(got) : got;
+      ctx.drawImage(bmp, col * tile * k, row * tile * k, bmp.width * k, bmp.height * k);
+    }
+    let url = canvas.toDataURL('image/webp', 0.8);
+    if (!url.startsWith('data:image/webp')) url = canvas.toDataURL('image/png');     // a browser that cannot write WebP
+    return url;
+  }
+  /** List pictures a backup holds only as previews. Returns how many were added. */
+  async function addPreviews(entries) {
+    const here = new Set(S().images.map((r) => `${String(r.name).toLowerCase()}|${r.size}`));
+    let n = 0;
+    for (const e of entries) {
+      if (!PV.canPreview(e) || here.has(`${String(e.name).toLowerCase()}|${e.size}`)) continue;
+      const rec = PV.previewRecord(e);
+      await saveImage(rec);
+      tiles.set(rec.id, { preview: rec.previewData, close() {} });
+      store.set({ images: [...S().images, { ...rec, status: 'ready' }] });
+      n++;
+    }
+    return n;
+  }
+
   /** The file an image is read from now, or null when it must be chosen again first. For a backup. */
   const fileOf = async (id) => files.get(id) || (find(id) ? (await findSource(find(id)))?.file : null) || null;
   /** Give images the opacity, visibility and place in the list a backup holds for them (matched by name and size). */
@@ -482,5 +523,5 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     await setOrder(list);
   }
 
-  return { tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
+  return { tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
 }

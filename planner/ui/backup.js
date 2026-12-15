@@ -3,13 +3,22 @@ import { download, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import { timeStamp } from '../../mgis2x/exporter.js';
 import * as B from '../backup.js';
+import * as PV from '../preview.js';
 
 /** @param app {{S, toast, confirmSheet, shapes, images, prefs, applyPrefs, restoreWorkspace, version, fmtBytes}} */
 export function setupBackup(app) {
   const { S, toast, confirmSheet, images, fmtBytes } = app;
   const canFolder = () => typeof window.showDirectoryPicker === 'function';
   const sorted = () => [...S().images].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  const text = () => B.serializeBackup(S().ws, app.shapes(), sorted(), app.prefs(), app.version);
+  /** The backup as text, with a light preview of every image that can be read now: that is what a phone shows. */
+  async function text(say = () => {}) {
+    const previews = {}, recs = sorted();
+    for (let i = 0; i < recs.length; i++) {
+      say(`Making a light preview of ${recs[i].name} (${i + 1} of ${recs.length})`);
+      try { const p = await images.makePreview(recs[i].id); if (p) previews[recs[i].id] = p; } catch { /* this picture goes without one */ }
+    }
+    return B.serializeBackup(S().ws, app.shapes(), recs, app.prefs(), app.version, new Date(), previews);
+  }
   let busy = false;
 
   async function writeText(dir, name, content) {
@@ -21,7 +30,7 @@ export function setupBackup(app) {
   async function saveToFolder(say) {
     let root;
     try { root = await window.showDirectoryPicker({ mode: 'readwrite', id: 'planner-backup' }); } catch (ex) { if (ex.name !== 'AbortError') toast(`The folder could not be opened: ${ex.message}`, 'bad'); return null; }
-    const name = `planner-backup_${timeStamp(new Date())}`, content = text(), list = JSON.parse(content).images, recs = sorted();
+    const name = `planner-backup_${timeStamp(new Date())}`, content = await text(say), list = JSON.parse(content).images, recs = sorted();
     const dir = await root.getDirectoryHandle(name, { create: true });
     await writeText(dir, B.BACKUP_FILE, content);
     const skipped = [];
@@ -48,10 +57,10 @@ export function setupBackup(app) {
     return { name, copied, skipped };
   }
 
-  function saveFile() {
+  async function saveFile(say = () => {}) {
     const name = `planner-backup_${timeStamp(new Date())}.json`;
-    download(name, text(), 'application/json');
-    toast(`Saved ${name} to your downloads. ${S().images.length ? 'The picture files are not in it: carry them along yourself and choose them together with this file when you restore.' : ''}`);
+    download(name, await text(say), 'application/json');
+    toast(`Saved ${name} to your downloads. ${S().images.length ? 'The picture files are not in it, only a light preview of each: enough to see them on a phone. For full resolution carry the files along and choose them together with this file when you restore.' : ''}`);
   }
 
   /**
@@ -78,8 +87,12 @@ export function setupBackup(app) {
       await images.add(await Promise.all(found.map(async (x) => ({ file: await x.file.getFile(), handle: x.file.handle || null }))));
     }
     if (matched.found.length || parsed.images.some((r) => here.has(`${String(r.name).toLowerCase()}|${r.size}`))) await images.restoreSettings(parsed.images);
+    // what is not here as a file is shown from its light preview, when the backup has one
+    const shown = await images.addPreviews(lacking);
+    if (shown) await images.restoreSettings(parsed.images);
+    const still = lacking.filter((m) => !PV.canPreview(m));
     const parts = [`Restored: ${n} season${n === 1 ? '' : 's'}`, parsed.images.length ? `${found.length + known} of ${parsed.images.length} pictures${known ? ` (${known} listed here already)` : ''}` : ''].filter(Boolean).join(', ');
-    toast(lacking.length ? `${parts}. Not found next to the backup: ${lacking.map((m) => m.name).join(', ')}. Add them with Add, Orthomosaics.` : `${parts}.`, lacking.length ? 'warn' : '');
+    toast(`${parts}.${shown ? ` ${shown} shown as a light preview; add the file for full resolution.` : ''}${still.length ? ` Not found next to the backup: ${still.map((m) => m.name).join(', ')}. Add them with Add, Orthomosaics.` : ''}`, still.length ? 'warn' : '');
     return true;
   }
 
@@ -123,7 +136,7 @@ export function setupBackup(app) {
         if (!r) return;
         say(`Done: folder "${r.name}"${r.copied ? ` with ${r.copied} picture${r.copied === 1 ? '' : 's'}` : ''}.${r.skipped.length ? ` Not copied, because the file cannot be read now: ${r.skipped.join(', ')}. Choose the file again in the list of images, then back up once more.` : ''}`);
       })) : null,
-      choice('bk-file', 'Download one backup file', canFolder() ? 'The same without the picture files. For a phone, or when the pictures are on the other computer already.' : 'Seasons, layers, styles, guide lines and settings. This browser cannot write folders, so carry the picture files along yourself.', () => saveFile()),
+      choice('bk-file', 'Download one backup file', canFolder() ? 'The same without the picture files, but with a light preview of each. Open it on a phone to see the orthomosaics there.' : 'Seasons, layers, styles, guide lines, settings and a light preview of each orthomosaic. This browser cannot write folders, so for full resolution carry the picture files along yourself.', run(async () => { await saveFile(say); say(''); })),
       canFolder() ? choice('bk-open-folder', 'Restore from a folder…', 'Choose the backup folder. The pictures in it are read from where they lie, at full resolution.', run(async () => {
         let root;
         try { root = await window.showDirectoryPicker({ mode: 'read', id: 'planner-backup' }); } catch (ex) { if (ex.name !== 'AbortError') toast(`The folder could not be opened: ${ex.message}`, 'bad'); return; }
