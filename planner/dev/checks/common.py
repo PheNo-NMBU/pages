@@ -59,9 +59,9 @@ def shot(page, name):
 
 
 def sample_file():
-    """The invented sample project as a file on disk."""
+    """The invented sample project as a file on disk, beside the other invented shapes and pictures of the checks."""
     path = os.path.join(tempfile.mkdtemp(), 'Demo trials.mgis2x')
-    code = "import('./mgis2x/sample.js').then(m => require('fs').writeFileSync(process.argv[1], m.sampleProject()))"
+    code = "import('./mgis2x/sample.js').then(m => require('fs').writeFileSync(process.argv[1], m.sampleProject({ e: 600200, n: 6615300 })))"
     subprocess.run(['node', '-e', code, path], cwd=ROOT, check=True)
     return path
 

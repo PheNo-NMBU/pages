@@ -68,7 +68,7 @@ export function sortedByDate(images) {
   return [...dated, ...rest];
 }
 
-/** 'On 3 Jul 2026 · Vollebekk · M3M' for the line under a name; '' when the name tells nothing. */
+/** 'On 3 Jul 2026 · Lindmark · M3M' for the line under a name; '' when the name tells nothing. */
 export function nameFacts(name) {
   const p = parseOrthoName(name);
   if (!p) return '';

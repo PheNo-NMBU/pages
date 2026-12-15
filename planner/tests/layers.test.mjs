@@ -5,7 +5,7 @@ import * as L from '../layers.js';
 
 const field = (id, name, extra = {}) => ({ id, name, visible: true, epsg: 25832, layers: [], ...extra });
 let ws = M.addGroup(M.addGroup({ ...M.emptyWorkspace(), zone: 25832 }, 'Season 2026', 'g1'), 'Permanent', 'g2');
-ws = M.addFields(ws, 'g1', [field('a', '26 North barley'), field('b', '26 North barley_AB', { category: 'tractor' }), field('c', 'Vollebekk outline', { category: 'boundary' })]);
+ws = M.addFields(ws, 'g1', [field('a', '26 North barley'), field('b', '26 North barley_AB', { category: 'tractor' }), field('c', 'Lindmark outline', { category: 'boundary' })]);
 ws = M.addFields(ws, 'g2', [field('d', 'Soil probes', { category: 'sensors_permanent' })]);
 
 test('categories: built-in and own, colour by category, counts', () => {
@@ -60,9 +60,9 @@ test('names: many at once, and through a CSV', () => {
   const csv = L.namesCsv(ws, 'g1');
   assert.ok(csv.startsWith('﻿id,season,name,new_name,category\r\na,Season 2026,26 North barley,,Plots\r\n'), csv);
   assert.equal(csv.trim().split('\r\n').length, 4);
-  const filled = csv.replace('26 North barley,,', '26 North barley,"27 North, barley",').replace('Vollebekk outline,,', 'Vollebekk outline,Outline,');
+  const filled = csv.replace('26 North barley,,', '26 North barley,"27 North, barley",').replace('Lindmark outline,,', 'Lindmark outline,Outline,');
   const out = L.namesFromCsv(ws, filled);
-  assert.deepEqual(out, { changes: [{ id: 'a', from: '26 North barley', to: '27 North, barley' }, { id: 'c', from: 'Vollebekk outline', to: 'Outline' }], missed: [] });
+  assert.deepEqual(out, { changes: [{ id: 'a', from: '26 North barley', to: '27 North, barley' }, { id: 'c', from: 'Lindmark outline', to: 'Outline' }], missed: [] });
   // a spreadsheet may save with semicolons and without the id column: the name finds the layer
   const byName = L.namesFromCsv(ws, 'name;new_name\r\nSoil probes;Probes\r\nNobody;X\r\n26 North barley;\r\n');
   assert.deepEqual(byName, { changes: [{ id: 'd', from: 'Soil probes', to: 'Probes' }], missed: ['Nobody'] });

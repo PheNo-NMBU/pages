@@ -43,14 +43,14 @@ test('reader: features carry coordinates, label and typed attributes', () => {
   const p = project();
   const f = p.features(byName(p, '26 Demo North barley').index)[0];
   assert.equal(f.coords.length, 4);
-  assert.deepEqual(f.coords[0], [600200, 6615300]);
+  assert.deepEqual(f.coords[0], [500000, 100000]);
   assert.equal(f.label, '101');
   assert.deepEqual(f.attrs, { PLOT: 101, ENTRY: 'Line 18', AREA: 12.25 });
   const posts = p.features(byName(p, 'Sign posts').index);
   assert.equal(posts[2].attrs.TEXT, null);           // empty cell
-  assert.deepEqual(posts[0].coords, [[600205, 6615294]]);
+  assert.deepEqual(posts[0].coords, [[500005, 99994]]);
   const lbl = p.features(byName(p, 'Prj_Label').index)[0];
-  assert.deepEqual([lbl.label, lbl.coords], ['Demo farm 2026', [[600230, 6615340]]]);
+  assert.deepEqual([lbl.label, lbl.coords], ['Demo farm 2026', [[500030, 100040]]]);
   assert.equal(p.features(0), p.features(0));         // cached
 });
 
@@ -176,7 +176,7 @@ test('export plots: one file per polygon layer, AB lines never included', () => 
   assert.match(r.files[0].text, /<name>Line 18<\/name>/);
   assert.match(r.files[0].text, /<Data name="field"><value>26_demo_north_barley<\/value>/);
   const m = r.files[0].text.match(/<coordinates>([\d.]+),([\d.]+) /);
-  assert.ok(Math.abs(+m[1] - 10.79) < 0.02 && Math.abs(+m[2] - 59.66) < 0.02, m[0]);
+  assert.ok(Math.abs(+m[1] - 9.0) < 0.02 && Math.abs(+m[2] - 0.905) < 0.02, m[0]);
   assert.equal(r.files[0].text.includes('LineString'), false);
   const plain = buildExport(p, sel, { mode: 'plots', epsg: 25832, stamp: false, attrs: false, now });
   assert.equal(plain.files[0].name, 'Demo trials 2026_26 Demo North barley.kml');
@@ -208,7 +208,7 @@ test('export geojson: any drawable layer, WGS 84', () => {
   assert.equal(ab.features[0].geometry.type, 'LineString');
   const posts = JSON.parse(r.files.find((f) => f.name.includes('Sign posts')).text);
   assert.deepEqual(posts.features[0].properties, { TEXT: 'North barley', _label: '' });
-  assert.ok(Math.abs(posts.features[0].geometry.coordinates[1] - 59.66) < 0.02);
+  assert.ok(Math.abs(posts.features[0].geometry.coordinates[1] - 0.905) < 0.02);
   const poly = JSON.parse(r.files[0].text).features[0].geometry.coordinates[0];
   assert.deepEqual(poly[0], poly.at(-1));
   assert.match(exportPlan(p.layers, 'geojson'), /^9 GeoJSON files.*2 label or empty layers left out/);

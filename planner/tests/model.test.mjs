@@ -191,7 +191,7 @@ test('new work goes to the latest season that is open', () => {
   const g = (id, name, extra = {}) => ({ id, name, fields: [], ...extra });
   assert.equal(M.latestSeason({ groups: [g('a', 'Season 2025'), g('b', 'Trials 2027'), g('c', '2026'), g('p', 'Fixed 2030', { permanent: true })] }), 'b');
   assert.equal(M.latestSeason({ groups: [g('a', '2025'), g('b', '2027', { protected: true })] }), 'a');
-  assert.equal(M.latestSeason({ groups: [g('a', 'Vollebekk 25'), g('b', 'Vollebekk 26')] }), 'b');
+  assert.equal(M.latestSeason({ groups: [g('a', 'Lindmark 25'), g('b', 'Lindmark 26')] }), 'b');
   assert.equal(M.latestSeason({ groups: [g('a', 'Oats'), g('b', 'Barley')] }), 'a');
   assert.equal(M.latestSeason({ groups: [g('p', 'Fixed', { permanent: true })] }), null);
 });

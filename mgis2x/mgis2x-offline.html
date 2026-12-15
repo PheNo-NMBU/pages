@@ -651,7 +651,7 @@ function fold(s) {
   return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').normalize('NFC');
 }
 
-/** 'vollebekk -old' -> words that must match and words that must not. */
+/** 'lindmark -old' -> words that must match and words that must not. */
 function parseQuery(q) {
   const inc = [], exc = [];
   for (const w of fold(q || '').split(/\s+/)) {
@@ -1218,10 +1218,16 @@ function fieldLayers(name, ox, oy, cols, rows, deg, folder) {
   return [encBytes(3, plots), encBytes(3, ab)];
 }
 
-/** @returns {Uint8Array} bytes of a small invented project in EPSG 25832 */
-function sampleProject() {
+// Where the sample lies when no place is given: round numbers near the equator, on nobody's ground.
+const SAMPLE_ORIGIN = { e: 500000, n: 100000, epsg: 25832 };
+
+/**
+ * @param {{e?: number, n?: number, epsg?: number}} [at] the corner the fields are counted from, and its UTM zone
+ * @returns {Uint8Array} bytes of a small invented project
+ */
+function sampleProject(at = {}) {
   const guid = concat(encFixed64(1, 0x1234, 0x1), encFixed64(2, 0x5678, 0x2));
-  const E = 600200, N = 6615300;
+  const { e: E, n: N, epsg } = { ...SAMPLE_ORIGIN, ...at };
   const layers = [
     ...fieldLayers('26 Demo North barley', E, N, 12, 4, 18, guid),
     ...fieldLayers('26 Demo North wheat', E + 60, N + 10, 10, 6, 18, guid),
@@ -1235,12 +1241,12 @@ function sampleProject() {
     encBytes(3, encStr(5, 'Empty layer.shp')),
   ];
   return concat(
-    encBytes(1, concat(encInt(2, 25832), layers)),
+    encBytes(1, concat(encInt(2, epsg), layers)),
     encStr(2, 'Demo trials 2026'),
     encBytes(20, concat(encBytes(1, guid), encStr(2, 'North'))));
 }
 
-return { sampleProject };
+return { SAMPLE_ORIGIN, sampleProject };
 })();
 __m["handoff.js"] = (() => {
 // Passing an open project from MGIS2X Manager to the Field Trial Planner. Both apps are served from

@@ -57,6 +57,16 @@ export function setupGuides(app) {
     });
   }
 
+  /** Ask the user to tap a place on the map. Resolves with [x, y] in the map's zone, or null when given up. */
+  function pickPoint(text) {
+    stop();
+    return new Promise((resolve) => {
+      ending = () => resolve(null);
+      showBar(text);
+      mapview.startPoint({ onPoint: (at) => { bar.hidden = true; ending = null; resolve(at); } });
+    });
+  }
+
   const metres = async (title, initial) => {
     const t = await nameSheet(title, initial, 'Add');
     if (t === null || t === undefined || t === '') return null;
@@ -133,5 +143,5 @@ export function setupGuides(app) {
     return out;
   }
 
-  return { draw, pickLine, guideSheet, groupSheet, panelHtml, busy: () => !bar.hidden };
+  return { draw, pickLine, pickPoint, guideSheet, groupSheet, panelHtml, busy: () => !bar.hidden };
 }

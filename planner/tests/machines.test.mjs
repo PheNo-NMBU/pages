@@ -80,6 +80,6 @@ test('AgGPS: plot outlines as lines; TMX-2050 machine passes', () => {
 });
 
 test('folder names: letters a machine does not take are written out', () => {
-  assert.equal(plainName('Østre Ås / felt', 'x'), 'Oestre Aas _ felt');
+  assert.equal(plainName('Østre Åker / felt', 'x'), 'Oestre Aaker _ felt');
   assert.equal(plainName('  ', 'Farm'), 'Farm');
 });

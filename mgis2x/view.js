@@ -14,7 +14,7 @@ export function fold(s) {
   return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').normalize('NFC');
 }
 
-/** 'vollebekk -old' -> words that must match and words that must not. */
+/** 'lindmark -old' -> words that must match and words that must not. */
 export function parseQuery(q) {
   const inc = [], exc = [];
   for (const w of fold(q || '').split(/\s+/)) {
