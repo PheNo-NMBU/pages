@@ -55,6 +55,7 @@ export function setupTrials(app) {
   }
   /** Run a change of a trial; problems are shown, not thrown. Returns true when it was made. */
   function change(fieldId, fn) {
+    if (app.protectedName?.(fieldId)) { app.tellProtected(app.protectedName(fieldId)); return false; }
     try {
       const res = fn(S().ws);
       if (!res) return false;
@@ -66,14 +67,14 @@ export function setupTrials(app) {
   // ---- the builder ----------------------------------------------------------------------------------------
 
   /** @param {string|null} fieldId a placed trial whose design is changed, or null for a new trial */
-  let lastSeason = null;      // the season the last new trial went to, offered again
   function openBuilder(fieldId = null, where = {}) {
     const editing = fieldId ? S().ws.fields[fieldId] : null;
     // the season a new trial goes to: chosen here, shown all the time, so placing asks nothing
     const NEW_SEASON = `Season ${new Date().getFullYear()}`;
-    const seasonChoices = () => { const g = S().ws.groups; return [...g.filter((x) => !x.permanent), ...g.filter((x) => x.permanent)]; };
+    const seasonChoices = () => { const g = S().ws.groups.filter((x) => !x.protected); return [...g.filter((x) => !x.permanent), ...g.filter((x) => x.permanent)]; };
     const ownGroup = (id) => S().ws.groups.find((g) => g.fields.includes(id));
-    const startSeason = () => { const list = seasonChoices(), has = (id) => id && list.some((g) => g.id === id); return has(where.groupId) ? where.groupId : has(ownGroup(S().selField)?.id) && !ownGroup(S().selField).permanent ? ownGroup(S().selField).id : has(lastSeason) ? lastSeason : list.find((g) => !g.permanent)?.id || '+new'; };
+    // usually a new trial is for the latest season; a season whose menu was used wins
+    const startSeason = () => { const list = seasonChoices(), has = (id) => id && list.some((g) => g.id === id); return has(where.groupId) ? where.groupId : M.latestSeason(S().ws) || '+new'; };
     const seasonSel = editing ? null : h('select', { class: 'textfield', id: 'tb-season', 'aria-label': 'Season the trial goes to' },
       seasonChoices().map((g) => h('option', { value: g.id }, g.permanent ? `${g.name} (not tied to a season)` : g.name)), h('option', { value: '+new' }, `New season: ${NEW_SEASON}`));
     if (seasonSel) seasonSel.value = startSeason();
@@ -349,7 +350,6 @@ export function setupTrials(app) {
       const to = seasonSel.value !== '+new' && S().ws.groups.some((x) => x.id === seasonSel.value) ? seasonSel.value : null;
       const g = await app.addFieldsToGroup([made], NEW_SEASON, false, to);
       if (!g) return;
-      lastSeason = g.id;
       toast(`"${name}" is on the map in "${g.name}". Drag it into place, or type its position.`);
       positionSheet(made.field.id, true);
     }

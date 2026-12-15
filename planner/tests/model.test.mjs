@@ -166,3 +166,32 @@ test('one layer inside a field is switched off and on again', () => {
   assert.equal(M.layerVisible(ws, g, ws.fields.a, ws.fields.a.layers[1]), true);
   assert.equal(M.toggleLayer(ws, 'a', 7), ws);
 });
+
+test('a protected season refuses changes to its layers, but looking is free', () => {
+  const f = (id, name) => ({ id, name, visible: true, epsg: 25832, layers: [{ name: 'Plots', kind: 'plots', count: 2, columns: [] }] });
+  let ws = { groups: [{ id: 'g1', name: '2025', visible: true, fields: ['a', 'b'] }, { id: 'g2', name: '2026', visible: true, fields: ['c'] }], fields: { a: f('a', 'North'), b: f('b', 'South'), c: f('c', 'East') } };
+  ws = M.protectGroup(ws, 'g1');
+  assert.equal(ws.groups[0].protected, true);
+  const withField = (w, id, patch) => ({ ...w, fields: { ...w.fields, [id]: { ...w.fields[id], ...patch } } });
+  assert.equal(M.protectedChange(ws, withField(ws, 'a', { visible: false })), '');
+  assert.equal(M.protectedChange(ws, withField(ws, 'a', { style: { color: '#ff0000' } })), '');
+  assert.equal(M.protectedChange(ws, withField(ws, 'c', { name: 'Other' })), '');
+  assert.equal(M.protectedChange(ws, withField(ws, 'a', { name: 'Other' })), '2025');
+  assert.equal(M.protectedChange(ws, withField(ws, 'a', { layers: [{ name: 'Plots', kind: 'plots', count: 3, columns: [] }] })), '2025');
+  assert.equal(M.protectedChange(ws, { ...ws, groups: [{ ...ws.groups[0], fields: ['a'] }, ws.groups[1]] }), '2025');
+  assert.equal(M.protectedChange(ws, { ...ws, groups: [{ ...ws.groups[0], fields: ['a', 'b', 'c'] }, { ...ws.groups[1], fields: [] }] }), '2025');
+  assert.equal(M.protectedChange(ws, { ...ws, groups: [ws.groups[1]] }), '2025');
+  assert.equal(M.protectedChange(ws, { ...ws, groups: [{ ...ws.groups[0], fields: ['b', 'a'] }, ws.groups[1]] }), '', 'the order is not a change to the layers');
+  const opened = M.protectGroup(ws, 'g1');
+  assert.equal('protected' in opened.groups[0], false);
+  assert.equal(M.protectedChange(ws, withField(opened, 'a', { name: 'Other' })), '');
+});
+
+test('new work goes to the latest season that is open', () => {
+  const g = (id, name, extra = {}) => ({ id, name, fields: [], ...extra });
+  assert.equal(M.latestSeason({ groups: [g('a', 'Season 2025'), g('b', 'Trials 2027'), g('c', '2026'), g('p', 'Fixed 2030', { permanent: true })] }), 'b');
+  assert.equal(M.latestSeason({ groups: [g('a', '2025'), g('b', '2027', { protected: true })] }), 'a');
+  assert.equal(M.latestSeason({ groups: [g('a', 'Vollebekk 25'), g('b', 'Vollebekk 26')] }), 'b');
+  assert.equal(M.latestSeason({ groups: [g('a', 'Oats'), g('b', 'Barley')] }), 'a');
+  assert.equal(M.latestSeason({ groups: [g('p', 'Fixed', { permanent: true })] }), null);
+});

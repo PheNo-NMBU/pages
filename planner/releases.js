@@ -7,11 +7,15 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
-  { version: '0.34.0', date: '2026-12-15T17:30:00Z', items: [
+  { version: '0.34.0', date: '2026-12-15T17:45:00Z', items: [
     { text: 'The ? button at the top opens the guide.', guide: '' },
     { text: 'A trial\'s menu and the Add list are sorted under headings, so things are quicker to find.', guide: 'words' },
     { text: 'A new trial is shown beside its position sheet and gets a name of its own, such as Trial 1.', guide: 'build' },
     { text: 'After an update this list tells you what is new. Settings shows the version and when it was released.', guide: '' },
+  ] },
+  { version: '0.33.1', date: '2026-12-15T17:03:00Z', items: [
+    { text: 'A new trial goes to the latest season unless you choose another.', guide: 'build' },
+    { text: 'A season can be protected, so that nothing in it is changed by accident.', guide: 'tidy' },
   ] },
   { version: '0.33.0', date: '2026-12-15T16:49:00Z', items: [
     { text: 'Drone pictures named with the date first are listed by season, by location or by drone.', guide: 'tidy' },
