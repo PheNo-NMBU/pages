@@ -338,6 +338,12 @@ export function createMapView(target, cb = {}) {
   }
 
   function makeImageLayer(rec, tiles) {
+    if (tiles.preview) {      // a light picture from a backup stands in for the file: one image, stretched over the place of the full one
+      const g0 = rec.geo, ex = [g0.originX, g0.originY - rec.height * g0.resY, g0.originX + rec.width * g0.resX, g0.originY];
+      const layer0 = new ol.layer.Image({ source: new ol.source.ImageStatic({ url: tiles.preview, imageExtent: ex, projection: ensureProjection(g0.epsg), interpolate: true }) });
+      layer0.set('extentNative', ex); layer0.set('epsg', g0.epsg); layer0.set('tiles', tiles); layer0.set('preview', true);
+      return layer0;
+    }
     const meta = tiles.meta, n = meta.levels.length, g = rec.geo;
     const resolutions = levelScales(meta).map((k) => g.resX * k).reverse();     // the map counts levels from the smallest
     const extent = [g.originX, g.originY - meta.height * g.resY, g.originX + meta.width * g.resX, g.originY];

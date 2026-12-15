@@ -2,6 +2,7 @@
 found again on a later visit (remembered place, kept copy, or chosen again); the original is never changed."""
 import hashlib
 import io
+import json
 import os
 import shutil
 import tempfile
@@ -532,6 +533,45 @@ with server() as url, browser() as b:
         page.wait_for_selector(f'{P} .draghandle')
         assert page.locator(f'{P} .igroup').count() == 0
         close_sheets(page)
+
+        # a backup in one file holds a light preview of each picture; a phone without the files shows those
+        clear_toasts(page)
+        page.evaluate("window.planner.backup.open()")
+        with page.expect_download(timeout=120000) as dl:
+            page.click('#bk-file')
+        one = os.path.join(tmp, f'backup-{device}.json')
+        dl.value.save_as(one)
+        close_sheets(page)
+        held = json.load(open(one))['images']
+        with_preview = [e for e in held if str(e.get('preview', '')).startswith('data:image/')]
+        assert len(with_preview) >= 3 and all(e['geo']['epsg'] and len(e['preview']) < 3_000_000 for e in with_preview), [(e['name'], len(e.get('preview', ''))) for e in held]
+        ctx2, p2 = open_page(b, 'phone', 'about:blank', errors)
+        stand_in_tiles(ctx2)
+        p2.goto(url + 'planner/')
+        p2.wait_for_function("window.planner && window.planner.store.get().ready")
+        p2.evaluate("window.planner.backup.open()")
+        p2.set_input_files('#bk-files', one)
+        p2.wait_for_selector('.toast >> text=light preview', timeout=60000)
+        got = p2.evaluate(f"{IMAGES}.map(r => [r.name, !!r.preview, r.status])")
+        assert sorted(n for n, pv, st in got if pv and st == 'ready') == sorted(e['name'] for e in with_preview), got
+        p2.wait_for_function(f"{DEBUG}.images.length === {len(with_preview)}")
+        p2.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        p2.evaluate(f"(() => {{ const id = {IMAGES}.find(r => r.name.startsWith('20260703')).id; window.planner.store.set({{ images: {IMAGES}.map(r => ({{ ...r, visible: r.id === id }})) }}); window.planner.mapview.fit(window.planner.mapview.imageExtent(id), false); }})()")
+        p2.wait_for_timeout(1200)
+        shot(p2, f'{device}-preview-on-phone')
+        r, g, bl = pixel(p2, 600350, 6615262.5)          # the middle of the ramp picture: about 125, 125, 90
+        assert abs(r - 125) < 14 and abs(g - 125) < 14 and abs(bl - 90) < 14, (r, g, bl)
+        # it is still there after a reload, and the full file takes its place
+        p2.reload()
+        p2.wait_for_function("window.planner && window.planner.store.get().ready")
+        p2.wait_for_function(f"{IMAGES}.filter(r => r.preview && r.status === 'ready').length === {len(with_preview)}")
+        P2 = '.sheet .panelbody'
+        p2.click('#btn-layers')
+        assert 'Preview' in p2.inner_text(f'{P2} .pimg:has-text("20260703 Vollebekk M3M.tif")')
+        close_sheets(p2)
+        p2.set_input_files('#file-images', dated[0])
+        p2.wait_for_function(f"{IMAGES}.filter(r => r.name === '20260703 Vollebekk M3M.tif').length === 1 && !{IMAGES}.find(r => r.name === '20260703 Vollebekk M3M.tif').preview", timeout=120000)
+        ctx2.close()
         ctx.close()
 
 # the user's files are exactly as they were
