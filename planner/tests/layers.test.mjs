@@ -28,7 +28,9 @@ test('categories: built-in and own, colour by category, counts', () => {
   assert.equal(L.setFieldsVisible(ws, ['a', 'c'], false).fields.c.visible, false);
 });
 
-test('search: words in the name, the category or the season; minus leaves out; categories narrow', () => {
+test('search: words in the name, the layer names or the category, not the season; minus leaves out; categories narrow', () => {
+  assert.deepEqual(L.findFields(ws, '26').ids, ['a', 'b'], 'the year finds the layers named with it, not the whole season');
+  assert.deepEqual(L.findFields(ws, 'season').ids, []);
   assert.deepEqual(L.findFields(ws, 'north').ids, ['a', 'b']);
   assert.deepEqual(L.findFields(ws, 'north -_ab').ids, ['a']);
   assert.deepEqual(L.findFields(ws, 'tractor').ids, ['b']);

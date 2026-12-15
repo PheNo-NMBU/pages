@@ -32,6 +32,7 @@ export function fieldBoundary(field, shapes, built = null) {
 /**
  * @param ws workspace; shapesById {fieldId: [{features}]}; groupId the season
  * @param {{fields: string[], kinds?: string[], inset?: object, lines?: boolean, frame?: boolean,
+ *          plots?: boolean (default true), points?: boolean,
  *          boundaries?: 'none'|'selected'|'season', onlyBoundaries?: boolean, machine?: null|object, convert?: Function, now?: Date}} o
  *        machine: {kind: 'wintersteiger'} or {kind: 'trimble', client, farm, practice, tmx, outlines, swaths, firstPoint}
  *        convert(from, to): a function [x, y] -> [x, y] between two EPSG codes, or null when it cannot
@@ -47,10 +48,11 @@ export function buildSeasonExport(ws, shapesById, groupId, o) {
   if (!picked.length) throw new TrialError('Tick at least one field.');
   if (!kinds.length && !machine) throw new TrialError('Choose at least one kind of file.');
   const many = picked.length > 1, enc = new TextEncoder();
-  const preview = { zone, plots: [], lines: [], boundaries: [] };
+  const preview = { zone, plots: [], lines: [], points: [], boundaries: [] };
+  const wantPlots = o.plots !== false;
   const toView = (epsg) => { const f = convert(epsg, zone); if (!f) notes.push(`A field in EPSG ${epsg} cannot be shown in the preview.`); return f; };
   const built = {};
-  let plotCount = 0, lineCount = 0, detail = '';
+  let plotCount = 0, lineCount = 0, pointCount = 0, detail = '';
 
   const only = !!o.onlyBoundaries && !machine && o.boundaries && o.boundaries !== 'none';
   for (const id of only ? [] : picked) {
@@ -59,35 +61,52 @@ export function buildSeasonExport(ws, shapesById, groupId, o) {
       const t = built[id] = builtTrial(f);
       const { plots, summary: sizes } = exportPlots(t, machine ? {} : (o.inset || {}));
       if (!many && !machine) detail = sizes;
-      plotCount += plots.length;
-      if (view) preview.plots.push(...plots.map((p) => p.coords.map(view)));
+      const showPlots = machine || wantPlots;
+      if (showPlots) plotCount += plots.length;
+      if (view && showPlots) preview.plots.push(...plots.map((p) => p.coords.map(view)));
       const withLines = machine ? machine.kind === 'trimble' : (o.lines || kinds.includes('mgis2x'));
       if (withLines) { lineCount += t.lines.length; if (view) preview.lines.push(...t.lines.map((l) => l.coords.map(view))); }
       if (!machine && o.frame && view) preview.boundaries.push({ name: `${f.name} (frame)`, ring: frameOf(t).map(view) });
       if (!machine) {
         const out = buildTrialExport(t, { id, name: f.name }, { formats: kinds, design: f.trial.design, inset: o.inset, frame: o.frame, lines: o.lines, colour: g.style?.color, now });
-        files.push(...out.files.map((x) => ({ name: dir + x.name, bytes: x.bytes })));
+        // without plots, only what else was asked for is kept (KML holds plots only)
+        files.push(...out.files.filter((x) => wantPlots || !(/_plots[_.]/.test(x.name) || x.name.endsWith('.kml'))).map((x) => ({ name: dir + x.name, bytes: x.bytes })));
         notes.push(...out.notes.map((n) => (many ? `${f.name}: ${n}` : n)));
       }
-    } else if (!machine) {
+    } else {
       const layers = f.layers.map((l, n) => ({ l, feats: shapesById[id]?.[n]?.features || [] }));
       const item = (kind) => (x, i) => ({ kind, coords: x.coords, properties: { ...(x.attrs || {}), label: x.label || '', field: f.name, number: i + 1 } });
-      const plots = layers.filter((x) => x.l.kind === 'plots').flatMap((x) => x.feats.filter((p) => p.coords.length >= 3).map(item('plot')));
-      const lines = o.lines ? layers.filter((x) => x.l.kind === 'lines' || x.l.kind === 'ab').flatMap((x) => x.feats.filter((p) => p.coords.length >= 2).map(item('line'))) : [];
-      if (!plots.length && !lines.length) { notes.push(`${f.name}: nothing to export (no plots${o.lines ? ' or lines' : ''}).`); continue; }
-      plotCount += plots.length; lineCount += lines.length;
-      if (view) { preview.plots.push(...plots.map((p) => p.coords.map(view))); preview.lines.push(...lines.map((p) => p.coords.map(view))); }
+      const of = (kinds, min, kind) => layers.filter((x) => kinds.includes(x.l.kind)).flatMap((x) => x.feats.filter((p) => p.coords.length >= min).map(item(kind)));
+      if (machine) {
+        // a field that came from a file: its plots and lines go to the machine as they are
+        const plots = of(['plots'], 3, 'plot'), lines = of(['lines', 'ab'], 2, 'line');
+        if (!plots.length) { notes.push(`${f.name}: no plots, so nothing for a machine.`); continue; }
+        const whole = (v) => (Number.isInteger(Number(v)) && String(v).trim() !== '' ? Number(v) : 0);
+        built[id] = { stored: true, record: { zone: f.epsg }, spray: false, frame: fieldBoundary(f, shapesById[id]) || plots[0].coords, lineTypes: [],
+          plots: plots.map((p, i) => ({ coords: p.coords, label: p.properties.label || String(i + 1), removed: false,
+            attrs: { ...p.properties, ROW: whole(p.properties.ROW ?? p.properties.row), COL: whole(p.properties.COL ?? p.properties.col ?? p.properties.column), NUMBER: i + 1, NAME: p.properties.label || '', AREA: Math.round(polygonArea(p.coords) * 100) / 100, ID: p.properties.ID ?? 2100 } })),
+          lines: lines.map((l, i) => ({ coords: l.coords, attrs: { ID: whole(l.properties.ID) || 1100, NAME: l.properties.label || l.properties.NAME || `Line ${i + 1}` } })) };
+        if (machine.kind === 'wintersteiger' && !plots.some((p) => whole(p.properties.ROW ?? p.properties.row))) notes.push(`${f.name}: its table has no ROW and COL, so they are written as 0.`);
+        plotCount += plots.length;
+        if (machine.kind === 'trimble') lineCount += lines.length;
+        if (view) { preview.plots.push(...plots.map((p) => p.coords.map(view))); if (machine.kind === 'trimble') preview.lines.push(...lines.map((p) => p.coords.map(view))); }
+        continue;
+      }
+      const plots = wantPlots ? of(['plots'], 3, 'plot') : [], lines = o.lines ? of(['lines', 'ab'], 2, 'line') : [], points = o.points ? of(['points'], 1, 'point') : [];
+      if (!plots.length && !lines.length && !points.length) { notes.push(`${f.name}: nothing to export with these choices.`); continue; }
+      plotCount += plots.length; lineCount += lines.length; pointCount += points.length;
+      if (view) { preview.plots.push(...plots.map((p) => p.coords.map(view))); preview.lines.push(...lines.map((p) => p.coords.map(view))); preview.points.push(...points.map((p) => view(p.coords[0]))); }
       const stem = `${safeFileName(f.name)}_${timeStamp(now)}`;
       for (const key of kinds) {
         if (key === 'mgis2x') { notes.push(`${f.name}: the trial file is only for trials made here.`); continue; }
-        for (const [what, list] of [['plots', plots], ['lines', lines]]) {
+        if (key === 'kml') { kml(f.name, [...plots, ...lines, ...points], f.epsg, g.style?.color, true).forEach((d, i, all) => files.push({ name: `${dir}${stem}${all.length > 1 ? `_part${i + 1}` : ''}.kml`, bytes: enc.encode(d.text) })); continue; }
+        for (const [what, list] of [['plots', plots], ['lines', lines], ['points', points]]) {
           if (!list.length) continue;
-          if (key === 'kml') { if (what === 'plots') kml(f.name, list, f.epsg, g.style?.color).forEach((d, i, all) => files.push({ name: `${dir}${stem}${all.length > 1 ? `_part${i + 1}` : ''}.kml`, bytes: enc.encode(d.text) })); }
-          else if (key === 'shp') { const s = shapefile(list, f.epsg, now); for (const ext of ['shp', 'shx', 'dbf', 'prj', 'cpg']) files.push({ name: `${dir}${stem}_${what}.${ext}`, bytes: s[ext] }); }
+          if (key === 'shp') { const s = shapefile(list, f.epsg, now); for (const ext of ['shp', 'shx', 'dbf', 'prj', 'cpg']) files.push({ name: `${dir}${stem}_${what}.${ext}`, bytes: s[ext] }); }
           else files.push({ name: `${dir}${stem}_${what}_${key === 'geojson_utm' ? 'utm' : 'lonlat'}.geojson`, bytes: enc.encode(geojson(f.name, list, f.epsg, key === 'geojson_utm')) });
         }
       }
-    } else notes.push(`${f.name}: files for a machine are only written for trials made here.`);
+    }
   }
 
   if (only) for (const id of picked) if (ws.fields[id].trial) built[id] = builtTrial(ws.fields[id]);
@@ -108,7 +127,8 @@ export function buildSeasonExport(ws, shapesById, groupId, o) {
 
   if (machine) {
     const trials = picked.filter((id) => built[id]).map((id) => ({ id, t: built[id], name: ws.fields[id].name }));
-    if (!trials.length) throw new TrialError('Files for a machine need at least one trial made here.');
+    if (!trials.length) throw new TrialError('Files for a machine need at least one field with plots.');
+    if (machine.tmx && trials.some((x) => x.t.stored)) throw new TrialError('The TMX-2050 layout is only for trials made here: it needs the design and its machine.');
     if (machine.kind === 'wintersteiger') {
       const out = wintersteigerFiles(trials, now);
       files.push(...out.files);
@@ -139,7 +159,7 @@ export function buildSeasonExport(ws, shapesById, groupId, o) {
 
   function done(zipName) {
     const n = (k, one, more = `${one}s`) => `${k} ${k === 1 ? one : more}`;
-    const summary = [n(picked.length, 'field'), n(plotCount, 'plot'), ...(lineCount ? [n(lineCount, 'line')] : []), ...(preview.boundaries.length ? [n(preview.boundaries.length, 'boundary', 'boundaries')] : [])].join(', ');
+    const summary = [n(picked.length, 'field'), n(plotCount, 'plot'), ...(lineCount ? [n(lineCount, 'line')] : []), ...(pointCount ? [n(pointCount, 'point')] : []), ...(preview.boundaries.length ? [n(preview.boundaries.length, 'boundary', 'boundaries')] : [])].join(', ');
     return { files, notes, summary, detail, zipName, preview };
   }
 }

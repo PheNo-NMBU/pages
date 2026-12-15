@@ -27,7 +27,7 @@ import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satellitePro
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.22.0';
+export const APP_VERSION = '0.23.0';
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
@@ -795,7 +795,7 @@ async function takeHandedOver() {
 }
 
 const guides = setupGuides({ S, setWs, mapview, toast, ask, confirmSheet, nameSheet, closeLayerSheet });
-const exporter = setupExport({ S, toast, shapes: () => shapes });   // open(null, {fields, name}) exports fields of several seasons as one set
+const exporter = setupExport({ S, toast, shapes: () => shapes, background: () => S().backgrounds.find((b) => b.id === S().ws.background) || null });   // open(null, {fields, name}) exports fields of several seasons as one set
 const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw });
 images.bind($('#panel'));
 const trials = setupTrials({ openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });

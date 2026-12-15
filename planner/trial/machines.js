@@ -114,7 +114,7 @@ export function aggpsFiles(t, trial, o = {}, now = new Date()) {
     plots = passes.areas; extraLines = passes.sections; extraName = 'Parcel_TMX';
   } else if (o.outlines) { extraLines = plots.map((p) => closed(p.coords)); extraName = 'Parcel'; }
 
-  const frame = frameOf(t), box = ll(o.boundary ? frame : plots.flatMap((p) => p.coords));
+  const frame = t.frame || frameOf(t), box = ll(o.boundary ? frame : plots.flatMap((p) => p.coords));
   const lons = box.map((c) => c[0]), lats = box.map((c) => c[1]);
   files.push({ name: `${folder}/${((Math.min(...lons) + Math.max(...lons)) / 2).toFixed(5)}E${((Math.min(...lats) + Math.max(...lats)) / 2).toFixed(5)}N.pos`, bytes: new Uint8Array(0) });
   files.push({ name: `${folder}/${plainName(o.practice, 'Sowing')}/`, bytes: new Uint8Array(0) });

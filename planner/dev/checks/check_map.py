@@ -283,6 +283,29 @@ with server() as url, browser() as b:
         kml_text = open(dl.value.path(), encoding='utf-8').read()
         assert dl.value.suggested_filename.endswith('.kml') and kml_text.count('<Placemark>') == len(shown), dl.value.suggested_filename
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        # fields from a file go to a machine: the export map shows their plots and lines over the background of the main map,
+        # and ticking a field far down the list does not jump the list back to the top
+        gid = page.evaluate("window.planner.store.get().ws.groups.slice().sort((a, b) => b.fields.length - a.fields.length)[0].id")
+        page.evaluate("() => { const s = window.planner.store.get(); window.planner.store.set({ ws: { ...s.ws, background: s.backgrounds[0].id } }); }")
+        page.evaluate("id => { window.planner.exporter.open(id, { tab: 'machine' }); }", gid)
+        page.wait_for_selector('#mc-kind')
+        page.wait_for_function("Number(document.querySelector('#xp-map').dataset.plots) > 0")
+        assert page.get_attribute('#xp-map', 'data-background'), 'the background of the main map is under the shapes'
+        page.click('#mc-kind [data-key="trimble"]')
+        page.wait_for_function("Number(document.querySelector('#xp-map').dataset.lines) > 0")
+        page.add_style_tag(content='#xp-fields { max-height: 80px !important; }')
+        page.evaluate("document.querySelector('#xp-fields').scrollTop = 9999")
+        top = page.evaluate("document.querySelector('#xp-fields').scrollTop")
+        assert top > 0, 'the list scrolls in this check'
+        page.locator('#xp-fields input').last.click()
+        page.wait_for_timeout(200)
+        assert abs(page.evaluate("document.querySelector('#xp-fields').scrollTop") - top) < 40, 'the list keeps its place'
+        page.wait_for_timeout(400)
+        shot(page, f'{device}-export-machine-stored')
+        with page.expect_download() as dl:
+            page.click('#mc-go')
+        assert dl.value.suggested_filename.startswith('AgGPS_'), dl.value.suggested_filename
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
         # a group that is not a season
         P = panel(page, device)
         page.click(f'{P} [data-act="new-perm"]')

@@ -43,15 +43,20 @@ function lonLat(zone) {
 export function geojson(name, items, zone, utm) {
   const to = utm ? ([x, y]) => [round(x, 3), round(y, 3)] : ((ll) => (c) => ll(c).map((v) => round(v, 8)))(lonLat(zone));
   const features = items.map((it) => ({ type: 'Feature', properties: it.properties,
-    geometry: it.kind === 'line' ? { type: 'LineString', coordinates: it.coords.map(to) } : { type: 'Polygon', coordinates: [closed(it.coords).map(to)] } }));
+    geometry: it.kind === 'point' ? { type: 'Point', coordinates: to(it.coords[0]) } : it.kind === 'line' ? { type: 'LineString', coordinates: it.coords.map(to) } : { type: 'Polygon', coordinates: [closed(it.coords).map(to)] } }));
   const fc = { type: 'FeatureCollection', name, ...(utm ? { crs: { type: 'name', properties: { name: `urn:ogc:def:crs:EPSG::${zone}` } } } : {}), features };
   return JSON.stringify(fc);
 }
 
-/** KML documents (split to the My Maps limits): [{text, count}]. Polygons only. */
-export function kml(name, items, zone, colour = '#0f766e') {
-  const ll = lonLat(zone);
-  const pms = items.filter((it) => it.kind !== 'line').map((it) => kmlPlacemark(String(it.properties.label || it.properties.plot_number || name), it.coords.map(ll), 'plot', { data: it.properties }));
+/** KML documents (split to the My Maps limits): [{text, count}]. Items of kind 'line' are left out unless `all` is set; then lines and points are written too. */
+export function kml(name, items, zone, colour = '#0f766e', all = false) {
+  const ll = lonLat(zone), text = (c) => c.map(([x, y]) => `${x.toFixed(7)},${y.toFixed(7)}`).join(' ');
+  const pms = items.filter((it) => all || (it.kind !== 'line' && it.kind !== 'point')).map((it) => {
+    const c = it.coords.map(ll), pm = kmlPlacemark(String(it.properties.label || it.properties.plot_number || name), c, 'plot', { data: it.properties });
+    if (it.kind === 'line') return pm.replace(/<Polygon>.*<\/Polygon>/s, `<LineString><coordinates>${text(c)}</coordinates></LineString>`);
+    if (it.kind === 'point') return pm.replace(/<Polygon>.*<\/Polygon>/s, `<Point><coordinates>${text(c.slice(0, 1))}</coordinates></Point>`);
+    return pm;
+  });
   return kmlChunk(pms, name, [kmlStyle('plot', colour, 1.5, 0x40)]);
 }
 
@@ -150,12 +155,12 @@ export function writeShapefile(kind, shapes, fields, rows, when = new Date()) {
  * @returns {{shp: Uint8Array, shx: Uint8Array, dbf: Uint8Array, prj: Uint8Array, cpg: Uint8Array}}
  */
 export function shapefile(items, zone, when = new Date()) {
-  const enc = new TextEncoder(), line = items.length > 0 && items[0].kind === 'line';
+  const enc = new TextEncoder(), line = items.length > 0 && items[0].kind === 'line', point = items.length > 0 && items[0].kind === 'point';
   // text columns, UTF-8 (the .cpg says so), each as wide as its longest value
   const keys = [...new Set(items.flatMap((it) => Object.keys(it.properties)))], names = dbfNames(keys);
   const rows = items.map((it) => keys.map((k) => { const v = it.properties[k]; return v === null || v === undefined ? '' : String(v); }));
   const fields = keys.map((_, c) => ({ name: names[c], type: 'C', width: Math.min(254, Math.max(1, ...rows.map((row) => enc.encode(row[c]).length))) }));
-  return { ...writeShapefile(line ? 'line' : 'polygon', items.map((it) => it.coords), fields, rows, when), prj: enc.encode(prjText(zone)), cpg: enc.encode('UTF-8') };
+  return { ...writeShapefile(point ? 'point' : line ? 'line' : 'polygon', items.map((it) => it.coords), fields, rows, when), prj: enc.encode(prjText(zone)), cpg: enc.encode('UTF-8') };
 }
 
 // ---- the trial file -------------------------------------------------------------------------------------

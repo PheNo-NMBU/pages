@@ -81,7 +81,8 @@ export function parseSearch(text) {
 
 /**
  * The fields a search and a choice of categories leave, in list order.
- * The words are looked for in the field's name, its category and its season.
+ * The words are looked for in the field's name, the names of its layers and its category.
+ * The season's name is not searched: a year typed in the box would otherwise bring up every layer of that season.
  * @param {string} text @param {Iterable<string>} categoryIds none means every category
  * @returns {{active: boolean, ids: string[], byGroup: Map<string, string[]>}}
  */
@@ -94,7 +95,7 @@ export function findFields(ws, text, categoryIds = []) {
       if (!f) continue;
       const c = categoryOf(ws, f);
       if (cats.size && !cats.has(c.id)) continue;
-      const hay = `${f.name} ${c.name} ${g.name}`.toLowerCase();
+      const hay = `${f.name} ${(f.layers || []).map((l) => l.name).join(' ')} ${c.name}`.toLowerCase();
       if (q.need.every((w) => hay.includes(w)) && !q.not.some((w) => hay.includes(w))) list.push(id);
     }
     byGroup.set(g.id, list);

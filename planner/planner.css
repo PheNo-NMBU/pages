@@ -221,3 +221,5 @@ select.textfield { appearance: auto; }
 .stake-acc[data-level="warn"] { border-left-color: #d97706; }
 .stake-acc[data-level="bad"] { border-left-color: var(--bad); }
 .emptymap a, #guide-link { color: var(--accent); }
+
+.xp-key .k-point { width: 10px; height: 10px; border-radius: 50%; background: #f47230; border: 1.5px solid #fff; box-shadow: 0 0 0 1px var(--line); }
