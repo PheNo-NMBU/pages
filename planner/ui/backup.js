@@ -4,6 +4,9 @@ import { openSheet } from '../../mgis2x/ui/sheet.js';
 import { timeStamp } from '../../mgis2x/exporter.js';
 import * as B from '../backup.js';
 import { dbDelete, dbGet, dbPut } from '../db.js';
+import { MGIS_CHOICES, buildMgisExport } from '../mgiswrite.js';
+import { transformer } from '../crs.js';
+import { makeZip } from '../../mgis2x/zip.js';
 
 const SHARED_KEY = 'sharedFolder';     // the folder shared with colleagues: {handle, name, role: 'publish'|'open', saved}
 
@@ -123,6 +126,16 @@ export function setupBackup(app) {
     return true;
   }
 
+  /** Seasons as MiniGIS project files (.mgis2x): one season, every season, what is outside seasons, or everything in one file. */
+  function saveMgis(mode, groupId, say) {
+    const r = buildMgisExport(S().ws, app.shapes(), mode, { groupId, convert: transformer });
+    if (!r.files.length) { toast(r.notes[0] || 'There is nothing to write.', 'warn'); return null; }
+    const one = r.files.length === 1, name = one ? r.files[0].name : `planner-seasons_${timeStamp(new Date())}.zip`;
+    download(name, one ? r.files[0].bytes : makeZip(r.files, new Date()), one ? 'application/octet-stream' : 'application/zip');
+    say(`Saved ${name} to your downloads: ${one ? '' : `${r.files.length} files, `}${r.layers} layer${r.layers === 1 ? '' : 's'}, ${r.shapes} shape${r.shapes === 1 ? '' : 's'}.${r.notes.length ? ` ${r.notes.join(' ')}` : ''}`);
+    return r;
+  }
+
   function saveFile() {
     const name = `planner-backup_${timeStamp(new Date())}.json`;
     download(name, text(), 'application/json');
@@ -209,6 +222,8 @@ export function setupBackup(app) {
       const files = [...input.files]; input.value = '';
       if (files.length && (await restore(files.map((f) => ({ name: f.name, size: f.size, getFile: async () => f })), say)) !== false) sheet.close();
     }) });
+    const seasons = s.ws.groups.filter((g) => !g.permanent);
+    const seasonPick = h('select', { id: 'bk-mgis-pick' }, ...seasons.map((g) => h('option', { value: g.id }, g.name)));
     const choice = (id, label, sub, fn) => h('button', { class: 'choice', id, onclick: fn }, h('span', {}, h('div', {}, label), h('div', { class: 'sub' }, sub)));
     const sheet = openSheet({ title: 'Backup and restore', body: h('div', {},
       h('p', { class: 'muted', id: 'bk-what' }, `Here now: ${s.ws.groups.length} season${s.ws.groups.length === 1 ? '' : 's'} or group${s.ws.groups.length === 1 ? '' : 's'}, ${fields} layer${fields === 1 ? '' : 's'}, ${s.ws.guides?.length || 0} guide lines, ${s.images.length} orthomosaic${s.images.length === 1 ? '' : 's'}${bytes ? ` (${fmtBytes(bytes)})` : ''}.`),
@@ -229,10 +244,15 @@ export function setupBackup(app) {
       })) : null,
       choice('bk-open-files', 'Restore from files…', 'Choose the backup file, and with it the picture files (.tif) if you have them. A workspace file works here too.', () => input.click()),
       input,
+      h('div', { id: 'bk-mgis' }, h('h3', {}, 'As MiniGIS project files'),
+        h('p', { class: 'muted' }, 'The layers with their tables and labels as .mgis2x files, in the coordinate system of the map. Orthomosaics, colours and guide lines are not in them; a trial is written as its plots and lines. These files read back here and in MGIS2X Manager; they have not been tried in MiniGIS itself, so open one there before you rely on it.'),
+        seasons.length ? h('label', { class: 'bk-pick' }, 'Season ', seasonPick) : null,
+        ...MGIS_CHOICES.filter((c) => (c.key === 'permanent' ? s.ws.groups.some((g) => g.permanent) : c.key === 'all' ? s.ws.groups.length : seasons.length))
+          .map((c) => choice(`bk-mgis-${c.key}`, c.key === 'season' ? 'The season chosen above as a MiniGIS file' : c.label, c.sub, run(async () => { saveMgis(c.key, seasonPick.value, say); })))),
       h('p', { class: 'muted' }, 'Keys of satellite sources are never written to a backup; type them in again under Settings. The files you back up from are only read.')) });
     fillShared();
     return sheet;
   }
 
-  return { open, restore, saveToFolder, text, publish, openShared, checkShared, shared };
+  return { open, restore, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
 }

@@ -737,6 +737,30 @@ with server() as url, browser() as b:
         assert page.evaluate(f"{DEBUG}.vectors.length") > 0
         close_sheets(page)
 
+        # seasons as MiniGIS files: one season as a file that reads back, every season as a zip
+        page.click('#btn-add')
+        page.click('#add-backup')
+        page.wait_for_selector('#bk-mgis-season')
+        with page.expect_download() as dl:
+            page.click('#bk-mgis-season')
+        mg = dl.value
+        assert mg.suggested_filename.endswith('.mgis2x'), mg.suggested_filename
+        with open(mg.path(), 'rb') as fh:
+            raw = list(fh.read())
+        back = page.evaluate("async (raw) => { const { readProject } = await import('../mgis2x/reader.js'); const p = readProject(new Uint8Array(raw)); return { epsg: p.epsg, layers: p.layers.length, shapes: p.layers.reduce((n, l) => n + l.count, 0) }; }", raw)
+        assert back['layers'] > 0 and back['shapes'] > 0 and back['epsg'] == page.evaluate("window.planner.store.get().ws.zone"), back
+        assert f"{back['layers']} layer" in page.evaluate("document.querySelector('#bk-status').textContent")
+        with page.expect_download() as dl:
+            page.click('#bk-mgis-all')
+        assert dl.value.suggested_filename == 'All seasons.mgis2x', dl.value.suggested_filename
+        if page.evaluate("window.planner.store.get().ws.groups.filter(g => !g.permanent).length") > 1:
+            with page.expect_download() as dl:
+                page.click('#bk-mgis-seasons')
+            assert dl.value.suggested_filename.endswith('.zip'), dl.value.suggested_filename
+        page.locator('#bk-mgis').scroll_into_view_if_needed()
+        shot(page, f'{device}-mgis-files')
+        close_sheets(page)
+
         # one folder shared with colleagues: shared into it, opened from it, and what is new is taken later
         page.evaluate("window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test', { create: true })")
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
