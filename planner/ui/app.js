@@ -25,11 +25,13 @@ import { setupExport } from './export.js';
 import * as L from '../layers.js';
 import * as A from '../attrs.js';
 import { setupTable } from './table.js';
+import { setupDraw } from './draw.js';
+import { DRAWN_SOURCE } from '../drawing.js';
 import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.27.0';
+export const APP_VERSION = '0.28.0';
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
@@ -297,7 +299,7 @@ function panelHtml() {
   out += '<div class="psec"><h3>Seasons</h3><button class="btn small" data-act="order" data-id="seasons" title="Sort and lock the order">Order</button><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>';
   if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
   out += seasons.map(groupRows).join('');
-  out += `<div class="psec"><h3>Not tied to a season</h3>${permanent.length ? `<button class="btn small" data-act="perm-toggle" aria-pressed="${permanent.some((g) => g.visible)}" title="Show or hide every group here on the map">${permanent.some((g) => g.visible) ? 'Hide all' : 'Show all'}</button>` : ''}${permanent.length > 1 ? '<button class="btn small" data-act="order" data-id="permanent" title="Sort and lock the order">Order</button>' : ''}<button class="btn small" data-act="new-perm">New group</button></div>`;
+  out += `<div class="psec"><h3>Not tied to a season</h3>${permanent.length ? `<button class="btn small" data-act="perm-toggle" aria-pressed="${permanent.some((g) => g.visible)}" title="Show or hide every group here on the map">${permanent.some((g) => g.visible) ? 'Hide all' : 'Show all'}</button>` : ''}${permanent.length > 1 ? '<button class="btn small" data-act="order" data-id="permanent" title="Sort and lock the order">Order</button>' : ''}<button class="btn small" data-act="draw" id="p-draw" title="Draw an area, a line or a point by hand">Draw</button><button class="btn small" data-act="new-perm">New group</button></div>`;
   if (!permanent.length) out += '<div class="pnote">For what stays from year to year: permanent sensors, reference features, larger boundaries. Move or copy fields here from a season.</div>';
   out += permanent.map(groupRows).join('');
   if (filtering && !found.ids.length) out += '<div class="pnote" id="p-nothing">No layer matches the search.</div>';
@@ -371,6 +373,7 @@ async function panelAction(e) {
   if (!t || (e.type === 'click' && t.dataset.act === 'i-opacity')) return;
   const { act, id } = t.dataset, s = S(), ws = s.ws;
   if (act === 'search') return;
+  draw.noteAction(act);
   if (act === 'pick') { const p = new Set(s.picked); p.has(id) ? p.delete(id) : p.add(id); store.set({ picked: p }); }
   else if (act === 'pick-mode') store.set({ picking: !s.picking, picked: s.picking ? new Set() : s.picked });
   else if (act === 'pick-all') store.set({ picked: new Set([...s.picked, ...L.findFields(ws, s.query, s.catFilter).ids]) });
@@ -399,6 +402,7 @@ async function panelAction(e) {
   else if (act === 'new-trial') { closeLayerSheet(); trials.openBuilder(); }
   else if (act === 'bin') trials.binSheet();
   else if (act === 'new-guide') guides.draw();
+  else if (act === 'draw') draw.start();
   else if (act === 'l-menu') guides.guideSheet(id);
   else if (act === 'lg-menu') guides.groupSheet(id);
   else if (act === 'lg-toggle') setWs(toggleGuideGroup(ws, id));
@@ -441,6 +445,7 @@ async function groupMenu(id) {
   const key = await ask(g.name, [
     { key: 'style', label: 'Colours and labels…' }, { key: 'rename', label: 'Rename…' }, { key: 'zoom', label: 'Zoom to' },
     ...(g.fields.length ? [{ key: 'showall', label: 'Show every layer', sub: 'Switches each of its layers on, one by one' }, { key: 'hideall', label: 'Hide every layer', sub: 'Switches each layer off; the season itself stays on' }] : []),
+    { key: 'draw', label: 'Draw a new layer here…', sub: 'An area, a line or a point, drawn by hand' },
     ...(g.fields.length ? [{ key: 'export', label: 'Export…', sub: 'Files or a package for a machine, for all or some of its fields, with boundaries if you like' }] : []),
     ...(g.fields.length ? [{ key: 'copy', label: 'Copy the season…', sub: 'All its fields and trials, into a new season or another one' }] : []),
     ...(i > 0 && !g.locked ? [{ key: 'up', label: 'Move up', sub: 'Groups higher in the list are drawn on top' }] : []),
@@ -451,6 +456,8 @@ async function groupMenu(id) {
     ...(g.fields.length ? [{ key: 'names', label: 'Layer names to a CSV file', sub: 'Fill the column new_name in a spreadsheet, then read the file back' }, { key: 'names-in', label: 'Update layer names from a CSV file…' }] : []),
     { key: 'remove', label: 'Remove…', danger: true },
   ]);
+  if (key === 'draw') { draw.start(null, { groupId: id }); return; }
+  if (['export', 'copy', 'remove', 'names-in'].includes(key)) draw.noteAction(key);
   if (key === 'export') { closeLayerSheet(); exporter.open(id); return; }
   if (key === 'copy') { await copyFieldsAsk([...g.fields], `Copy the fields of "${g.name}" to`, g); return; }
   if (key === 'clearstyle') { setWs(L.clearLayerStyles(S().ws, id), { style: true }); return; }
@@ -589,6 +596,18 @@ function updateLayer(fieldId, n, { features, columns }) {
 }
 const setLayerStyle = (fieldId, patch) => setWs(L.setLayerStyle(S().ws, fieldId, patch), { style: true });
 
+/** A new layer with one hand-drawn shape; returns the id of its field. */
+async function addDrawnField(groupId, name, kind, epsg, feature) {
+  const item = M.fieldFromLayers(M.freeFieldName(S().ws, groupId, name), { epsg, layers: [{ name, kind, columns: [], features: [feature] }] }, DRAWN_SOURCE);
+  shapes[item.field.id] = item.shapes;
+  try { await dbPut('fields', { id: item.field.id, layers: item.shapes }); } catch { toast('The shape could not be kept in this browser.', 'bad'); }
+  store.set({ shapesVersion: S().shapesVersion + 1 });
+  let ws = S().ws;
+  if (!ws.zone) ws = { ...ws, zone: epsg };
+  setWs(M.addFields(ws, groupId, [item.field]), { style: true });
+  return item.field.id;
+}
+
 async function openTable(fieldId, n = null, start = {}) {
   const f = S().ws.fields[fieldId];
   if (!f) return;
@@ -716,10 +735,13 @@ async function fieldMenu(id) {
   const others = S().ws.groups.filter((x) => x.id !== g.id);
   const key = await ask(f.name, [{ key: 'zoom', label: 'Zoom to' }, { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile, or a package for a tractor or seeder' }, { key: 'rename', label: 'Rename…' },
     { key: 'table', label: 'Table…', sub: 'Every shape with its label and columns; type in the cells, add columns, find a shape on the map' },
+    ...(f.layers.some((l) => ['plots', 'lines', 'points'].includes(l.kind)) ? [{ key: 'draw', label: 'Add shapes by hand…', sub: 'Draw more of what this layer holds; they are added to it until you press Done' }] : []),
     { key: 'colour', label: 'Colour…', sub: f.style?.color ? `Its own: ${f.style.color}` : 'Now the colour of its group or category' },
     ...(g.fields.indexOf(id) > 0 && !g.locked ? [{ key: 'up', label: 'Move up', sub: 'Of two layers of a kind, the higher one is drawn on top' }] : []), ...(g.fields.indexOf(id) < g.fields.length - 1 && !g.locked ? [{ key: 'down', label: 'Move down' }] : []),
     ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' }, { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` }, { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
   if (key === 'copy') { await copyFieldsAsk([id], `Copy "${f.name}" to`, g); return; }
+  if (key === 'draw') { draw.editLayer(id); return; }
+  if (key && !['zoom', 'colour', 'details', 'category', 'rename', 'up', 'down'].includes(key) && !(key === 'table' && draw.editing()?.fieldId === id)) draw.noteAction(key === 'table' ? 'table-other' : key);
   if (key === 'table') { closeLayerSheet(); openTable(id); return; }
   if (key === 'colour') { layerColourSheet(id); return; }
   if (key === 'up' || key === 'down') { setWs(M.stepField(S().ws, id, key === 'up' ? -1 : 1), { style: true }); return; }
@@ -865,6 +887,7 @@ function featureSheet(hit) {
       if (!key) return;
       updateLayer(hit.fieldId, n, { features: where().map((x, i) => { if (i !== hit.index) return x; const { color: _, ...rest } = x; return key === '-' ? rest : { ...rest, color: key }; }) });
     }) : null,
+    editable ? tool('feature-more', 'Add more here…', () => { close(); draw.editLayer(hit.fieldId, n); }) : null,
     movable ? tool('feature-move', 'Move to a layer…', async () => { if (await moveShapes(hit.fieldId, n, [hit.index], false)) { mapview.setPicked(null); close(); } }) : null,
     movable ? tool('feature-copy', 'Copy to a layer…', async () => { if (await moveShapes(hit.fieldId, n, [hit.index], true)) close(); }) : null,
     movable ? tool('feature-alike', 'All alike…', async () => {
@@ -877,7 +900,7 @@ function featureSheet(hit) {
       if (how === 'colour') { setLayerStyle(hit.fieldId, { colorBy: `attr:${col}` }); return; }
       if (how && await moveShapes(hit.fieldId, n, rows, how === 'copy')) { mapview.setPicked(null); close(); }
     }) : null,
-    movable ? tool('feature-remove', 'Delete…', async () => {
+    movable || (editable && f.source === DRAWN_SOURCE) ? tool('feature-remove', 'Delete…', async () => {
       if (!(await confirmSheet('Delete this shape?', 'It leaves its layer in this app. The file it came from is not touched.', 'Delete'))) return;
       updateLayer(hit.fieldId, n, { features: where().filter((_, i) => i !== hit.index) });
       mapview.setPicked(null); close();
@@ -899,10 +922,11 @@ function featureSheet(hit) {
 }
 
 function addSheet() {
-  const act = (fn) => () => { sheet.close(); fn(); };
+  const act = (fn) => () => { sheet.close(); draw.noteAction('import'); fn(); };
   const sheet = openSheet({ title: 'Add to the map', body: h('div', {},
     h('button', { class: 'choice', id: 'add-trial', onclick: act(() => trials.openBuilder()) }, h('span', {}, h('div', {}, 'New trial…'), h('div', { class: 'sub' }, 'Design a plot or spray trial and place it on the map'))),
     h('button', { class: 'choice', id: 'add-guide', onclick: act(() => guides.draw()) }, h('span', {}, h('div', {}, 'Guide line…'), h('div', { class: 'sub' }, 'Draw a line on the map to lay trials along'))),
+    h('button', { class: 'choice', id: 'add-draw', onclick: act(() => draw.start()) }, h('span', {}, h('div', {}, 'Draw an area, a line or a point…'), h('div', { class: 'sub' }, 'For a layer of your own: buildings, drains, sensors. You name the layer when the shape is done, then add more to it'))),
     h('button', { class: 'choice', id: 'add-tractor', onclick: act(() => $('#file-tractor').click()) }, h('span', {}, h('div', {}, 'Lines from the tractor…'), h('div', { class: 'sub' }, 'The AB lines of a Trimble display: a zip of its AgGPS folder, or the Swaths files of one field. They become a group of guide lines.'))),
     h('button', { class: 'choice', id: 'add-layers', onclick: act(() => $('#file-layers').click()) }, h('span', {}, h('div', {}, 'Layers or a project…'), h('div', { class: 'sub' }, 'MiniGIS project (.mgis2x), GeoJSON, shapefile (.shp with .dbf and .prj, or a zip), KML, KMZ, GPX'))),
     h('button', { class: 'choice', id: 'add-images', onclick: act(() => images.pick()) }, h('span', {}, h('div', {}, 'Orthomosaics…'), h('div', { class: 'sub' }, 'GeoTIFF, 8-bit colour. Shown at full resolution from your file'))),
@@ -1045,6 +1069,7 @@ async function takeHandedOver() {
 }
 
 const guides = setupGuides({ S, setWs, mapview, toast, ask, confirmSheet, nameSheet, closeLayerSheet });
+const draw = setupDraw({ S, setWs, store, mapview, toast, ask, shapes: () => shapes, updateLayer, addDrawnField, closeLayerSheet });
 const table = setupTable({ S, toast, ask, nameSheet, confirmSheet, shapes: () => shapes, mapview, updateLayer, setLayerStyle, moveShapes });
 const exporter = setupExport({ S, toast, shapes: () => shapes, background: () => S().backgrounds.find((b) => b.id === S().ws.background) || null });   // open(null, {fields, name}) exports fields of several seasons as one set
 const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw });
@@ -1052,7 +1077,7 @@ images.bind($('#panel'));
 const trials = setupTrials({ openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
-window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet };
+window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

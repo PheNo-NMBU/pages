@@ -256,3 +256,9 @@ select.textfield { appearance: auto; }
 .fs-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 td.fs-edit { cursor: text; }
 td.fs-edit:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+
+.drawbar { flex-wrap: wrap; }
+.drform { display: grid; gap: 6px; }
+.drform #dr-new, .drform #dr-cols { display: grid; gap: 6px; }
+.drform [hidden] { display: none !important; }
+.drlab { font-size: .87em; color: var(--muted); font-weight: 600; margin-top: 4px; }

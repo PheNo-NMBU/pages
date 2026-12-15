@@ -160,7 +160,7 @@ export function createMapView(target, cb = {}) {
   };
   const guideLayer = new ol.layer.Vector({ source: guideSource, zIndex: 8000, style: guideStyle });
   const modeLayer = new ol.layer.Vector({ source: modeSource, zIndex: 9500, updateWhileInteracting: true, style: (f) => {
-    if (f.getGeometry().getType() === 'LineString') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: GUIDE, width: 2.5, lineDash: [6, 6] }) });
+    if (f.getGeometry().getType() === 'LineString') return new ol.style.Style({ stroke: new ol.style.Stroke({ color: GUIDE, width: 2.5, lineDash: f.get('solid') ? undefined : [6, 6] }) });
     const on = f.get('snapped');
     return new ol.style.Style({ image: new ol.style.Circle({ radius: on ? 9 : 5, fill: new ol.style.Fill({ color: on ? 'rgba(219,39,119,0.25)' : GUIDE }), stroke: new ol.style.Stroke({ color: on ? '#db2777' : '#ffffff', width: on ? 3 : 1.5 }) }) });
   } });
@@ -192,6 +192,15 @@ export function createMapView(target, cb = {}) {
   }
   let modeTap = 0, mode = null;     // {kind: 'draw', a, targets, onStage, onDone} or {kind: 'pick', onPick, onMiss}
   const reachOf = (e) => (e.originalEvent?.pointerType === 'touch' ? 22 : 12) * map.getView().getResolution();
+  function shapeMode(point, snapped, moving) {
+    modeSource.clear();
+    const pts = mode.pts, area = mode.shape === 'plots';
+    if (pts.length > 1) { const f = new ol.Feature(new ol.geom.LineString(pts)); f.set('solid', true, true); modeSource.addFeature(f); }
+    if (pts.length && point && moving) modeSource.addFeature(new ol.Feature(new ol.geom.LineString(area && pts.length > 1 ? [pts.at(-1), point, pts[0]] : [pts.at(-1), point])));
+    else if (area && pts.length > 2) modeSource.addFeature(new ol.Feature(new ol.geom.LineString([pts.at(-1), pts[0]])));
+    pts.forEach((p, i) => { const f = new ol.Feature(new ol.geom.Point(p)); f.set('snapped', area && i === 0 && pts.length > 2, true); modeSource.addFeature(f); });
+    if (point) { const f = new ol.Feature(new ol.geom.Point(point)); f.set('snapped', snapped, true); modeSource.addFeature(f); }
+  }
   function drawMode(point, snapped, moving) {
     modeSource.clear();
     if (mode.a) { const f = new ol.Feature(new ol.geom.Point(mode.a)); f.set('snapped', mode.aSnapped, true); modeSource.addFeature(f); }
@@ -200,13 +209,27 @@ export function createMapView(target, cb = {}) {
     const f = new ol.Feature(new ol.geom.Point(point)); f.set('snapped', snapped, true); modeSource.addFeature(f);
   }
   map.on('pointermove', (e) => {
-    if (mode?.kind !== 'draw' || e.dragging || e.originalEvent?.pointerType === 'touch') return;
+    if (!mode || mode.kind === 'pick' || e.dragging || e.originalEvent?.pointerType === 'touch') return;
     const s = snap(e.coordinate, mode.targets, reachOf(e));
-    drawMode(s.point, s.snapped, true);
+    if (mode.kind === 'shape') shapeMode(s.point, s.snapped, true); else drawMode(s.point, s.snapped, true);
   });
+  // the second tap of a double tap ends a shape; it must not zoom the map as well
+  map.on('dblclick', () => !(mode?.kind === 'shape' || Date.now() - modeTap < 500));
   map.on('click', (e) => {
     if (!mode) return;
     modeTap = Date.now();
+    if (mode.kind === 'shape') {
+      const pts = mode.pts, reach = reachOf(e), near = (p) => p && Math.hypot(p[0] - e.coordinate[0], p[1] - e.coordinate[1]) <= reach;
+      if (mode.shape === 'lines' && pts.length >= 2 && near(pts.at(-1))) { shapeFinish(); return; }
+      if (mode.shape === 'plots' && pts.length >= 3 && (near(pts[0]) || near(pts.at(-1)))) { shapeFinish(); return; }
+      if (near(pts.at(-1))) return;                 // the same spot twice is one point
+      const s = snap(e.coordinate, mode.targets, reach);
+      pts.push(s.point);
+      if (mode.shape === 'points') { shapeFinish(); return; }
+      shapeMode(null);
+      mode.onChange?.(pts.length, s.snapped);
+      return;
+    }
     if (mode.kind === 'draw') {
       const s = snap(e.coordinate, mode.targets, reachOf(e));
       if (!mode.a) { mode.a = s.point; mode.aSnapped = s.snapped; drawMode(null); mode.onStage?.(2, s.snapped); return; }
@@ -232,7 +255,29 @@ export function createMapView(target, cb = {}) {
   function startDraw(o) { stopMode(); mode = { kind: 'draw', a: null, targets: snapTargets(), ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
   /** The next tap picks a line: a guide line, or a line or AB line of a field. onPick([a, b]) gets the piece that was tapped. */
   function startPick(o) { stopMode(); mode = { kind: 'pick', ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
-  function stopMode() { mode = null; modeSource.clear(); map.getTargetElement().style.cursor = ''; }
+  /**
+   * Draw a shape tap by tap: kind 'plots' (an area), 'lines' or 'points'. Points snap to corners and line ends.
+   * A line ends with a second tap on its last point, an area with a tap on its first or last point; shapeFinish() ends either.
+   * onChange(points so far), onDone(coords in the map's zone), onCancel() when something else takes the map over.
+   */
+  function startShape(o) { stopMode(); mode = { ...o, kind: 'shape', shape: o.kind, pts: [], targets: snapTargets() }; map.getTargetElement().style.cursor = 'crosshair'; }
+  /** End the shape being drawn; false when it has too few points yet. */
+  function shapeFinish() {
+    if (mode?.kind !== 'shape') return false;
+    const need = mode.shape === 'plots' ? 3 : mode.shape === 'lines' ? 2 : 1;
+    if (mode.pts.length < need) return false;
+    const m = mode;
+    mode = null; modeSource.clear(); map.getTargetElement().style.cursor = '';
+    m.onDone?.(m.pts);
+    return true;
+  }
+  /** Take the last point of the shape being drawn away again; returns how many are left. */
+  function shapeUndo() {
+    if (mode?.kind !== 'shape') return 0;
+    mode.pts.pop(); shapeMode(null); mode.onChange?.(mode.pts.length, false);
+    return mode.pts.length;
+  }
+  function stopMode() { const m = mode; mode = null; modeSource.clear(); map.getTargetElement().style.cursor = ''; m?.onCancel?.(); }
 
   // where the GPS says the user stands, and the point being walked to
   const hereSource = new ol.source.Vector();
@@ -565,7 +610,7 @@ export function createMapView(target, cb = {}) {
   }
 
   return {
-    map, setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, stopMode,
+    map, setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, stopMode, startShape, shapeFinish, shapeUndo,
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
@@ -573,7 +618,7 @@ export function createMapView(target, cb = {}) {
     getZone: () => zone,
     /** For checks: what is drawn now. */
     debug: () => ({
-      zone, background: background.getVisible(), guides: guideSource.getFeatures().length, mode: mode ? mode.kind + (mode.a ? ':2' : '') : null, frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag } : null,
+      zone, background: background.getVisible(), guides: guideSource.getFeatures().length, mode: mode ? mode.kind + (mode.a ? ':2' : '') + (mode.pts ? ':' + mode.pts.length : '') : null, frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag } : null,
       here: hereSource.getFeatures().map((f) => f.get('what')), picked: pickedSource.getFeatures().length,
       images: [...imageLayers].map(([id, l]) => ({ id, visible: l.getVisible(), opacity: l.getOpacity(), z: l.getZIndex() })), tiles: { ...stats },
       vectors: [...vectorLayers].map(([key, v]) => ({ key, kind: v.kind, visible: v.layer.getVisible(), z: v.layer.getZIndex(), n: v.layer.getSource().getFeatures().length })),

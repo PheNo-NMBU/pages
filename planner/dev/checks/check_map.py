@@ -494,6 +494,85 @@ with server() as url, browser() as b:
         page.wait_for_function("window.planner.store.get().ws.groups.filter(g => g.permanent).every(g => g.visible)")
         close_sheets(page)
 
+        # drawing by hand: an area into a new layer of the permanent group, then a second one straight into the same layer
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        box = page.locator('#map').bounding_box()
+        at = lambda fx, fy: (box['x'] + box['width'] * fx, box['y'] + box['height'] * fy)
+        n_fields = page.evaluate("Object.keys(window.planner.store.get().ws.fields).length")
+        P = panel(page, device)
+        page.click(f'{P} #p-draw')
+        page.click('.sheet .choice[data-key="plots"]')
+        page.wait_for_selector('#drawbar:not([hidden])')
+        assert page.locator('.sheet').count() == 0, 'the list is out of the way of the taps'
+        assert page.evaluate(f"{DEBUG}.mode") == 'shape:0'
+        for fx, fy in [(0.45, 0.45), (0.6, 0.45), (0.6, 0.6)]:
+            page.mouse.click(*at(fx, fy))
+            page.wait_for_timeout(350)
+        assert page.evaluate(f"{DEBUG}.mode") == 'shape:3', page.evaluate(f"{DEBUG}.mode")
+        page.click('#draw-undo')
+        assert page.evaluate(f"{DEBUG}.mode") == 'shape:2'
+        assert page.locator('#draw-finish').count() == 0, 'two corners are no area yet'
+        page.mouse.click(*at(0.6, 0.6))
+        page.wait_for_timeout(350)
+        page.mouse.click(*at(0.45, 0.6))
+        page.wait_for_timeout(350)
+        shot(page, f'{device}-draw-area')
+        page.mouse.click(*at(0.45, 0.45))          # the first corner closes it
+        page.wait_for_selector('#dr-save')
+        assert 'm²' in page.inner_text('#dr-measure')
+        assert page.input_value('#dr-layer') == '+new' and page.locator('#dr-new').is_visible()
+        perm = page.evaluate("window.planner.store.get().ws.groups.find(g => g.permanent).id")
+        page.select_option('#dr-group', perm)
+        page.fill('#dr-name', 'Buildings')
+        page.fill('#dr-label', 'Barn')
+        page.wait_for_timeout(300)
+        shot(page, f'{device}-draw-keep')
+        page.click('#dr-save')
+        page.wait_for_function(f"Object.keys(window.planner.store.get().ws.fields).length === {n_fields + 1}")
+        drawn = page.evaluate("(() => { const s = window.planner.store.get(), f = Object.values(s.ws.fields).find(x => x.name === 'Buildings'); return { id: f.id, source: f.source, kind: f.layers[0].kind, count: f.layers[0].count, group: s.ws.groups.find(g => g.fields.includes(f.id)).id, label: window.planner.shapes()[f.id][0].features[0].label, corners: window.planner.shapes()[f.id][0].features[0].coords.length }; })()")
+        assert drawn['source'] == 'drawn here' and drawn['kind'] == 'plots' and drawn['count'] == 1 and drawn['group'] == perm and drawn['label'] == 'Barn' and drawn['corners'] == 4, drawn
+        # the layer stays open: the next area asks only for its name
+        page.wait_for_function(f"{DEBUG}.mode === 'shape:0'")
+        assert 'Adding to "Buildings"' in page.inner_text('#drawbar-text')
+        assert page.evaluate("window.planner.draw.editing().fieldId") == drawn['id']
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        for fx, fy in [(0.65, 0.45), (0.75, 0.45), (0.75, 0.6)]:
+            page.mouse.click(*at(fx, fy))
+            page.wait_for_timeout(350)
+        page.click('#draw-finish')
+        page.wait_for_selector('#dr-save')
+        assert page.locator('#dr-layer').count() == 0 and page.get_attribute('#dr-label', 'placeholder') == 'Area 2'
+        page.click('#dr-save')
+        page.wait_for_function(f"window.planner.store.get().ws.fields['{drawn['id']}'].layers[0].count === 2")
+        assert page.evaluate(f"window.planner.shapes()['{drawn['id']}'][0].features[1].label") == 'Area 2'
+        # looking around keeps it open, a guide line ends it
+        P = panel(page, device)
+        page.click(f'{P} [data-act="g-expand"] >> nth=0')
+        assert page.evaluate("window.planner.draw.busy()")
+        page.click(f'{P} [data-act="new-guide"]')
+        page.wait_for_function("!window.planner.draw.busy()")
+        assert page.locator('#drawbar').is_hidden()
+        page.keyboard.press('Escape')
+        close_sheets(page)
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        # a point into a new layer, from the Add sheet; an area drawn here can be deleted again
+        page.evaluate("window.planner.draw.start('points')")
+        page.wait_for_function(f"{DEBUG}.mode === 'shape:0'")
+        page.mouse.click(*at(0.5, 0.7))
+        page.wait_for_selector('#dr-save')
+        page.fill('#dr-name', 'Sensors')
+        page.click('#dr-save')
+        page.wait_for_function("Object.values(window.planner.store.get().ws.fields).some(f => f.name === 'Sensors' && f.layers[0].kind === 'points')")
+        page.click('#draw-done')
+        assert page.locator('#drawbar').is_hidden() and page.evaluate(f"{DEBUG}.mode") is None
+        page.evaluate(f"window.planner.featureSheet({{ fieldId: '{drawn['id']}', layer: 0, index: 1 }})")
+        page.wait_for_selector('#feature-remove')
+        assert page.locator('#feature-move').count() == 0, 'areas do not go to other layers'
+        page.click('#feature-remove')
+        page.click('#confirm-yes')
+        page.wait_for_function(f"window.planner.store.get().ws.fields['{drawn['id']}'].layers[0].count === 1")
+        close_sheets(page)
+
         # satellite imagery: a source with a key becomes a background; the key stays out of the workspace
         page.click('#btn-settings')
         page.wait_for_selector('#sat-settings')
