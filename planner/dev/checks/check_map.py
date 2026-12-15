@@ -737,6 +737,44 @@ with server() as url, browser() as b:
         assert page.evaluate(f"{DEBUG}.vectors.length") > 0
         close_sheets(page)
 
+        # one folder shared with colleagues: shared into it, opened from it, and what is new is taken later
+        page.evaluate("window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test', { create: true })")
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        page.click('#btn-add')
+        page.click('#add-backup')
+        page.wait_for_selector('#bk-share')
+        page.click('#bk-share')
+        page.wait_for_function("document.querySelector('#bk-status')?.textContent.startsWith('Shared')")
+        page.wait_for_selector('#bk-share-again')
+        lying = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const out = []; for await (const [n] of d.entries()) out.push(n); return out; })()")
+        assert lying == ['planner-backup.json'], lying
+        shot(page, f'{device}-shared')
+        close_sheets(page)
+        page.evaluate("(() => { const s = window.planner.store, w = s.get().ws; s.set({ ws: { ...w, groups: w.groups.slice(0, 1), guides: [] } }); })()")
+        page.click('#btn-add')
+        page.click('#add-backup')
+        page.click('#bk-open-shared')
+        page.click('#confirm-yes')
+        page.wait_for_selector('.toast >> text=Restored')
+        now = page.evaluate("(() => { const w = window.planner.store.get().ws; return { groups: w.groups.map(g => [g.name, g.fields.length, !!g.permanent]), fields: Object.keys(w.fields).length, guides: (w.guides || []).length }; })()")
+        assert now == was, (was, now)
+        page.wait_for_function("window.planner.backup.shared().then(s => s?.role === 'open')")
+        assert page.evaluate("window.planner.backup.checkShared()") is False, 'nothing new in the folder yet'
+        # the colleague who shares writes a newer version: it is noticed at the start and taken with one button
+        page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const fh = await d.getFileHandle('planner-backup.json'); const j = JSON.parse(await (await fh.getFile()).text()); j.saved = new Date(Date.now() + 60000).toISOString(); j.workspace.workspace.groups[0].name = 'Renamed by a colleague'; const w = await fh.createWritable(); await w.write(JSON.stringify(j)); await w.close(); })()")
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        assert page.evaluate("window.planner.backup.checkShared()") is True
+        page.wait_for_selector('.toast >> text=newer version')
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        page.click('#btn-add')
+        page.click('#add-backup')
+        page.click('#bk-update')
+        page.click('#confirm-yes')
+        page.wait_for_selector('.toast >> text=Restored')
+        assert page.evaluate("window.planner.store.get().ws.groups[0].name") == 'Renamed by a colleague'
+        page.evaluate(f"(() => {{ const s = window.planner.store, w = s.get().ws; s.set({{ ws: {{ ...w, groups: w.groups.map((g, i) => i ? g : {{ ...g, name: '{was['groups'][0][0]}' }}) }} }}); }})()")
+        close_sheets(page)
+
         # misplaced shapes: one at 0, 0 and one in degrees do not drag the zoom out to Africa, and can be put right
         page.wait_for_timeout(600)      # the zoom to everything that follows a restore is over
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")

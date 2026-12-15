@@ -269,3 +269,4 @@ td.fs-edit:hover { background: color-mix(in srgb, var(--accent) 10%, transparent
 .duprow .sub { font-size: .87em; color: var(--muted); }
 .prow.sub2 { min-height: calc(var(--row) * .74); padding-left: calc(var(--ctl) * 1.6); background: color-mix(in srgb, var(--panel) 45%, transparent); font-size: .94em; }
 .psec .ptick { margin-right: 6px; }
+#bk-shared h3 { margin: 14px 0 4px; font-size: 1em; }

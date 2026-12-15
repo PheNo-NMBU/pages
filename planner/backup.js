@@ -61,3 +61,9 @@ export function matchImages(saved, files) {
   }
   return { found, missing };
 }
+
+/** True when a backup saved at `there` is newer than the one saved at `here` (ISO times; an unknown time is never newer). */
+export function newerThan(there, here) {
+  const a = Date.parse(there || ''), b = Date.parse(here || '');
+  return Number.isFinite(a) && (!Number.isFinite(b) || a > b);
+}

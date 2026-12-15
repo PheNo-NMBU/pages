@@ -475,6 +475,22 @@ with server() as url, browser() as b:
             assert back == [[pick['size'], 40, 'ready']], back
             assert page.evaluate(f"{IMAGES}.length") == n_img, 'pictures that were listed are not added twice'
             close_sheets(page)
+
+            # sharing to one folder copies the pictures once; sharing again leaves those that lie there as they are
+            clear_toasts(page)
+            page.evaluate("window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test', { create: true })")
+            page.evaluate("window.planner.backup.open()")
+            page.click('#bk-share')
+            page.wait_for_function("document.querySelector('#bk-status')?.textContent.startsWith('Shared')", timeout=120000)
+            first = page.evaluate("document.querySelector('#bk-status').textContent")
+            assert 'pictures copied' in first and 'there already' not in first, first
+            lying = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const out = {}; const im = await d.getDirectoryHandle('images'); for await (const [m, fh] of im.entries()) out[m] = (await fh.getFile()).size; return out; })()")
+            assert lying.get(pick['name']) == pick['size'], (pick, lying)
+            page.click('#bk-share-again')
+            page.wait_for_function("document.querySelector('#bk-status')?.textContent.includes('there already')", timeout=120000)
+            again = page.evaluate("document.querySelector('#bk-status').textContent")
+            assert 'pictures copied' not in again and 'picture copied' not in again, again
+            close_sheets(page)
         ctx.close()
 
 # the user's files are exactly as they were
