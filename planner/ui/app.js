@@ -28,12 +28,13 @@ import { setupTable } from './table.js';
 import { setupDraw } from './draw.js';
 import { setupBackup } from './backup.js';
 import * as U from '../duplicates.js';
+import * as Y from '../strays.js';
 import { DRAWN_SOURCE } from '../drawing.js';
 import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.30.0';
+export const APP_VERSION = '0.31.0';
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
@@ -156,8 +157,9 @@ async function addFieldsToGroup(items, groupName, askGroup, toGroupId = null) {
   const ids = items.map((it) => it.field.id);
   setTimeout(() => {
     const ex = ol.extent.createEmpty();
-    for (const id of ids) { const e = mapview.fieldExtent(id); if (e) ol.extent.extend(ex, e); }
+    const e = mapview.fieldExtent(ids); if (e) ol.extent.extend(ex, e);
     if (!ol.extent.isEmpty(ex)) mapview.fit(ex);
+    tellLeftOut();
   }, 60);
   return ws.groups.find((g) => g.id === groupId);
 }
@@ -203,6 +205,7 @@ async function importLayerFiles(picked) {
         if (!(await withoutDoubles([item]))?.length) continue;
         const g = await addFieldsToGroup([item], 'Layers', true);
         if (!g) continue;
+        setTimeout(() => { if (straysOf(item.field.id).some((x) => x.found.whole)) straysSheet(item.field.id); }, 200);
         const n = item.field.layers.reduce((a, l) => a + l.count, 0);
         toast(`Added ${name} (${n} shape${n === 1 ? '' : 's'}) to "${g.name}".` + (parsed.skipped ? ` ${parsed.skipped} without a usable shape left out.` : ''), parsed.skipped ? 'warn' : '');
       }
@@ -450,7 +453,7 @@ async function panelAction(e) {
   else if (act === 'lg-toggle') setWs(toggleGuideGroup(ws, id));
   else if (act === 'l-toggle') setWs(toggleGuide(ws, id));
   else if (act === 'lg-all') setWs(toggleAllGuides(ws, !visibleGuides(ws).length));
-  else if (act === 'f-zoom') { mapview.fit(mapview.fieldExtent(id)); closeLayerSheet(); }
+  else if (act === 'f-zoom') zoomToField(id);
   else if (images.action(act, id)) return;
   else if (act === 'bg') setWs({ ...ws, background: id });
   else if (act === 'new-group') { const name = await nameSheet('New season', `Season ${new Date().getFullYear()}`, 'Create'); if (name) setWs(M.addGroup(S().ws, name)); }
@@ -465,12 +468,81 @@ const closeLayerSheet = () => { if (layerSheet) layerSheet.sheet.close(); };
 
 /** Bring everything of a season into view. @returns {boolean} false when it has nothing on the map */
 function zoomToGroup(id, close = true) {
-  const g = S().ws.groups.find((x) => x.id === id), ex = ol.extent.createEmpty();
-  for (const f of g?.fields || []) { const e = mapview.fieldExtent(f); if (e) ol.extent.extend(ex, e); }
-  if (ol.extent.isEmpty(ex)) return false;
+  const g = S().ws.groups.find((x) => x.id === id), ex = g?.fields.length ? mapview.fieldExtent(g.fields) : null;
+  if (!ex) return false;
   mapview.fit(ex);
+  tellLeftOut();
   if (close) closeLayerSheet();
   return true;
+}
+
+/** What is misplaced in a field from a file, per layer: [{n, name, kind, total, found}] (see strays.js). Trials are worked out, never misplaced. */
+function straysOf(fieldId) {
+  const f = S().ws.fields[fieldId], out = [];
+  if (!f || f.trial || epsgInfo(f.epsg)?.kind !== 'utm') return out;
+  (shapes[fieldId] || []).forEach((l, n) => { const found = Y.findStrays(l.features); if (found.all.length) out.push({ n, name: f.layers[n].name, kind: f.layers[n].kind, total: l.features.length, found }); });
+  return out;
+}
+/** Zoom to a field. A layer that as a whole lies where it cannot be is not flown to: what is wrong is shown instead. */
+function zoomToField(id) {
+  const list = straysOf(id);
+  if (list.length && list.every((x) => x.found.whole) && list.length === (shapes[id] || []).length) { straysSheet(id); return; }
+  mapview.fit(mapview.fieldExtent(id));
+  closeLayerSheet();
+  tellLeftOut();
+}
+/** After a zoom: say once what was left out of it as far away, with the way to look at it. */
+const toldLeftOut = new Set();
+function tellLeftOut() {
+  const left = mapview.leftOut();
+  if (!left.count) return;
+  const key = left.fields.join('|') + left.count;
+  if (toldLeftOut.has(key)) return;
+  toldLeftOut.add(key);
+  const names = left.fields.map((id) => S().ws.fields[id]?.name).filter(Boolean), km = Math.round(left.farthest / 1000);
+  const t = toast(`${left.count} shape${left.count === 1 ? '' : 's'} in ${names.length === 1 ? `"${names[0]}"` : `${names.length} layers`} lie${left.count === 1 ? 's' : ''} far from the rest (up to ${km.toLocaleString('en').replace(/,/g, ' ')} km) and ${left.count === 1 ? 'is' : 'are'} left out of the zoom.`, 'warn');
+  t.querySelector('span').after(h('button', { class: 'btn small', id: 'strays-open', onclick: () => { t.remove(); left.fields.length === 1 ? straysSheet(left.fields[0]) : allStraysSheet(); } }, 'Look'));
+}
+/** Every layer with misplaced shapes. */
+function allStraysSheet() {
+  const ws = S().ws, rows = [];
+  for (const g of ws.groups) for (const id of g.fields) { const list = straysOf(id); if (list.length) rows.push({ id, name: ws.fields[id].name, group: g.name, n: list.reduce((a, x) => a + x.found.all.length, 0) }); }
+  const sheet = openSheet({ title: rows.length ? `${rows.length} layer${rows.length === 1 ? '' : 's'} with misplaced shapes` : 'Misplaced shapes', body: h('div', { id: 'strays-all' },
+    rows.length ? rows.map((r) => h('button', { class: 'choice', 'data-id': r.id, onclick: () => { sheet.close(); straysSheet(r.id); } }, h('span', {}, h('div', {}, r.name), h('div', { class: 'sub' }, `${r.group}, ${r.n} shape${r.n === 1 ? '' : 's'}`))))
+      : h('p', { id: 'strays-none' }, 'Nothing is misplaced: no shape lies at 0, 0, has degrees for coordinates, or lies far from the rest of its layer.')) });
+}
+/** The misplaced shapes of one field, and what can be done about them. */
+function straysSheet(fieldId) {
+  const f = S().ws.fields[fieldId], list = straysOf(fieldId);
+  if (!f) return;
+  closeLayerSheet();
+  let sheet = null;
+  const again = () => { sheet.close(); if (straysOf(fieldId).length) straysSheet(fieldId); else { toast(`"${f.name}" has no misplaced shapes any more.`); setTimeout(() => mapview.fit(mapview.fieldExtent(fieldId)), 80); } };
+  const feats = (n) => shapes[fieldId][n].features;
+  const body = list.length ? list.map((x) => {
+    const rows = x.found.all, deg = x.found.degrees;
+    const show = (r) => { mapview.setPicked(r.map((i) => ({ kind: x.kind, coords: feats(x.n)[i].coords, epsg: f.epsg })), true); };
+    return h('div', { class: 'dupset', 'data-layer': String(x.n) }, f.layers.length > 1 ? h('h4', {}, x.name) : null, h('p', { class: 'st-text' }, Y.straysText(x.found, x.total)),
+      h('div', { class: 'fs-tools' },
+        deg.length ? h('button', { class: 'btn small primary', 'data-st': 'degrees', onclick: () => {
+          const tf = transformer(4326, f.epsg);
+          if (!tf) { toast('This coordinate system cannot be converted here.', 'bad'); return; }
+          updateLayer(fieldId, x.n, { features: Y.degreesToMetres(feats(x.n), deg, (p) => tf(p.slice()), x.found.home) });
+          toast(`${deg.length} shape${deg.length === 1 ? '' : 's'} read as latitude and longitude.`);
+          again();
+        } }, x.found.whole === 'degrees' ? 'Read the layer as degrees' : `Read the ${deg.length} as degrees`) : null,
+        h('button', { class: 'btn small', 'data-st': 'show', onclick: () => { sheet.close(); show(rows); } }, 'Show on the map'),
+        h('button', { class: 'btn small', 'data-st': 'table', onclick: () => { sheet.close(); openTable(fieldId, x.n, { row: rows[0] }); } }, 'Table…'),
+        !x.found.whole && x.kind !== 'plots' ? h('button', { class: 'btn small', 'data-st': 'move', onclick: async () => { if (await moveShapes(fieldId, x.n, rows, false)) again(); } }, 'Move to a layer…') : null,
+        !x.found.whole ? h('button', { class: 'btn small', 'data-st': 'delete', onclick: async () => {
+          if (!(await confirmSheet(`Delete ${rows.length} misplaced shape${rows.length === 1 ? '' : 's'}?`, `They leave "${f.name}" in this app. The file they came from is not touched.`, 'Delete'))) return;
+          const drop = new Set(rows);
+          updateLayer(fieldId, x.n, { features: feats(x.n).filter((_, i) => !drop.has(i)) });
+          again();
+        } }, `Delete the ${rows.length}`) : null));
+  }) : h('p', { id: 'strays-none' }, 'Nothing is misplaced in this layer.');
+  sheet = openSheet({ title: `Misplaced in "${f.name}"`, body: h('div', { id: 'strays-list' }, body,
+    h('p', { class: 'muted' }, 'A map in metres draws 0, 0 and coordinates in degrees in the sea off West Africa. Zooming leaves such shapes out, so the view stays on your fields.')) });
 }
 
 /** A right click (or a long press on a touch screen) on a row opens the menu its three dots open. */
@@ -778,6 +850,7 @@ async function fieldMenu(id) {
   const key = await ask(f.name, [{ key: 'zoom', label: 'Zoom to' }, { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile, or a package for a tractor or seeder' }, { key: 'rename', label: 'Rename…' },
     { key: 'table', label: 'Table…', sub: 'Every shape with its label and columns; type in the cells, add columns, find a shape on the map' },
     ...(f.layers.some((l) => ['plots', 'lines', 'points'].includes(l.kind)) ? [{ key: 'draw', label: 'Add shapes by hand…', sub: 'Draw more of what this layer holds; they are added to it until you press Done' }] : []),
+    ...(straysOf(id).length ? [{ key: 'strays', label: 'Misplaced shapes…', sub: straysOf(id).map((x) => Y.straysText(x.found, x.total)).join(' ') }] : []),
     { key: 'colour', label: 'Colour…', sub: f.style?.color ? `Its own: ${f.style.color}` : 'Now the colour of its group or category' },
     ...(g.fields.indexOf(id) > 0 && !g.locked ? [{ key: 'up', label: 'Move up', sub: 'Of two layers of a kind, the higher one is drawn on top' }] : []), ...(g.fields.indexOf(id) < g.fields.length - 1 && !g.locked ? [{ key: 'down', label: 'Move down' }] : []),
     ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' }, { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` }, { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
@@ -789,7 +862,8 @@ async function fieldMenu(id) {
   if (key === 'up' || key === 'down') { setWs(M.stepField(S().ws, id, key === 'up' ? -1 : 1), { style: true }); return; }
   if (key === 'export') { closeLayerSheet(); exporter.open(g.id, { fields: [id] }); return; }
   if (key === 'rename') { const name = await nameSheet('Rename the layer', f.name); if (name && name !== f.name) setWs(renameField(S().ws, id, name)); return; }
-  if (key === 'zoom') { mapview.fit(mapview.fieldExtent(id)); closeLayerSheet(); }
+  if (key === 'strays') { straysSheet(id); return; }
+  if (key === 'zoom') zoomToField(id);
   else if (key === 'move') {
     await moveFieldAsk(id);
   } else if (key === 'category') {
@@ -1069,7 +1143,7 @@ function settingsSheet() {
       satelliteSettings(draw),
       h('p', { class: 'note', id: 'storage-note' }, `What is kept for your images takes ${fmtBytes(images.keptBytes())}.` + (space.quota ? ` This browser allows about ${fmtBytes(space.quota)} for all PheNo tools; ${fmtBytes(space.used)} is used.` : '')),
       h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the list of images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
-      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-doubles', onclick: () => { sheet.close(); duplicatesSheet(); } }, 'Find layers that are here twice…'), h('button', { class: 'btn', id: 'set-backup', onclick: () => { sheet.close(); backup.open(); } }, 'Backup and restore…')),
+      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-strays', onclick: () => { sheet.close(); allStraysSheet(); } }, 'Find misplaced shapes…'), h('button', { class: 'btn', id: 'set-doubles', onclick: () => { sheet.close(); duplicatesSheet(); } }, 'Find layers that are here twice…'), h('button', { class: 'btn', id: 'set-backup', onclick: () => { sheet.close(); backup.open(); } }, 'Backup and restore…')),
       h('p', {}, h('a', { href: 'guide.html', target: '_blank', rel: 'noopener', id: 'guide-link' }, 'A short guide for MiniGIS users')),
       h('p', { class: 'muted', id: 'about' }, `Field planner ${APP_VERSION}. Map view with layers, seasons and images, and the trial builder.`),
     ];
@@ -1107,7 +1181,7 @@ $('#btn-add2').addEventListener('click', addSheet);
 $('#btn-sample').addEventListener('click', addSample);
 $('#btn-layers').addEventListener('click', openLayerSheet);
 $('#btn-settings').addEventListener('click', settingsSheet);
-$('#btn-fit').addEventListener('click', () => mapview.fit(mapview.allExtent()));
+$('#btn-fit').addEventListener('click', () => { mapview.fit(mapview.allExtent()); tellLeftOut(); });
 $('#file-layers').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; importLayerFiles(f); });
 $('#file-tractor').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; importTractorFiles(f); });
 $('#file-workspace').addEventListener('change', async (e) => {
@@ -1178,7 +1252,7 @@ const backup = setupBackup({ S, toast, confirmSheet, shapes: () => shapes, image
 const trials = setupTrials({ openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
 store.subscribe(render);
 render();
-window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, duplicatesSheet };
+window.planner = { store, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

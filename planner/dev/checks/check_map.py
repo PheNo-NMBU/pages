@@ -736,6 +736,48 @@ with server() as url, browser() as b:
         assert now == was, (was, now)
         assert page.evaluate(f"{DEBUG}.vectors.length") > 0
         close_sheets(page)
+
+        # misplaced shapes: one at 0, 0 and one in degrees do not drag the zoom out to Africa, and can be put right
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        op = page.evaluate("Object.values(window.planner.store.get().ws.fields).find(f => f.name === 'Old plots').id")
+        page.evaluate(f"(() => {{ const f = window.planner.shapes()['{op}'][0].features; window.planner.updateLayer('{op}', 0, {{ features: [...f, {{ coords: [[0, 0], [0, 0], [0, 0]], label: 'Z', attrs: {{}} }}, {{ coords: [[10.7800, 59.7000], [10.7801, 59.7000], [10.7801, 59.7001]], label: 'D', attrs: {{}} }}] }}); }})()")
+        page.wait_for_function(f"window.planner.store.get().ws.fields['{op}'].layers[0].count === 5")
+        page.evaluate("window.planner.store.set({ expanded: new Set(window.planner.store.get().ws.groups.map(g => g.id)) })")
+        P = panel(page, device)
+        page.click(f'{P} [data-act="f-zoom"][data-id="{op}"]')
+        page.wait_for_selector('#strays-open')
+        page.wait_for_timeout(600)
+        page.wait_for_function("window.planner.mapview.map.getView().getResolution() < 1")     # the view stays on the plots
+        assert 'left out of the zoom' in page.inner_text('.toast.warn')
+        close_sheets(page)
+        page.click('#strays-open')
+        page.wait_for_selector('#strays-list .st-text')
+        text = page.inner_text('#strays-list .st-text')
+        assert '2 of 5 shapes' in text and '1 at 0, 0' in text and '1 with coordinates in degrees' in text, text
+        page.wait_for_timeout(300)
+        shot(page, f'{device}-misplaced')
+        page.click('#strays-list [data-st="degrees"]')
+        page.wait_for_function(f"window.planner.shapes()['{op}'][0].features[4].coords[0][0] > 100000")
+        fixed = page.evaluate(f"window.planner.shapes()['{op}'][0].features[4].coords[0]")
+        assert abs(fixed[0] - 600000) < 20000 and abs(fixed[1] - 6620000) < 20000, fixed
+        page.wait_for_selector('#strays-list [data-st="delete"]')
+        assert page.locator('#strays-list [data-st="degrees"]').count() == 0
+        page.click('#strays-list [data-st="delete"]')
+        page.click('#confirm-yes')
+        page.wait_for_function(f"window.planner.store.get().ws.fields['{op}'].layers[0].count === 4")
+        assert page.evaluate(f"window.planner.straysOf('{op}').length") == 0
+        close_sheets(page)
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        # a whole layer in degrees that says metres: asked about as soon as it comes in, and read as degrees
+        page.evaluate("window.__imp = (async () => { const { writeShapefile } = await import('./trial/export.js'); const s = writeShapefile('line', [[[10.78, 59.70], [10.781, 59.701]], [[10.782, 59.70], [10.783, 59.701]]], [{ name: 'name', type: 'C', width: 8 }], [['L1'], ['L2']]); const prj = new TextEncoder().encode('PROJCS[\"ETRS_1989_UTM_Zone_32N\",GEOGCS[\"GCS_ETRS_1989\"],PROJECTION[\"Transverse_Mercator\"]]'); return planner.importLayerFiles([new File([s.shp], 'Lost lines.shp'), new File([s.shx], 'Lost lines.shx'), new File([s.dbf], 'Lost lines.dbf'), new File([prj], 'Lost lines.prj')]); })(); 0")
+        page.wait_for_selector('.sheet .choice >> text=Demo trials 2026')
+        page.click('.sheet .choice >> text=Demo trials 2026')
+        page.evaluate("window.__imp")
+        page.wait_for_selector('#strays-list [data-st="degrees"]')
+        assert 'West Africa' in page.inner_text('#strays-list') and page.locator('#strays-list [data-st="delete"]').count() == 0
+        page.click('#strays-list [data-st="degrees"]')
+        page.wait_for_function("(() => { const f = Object.values(window.planner.store.get().ws.fields).find(x => x.name === 'Lost lines'); const c = window.planner.shapes()[f.id][0].features[0].coords[0]; return Math.abs(c[0] - 600000) < 20000 && Math.abs(c[1] - 6620000) < 20000; })()")
+        close_sheets(page)
         ctx.close()
 
 finish('map', errors)

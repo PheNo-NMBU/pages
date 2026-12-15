@@ -3,6 +3,7 @@
 
 import { ensureProjection, projCode, transformer } from './crs.js';
 import { levelScales } from './pyramid.js';
+import { farFrom } from './strays.js';
 import { effectiveStyle, labelText, layerVisible, rgba, switchFor } from './model.js';
 import { layerColor } from './layers.js';
 import { colourScale, valueOf } from './colorby.js';
@@ -586,9 +587,21 @@ export function createMapView(target, cb = {}) {
     for (const [key, v] of vectorLayers) if (!keep.has(key)) { map.removeLayer(v.layer); vectorLayers.delete(key); }
   }
 
+  // Shapes far from the rest (at 0, 0, in degrees, or just lost) would make a zoom show half the world:
+  // they are left out, and what was left out is kept for the app to tell the user.
+  let leftOut = { count: 0, fields: [], farthest: 0 };
+  function soundExtent(list) {
+    const centres = [], owner = [], boxes = [];
+    for (const v of list) for (const f of v.layer.getSource().getFeatures()) { const b = f.getGeometry().getExtent(); boxes.push(b); centres.push(ol.extent.getCenter(b)); owner.push(v.fieldId); }
+    const r = farFrom(centres), far = new Set(r.far), ex = ol.extent.createEmpty();
+    boxes.forEach((b, i) => { if (!far.has(i)) ol.extent.extend(ex, b); });
+    leftOut = { count: far.size, fields: [...new Set(r.far.map((i) => owner[i]))], farthest: r.far.reduce((a, i) => Math.max(a, r.distance[i]), 0) };
+    return ex;
+  }
+  /** The extent of one field, or of several ([ids]), without shapes that lie far from the rest. */
   function fieldExtent(fieldId) {
-    const ex = ol.extent.createEmpty();
-    for (const v of vectorLayers.values()) if (v.fieldId === fieldId) ol.extent.extend(ex, v.layer.getSource().getExtent());
+    const ids = new Set(Array.isArray(fieldId) ? fieldId : [fieldId]);
+    const ex = soundExtent([...vectorLayers.values()].filter((v) => ids.has(v.fieldId)));
     return ol.extent.isEmpty(ex) ? null : ex;
   }
   function imageExtent(id) {
@@ -598,7 +611,7 @@ export function createMapView(target, cb = {}) {
   }
   function allExtent() {
     const ex = ol.extent.createEmpty();
-    for (const v of vectorLayers.values()) if (v.layer.getVisible()) ol.extent.extend(ex, v.layer.getSource().getExtent());
+    ol.extent.extend(ex, soundExtent([...vectorLayers.values()].filter((v) => v.layer.getVisible())));
     for (const id of imageLayers.keys()) if (imageLayers.get(id).getVisible()) ol.extent.extend(ex, imageExtent(id));
     return ol.extent.isEmpty(ex) ? null : ex;
   }
@@ -616,6 +629,8 @@ export function createMapView(target, cb = {}) {
     viewCenter: () => map.getView().getCenter(),
     setLabelHalo(color) { if (color !== labelHalo) { labelHalo = color; styleCache.clear(); textCache.clear(); fillCache.clear(); } },
     getZone: () => zone,
+    /** What the last fieldExtent or allExtent left out as far away: {count, fields, farthest in metres}. */
+    leftOut: () => leftOut,
     /** For checks: what is drawn now. */
     debug: () => ({
       zone, background: background.getVisible(), guides: guideSource.getFeatures().length, mode: mode ? mode.kind + (mode.a ? ':2' : '') + (mode.pts ? ':' + mode.pts.length : '') : null, frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag } : null,
