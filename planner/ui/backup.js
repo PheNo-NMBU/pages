@@ -3,6 +3,12 @@ import { download, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import { timeStamp } from '../../mgis2x/exporter.js';
 import * as B from '../backup.js';
+import { dbDelete, dbGet, dbPut } from '../db.js';
+import { MGIS_CHOICES, buildMgisExport } from '../mgiswrite.js';
+import { transformer } from '../crs.js';
+import { makeZip } from '../../mgis2x/zip.js';
+
+const SHARED_KEY = 'sharedFolder';     // the folder shared with colleagues: {handle, name, role: 'publish'|'open', saved}
 import * as PV from '../preview.js';
 
 /** @param app {{S, toast, confirmSheet, shapes, images, prefs, applyPrefs, restoreWorkspace, version, fmtBytes}} */
@@ -33,28 +39,110 @@ export function setupBackup(app) {
     const name = `planner-backup_${timeStamp(new Date())}`, content = await text(say), list = JSON.parse(content).images, recs = sorted();
     const dir = await root.getDirectoryHandle(name, { create: true });
     await writeText(dir, B.BACKUP_FILE, content);
-    const skipped = [];
-    let copied = 0;
-    if (recs.length) {
-      const imgDir = await dir.getDirectoryHandle(B.IMAGE_DIR, { create: true });
-      for (let i = 0; i < recs.length; i++) {
-        const file = await images.fileOf(recs[i].id);
-        if (!file) { skipped.push(recs[i].name); continue; }
-        const w = await (await imgDir.getFileHandle(list[i].file.split('/').pop(), { create: true })).createWritable();
-        const reader = file.stream().getReader();
-        let done = 0, last = 0;
-        try {
-          for (;;) {
-            const { value, done: end } = await reader.read();
-            if (end) break;
-            await w.write(value); done += value.length;
-            if (Date.now() - last > 300) { last = Date.now(); say(`Copying ${recs[i].name}: ${fmtBytes(done)} of ${fmtBytes(file.size)} (picture ${i + 1} of ${recs.length})`); }
-          }
-          await w.close(); copied++;
-        } catch (ex) { try { await w.abort(); } catch { /* nothing to undo */ } skipped.push(recs[i].name); toast(`${recs[i].name} could not be copied: ${ex.message}`, 'bad'); }
-      }
-    }
+    const { copied, skipped } = await copyPictures(dir, list, recs, say);
     return { name, copied, skipped };
+  }
+
+  /**
+   * Copy the picture files as they are into `images/` of a folder.
+   * @param fresh true: a file of the same name and size that lies there already is left as it is
+   */
+  async function copyPictures(dir, list, recs, say, fresh = false) {
+    const skipped = [];
+    let copied = 0, same = 0;
+    if (!recs.length) return { copied, skipped, same };
+    const imgDir = await dir.getDirectoryHandle(B.IMAGE_DIR, { create: true });
+    for (let i = 0; i < recs.length; i++) {
+      const target = list[i].file.split('/').pop();
+      if (fresh) {
+        try { if ((await (await imgDir.getFileHandle(target)).getFile()).size === recs[i].size) { same++; continue; } } catch { /* not there yet */ }
+      }
+      const file = await images.fileOf(recs[i].id);
+      if (!file) { skipped.push(recs[i].name); continue; }
+      const w = await (await imgDir.getFileHandle(target, { create: true })).createWritable();
+      const reader = file.stream().getReader();
+      let done = 0, last = 0;
+      try {
+        for (;;) {
+          const { value, done: end } = await reader.read();
+          if (end) break;
+          await w.write(value); done += value.length;
+          if (Date.now() - last > 300) { last = Date.now(); say(`Copying ${recs[i].name}: ${fmtBytes(done)} of ${fmtBytes(file.size)} (picture ${i + 1} of ${recs.length})`); }
+        }
+        await w.close(); copied++;
+      } catch (ex) { try { await w.abort(); } catch { /* nothing to undo */ } skipped.push(recs[i].name); toast(`${recs[i].name} could not be copied: ${ex.message}`, 'bad'); }
+    }
+    return { copied, skipped, same };
+  }
+
+  // ---- one folder shared with colleagues (a synced OneDrive or Teams folder) -----------------------------------
+
+  const shared = async () => { try { return (await dbGet('kv', SHARED_KEY))?.value || null; } catch { return null; } };
+  const remember = (value) => dbPut('kv', { id: SHARED_KEY, value }).catch(() => {});
+  const forget = () => dbDelete('kv', SHARED_KEY).catch(() => {});
+
+  /** The remembered folder, readable (or writable) now. Call from a tap or click: the browser may ask. */
+  async function unlock(handle, mode) {
+    try {
+      if ((await handle.queryPermission({ mode })) === 'granted') return true;
+      return (await handle.requestPermission({ mode })) === 'granted';
+    } catch { return false; }
+  }
+
+  /** When the backup lying in a folder was saved, or '' when there is none. */
+  async function savedIn(dir) {
+    try { return JSON.parse(await (await (await dir.getFileHandle(B.BACKUP_FILE)).getFile()).text()).saved || ''; } catch { return ''; }
+  }
+
+  /**
+   * Write everything straight into the folder (no new folder each time): pictures that lie there already are not
+   * copied again, and the backup file is written last, so that a colleague never reads half a state.
+   * @param dir a folder handle, or null to ask for one
+   */
+  async function publish(say, dir = null) {
+    if (!dir) {
+      try { dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'planner-shared' }); } catch (ex) { if (ex.name !== 'AbortError') toast(`The folder could not be opened: ${ex.message}`, 'bad'); return null; }
+    } else if (!(await unlock(dir, 'readwrite'))) { toast('The browser did not let the app write to the folder.', 'bad'); return null; }
+    const content = await text(say), data = JSON.parse(content), recs = sorted();
+    const r = await copyPictures(dir, data.images, recs, say, true);
+    await writeText(dir, B.BACKUP_FILE, content);
+    await remember({ handle: dir, name: dir.name, role: 'publish', saved: data.saved });
+    return { name: dir.name, ...r };
+  }
+
+  /** Take what lies in the shared folder. @param dir a folder handle, or null to ask for one */
+  async function openShared(say, dir = null) {
+    if (!dir) {
+      try { dir = await window.showDirectoryPicker({ mode: 'read', id: 'planner-shared' }); } catch (ex) { if (ex.name !== 'AbortError') toast(`The folder could not be opened: ${ex.message}`, 'bad'); return false; }
+    } else if (!(await unlock(dir, 'read'))) { toast('The browser did not let the app read the folder.', 'bad'); return false; }
+    const entries = await entriesOf(dir);
+    if (!entries.length) { toast(`This folder holds nothing shared yet: the file ${B.BACKUP_FILE} is missing. Is the folder synced to this computer?`, 'bad'); return false; }
+    const saved = await restore(entries, say);
+    if (saved === false) return false;
+    await remember({ handle: dir, name: dir.name, role: 'open', saved });
+    return true;
+  }
+
+  /** At the start: say so when the shared folder holds something newer. Nothing is asked and nothing is changed. */
+  async function checkShared() {
+    const sh = await shared();
+    if (sh?.role !== 'open' || !sh.handle?.queryPermission) return false;
+    try {
+      if ((await sh.handle.queryPermission({ mode: 'read' })) !== 'granted') return false;
+      if (!B.newerThan(await savedIn(sh.handle), sh.saved)) return false;
+    } catch { return false; }
+    toast(`The shared folder "${sh.name}" holds a newer version. Take it with Add, Backup and restore.`, 'warn', true);
+    return true;
+  }
+
+  /** Seasons as MiniGIS project files (.mgis2x): one season, every season, what is outside seasons, or everything in one file. */
+  function saveMgis(mode, groupId, say) {
+    const r = buildMgisExport(S().ws, app.shapes(), mode, { groupId, convert: transformer });
+    if (!r.files.length) { toast(r.notes[0] || 'There is nothing to write.', 'warn'); return null; }
+    const one = r.files.length === 1, name = one ? r.files[0].name : `planner-seasons_${timeStamp(new Date())}.zip`;
+    download(name, one ? r.files[0].bytes : makeZip(r.files, new Date()), one ? 'application/octet-stream' : 'application/zip');
+    say(`Saved ${name} to your downloads: ${one ? '' : `${r.files.length} files, `}${r.layers} layer${r.layers === 1 ? '' : 's'}, ${r.shapes} shape${r.shapes === 1 ? '' : 's'}.${r.notes.length ? ` ${r.notes.join(' ')}` : ''}`);
+    return r;
   }
 
   async function saveFile(say = () => {}) {
@@ -65,7 +153,7 @@ export function setupBackup(app) {
 
   /**
    * Bring a backup back. `entries`: the files at hand ({name, size, getFile(), handle?}); one of them is the backup file.
-   * @returns {Promise<boolean>}
+   * @returns {Promise<string|false>} when the backup was saved ('' if it does not say), or false when nothing was restored
    */
   async function restore(entries, say = () => {}) {
     const main = entries.find((e) => e.name === B.BACKUP_FILE) || entries.find((e) => /^planner-(backup|workspace).*\.json$/i.test(e.name)) || entries.find((e) => /\.json$/i.test(e.name));
@@ -93,7 +181,7 @@ export function setupBackup(app) {
     const still = lacking.filter((m) => !PV.canPreview(m));
     const parts = [`Restored: ${n} season${n === 1 ? '' : 's'}`, parsed.images.length ? `${found.length + known} of ${parsed.images.length} pictures${known ? ` (${known} listed here already)` : ''}` : ''].filter(Boolean).join(', ');
     toast(`${parts}.${shown ? ` ${shown} shown as a light preview; add the file for full resolution.` : ''}${still.length ? ` Not found next to the backup: ${still.map((m) => m.name).join(', ')}. Add them with Add, Orthomosaics.` : ''}`, still.length ? 'warn' : '');
-    return true;
+    return parsed.saved || '';
   }
 
   /** The files of a backup folder: the folder itself, or the newest backup folder inside it. */
@@ -119,18 +207,41 @@ export function setupBackup(app) {
   }
 
   function open() {
+    const sharedBox = h('div', { id: 'bk-shared' });
+    const when = (t) => (t ? t.slice(0, 16).replace('T', ' ') : 'unknown');
+    const done = (r) => `Shared: folder "${r.name}"${r.copied ? `, ${r.copied} picture${r.copied === 1 ? '' : 's'} copied` : ''}${r.same ? `, ${r.same} there already` : ''}.${r.skipped.length ? ` Not copied, because the file cannot be read now: ${r.skipped.join(', ')}. Choose the file again in the list of images, then share once more.` : ''}`;
+    async function fillShared() {
+      if (!canFolder()) { sharedBox.replaceChildren(); return; }
+      const sh = await shared(), kids = [h('h3', {}, 'Shared with colleagues')];
+      kids.push(h('p', { class: 'muted' }, 'One folder that OneDrive or Teams keeps in step on every computer. One person shares into it; the others open it and take what is new.'));
+      if (sh?.role === 'publish') kids.push(choice('bk-share-again', `Share again to "${sh.name}"`, `Last shared ${when(sh.saved)}. Pictures that lie there already are not copied again.`, run(async () => { const r = await publish(say, sh.handle); if (r) { say(done(r)); fillShared(); } })));
+      if (sh?.role === 'open') kids.push(choice('bk-update', `Take what is new from "${sh.name}"`, `Here now: the version saved ${when(sh.saved)}. What is shown here is replaced by what lies in the folder.`, run(async () => {
+        if (!(await unlock(sh.handle, 'read'))) { toast('The browser did not let the app read the folder.', 'bad'); return; }
+        const there = await savedIn(sh.handle);
+        if (there && !B.newerThan(there, sh.saved) && !(await confirmSheet('Nothing new in the folder', `The folder holds the version saved ${when(there)}, the one you have. Take it again? Your own changes since then are replaced.`, 'Take it again'))) return;
+        if (await openShared(say, sh.handle)) sheet.close();
+      })));
+      kids.push(choice('bk-share', sh?.role === 'publish' ? 'Share to another folder…' : 'Share to a folder…', 'Everything, written straight into the folder you choose. Choose a folder inside your synced OneDrive or Teams files.', run(async () => { const r = await publish(say); if (r) { say(done(r)); fillShared(); } })));
+      kids.push(choice('bk-open-shared', sh?.role === 'open' ? 'Open another shared folder…' : 'Open a shared folder…', 'Choose the folder a colleague shared, in your synced OneDrive or Teams files. The pictures are read from where they lie.', run(async () => { if (await openShared(say)) sheet.close(); })));
+      if (sh) kids.push(h('button', { class: 'btn', id: 'bk-forget', onclick: async () => { await forget(); fillShared(); } }, `Forget the folder "${sh.name}"`));
+      kids.push(h('h3', {}, 'A backup of your own'));
+      sharedBox.replaceChildren(...kids);
+    }
     const s = S(), fields = Object.keys(s.ws.fields).length, bytes = s.images.reduce((a, r) => a + (r.size || 0), 0);
     const status = h('p', { class: 'note', id: 'bk-status', hidden: true });
     const say = (t) => { status.textContent = t; status.hidden = !t; };
     const run = (fn) => async () => { if (busy) return; busy = true; try { await fn(); } catch (ex) { toast(`That did not work: ${ex.message}`, 'bad'); } finally { busy = false; } };
     const input = h('input', { type: 'file', id: 'bk-files', multiple: true, accept: '.json,.tif,.tiff', hidden: true, onchange: run(async () => {
       const files = [...input.files]; input.value = '';
-      if (files.length && await restore(files.map((f) => ({ name: f.name, size: f.size, getFile: async () => f })), say)) sheet.close();
+      if (files.length && (await restore(files.map((f) => ({ name: f.name, size: f.size, getFile: async () => f })), say)) !== false) sheet.close();
     }) });
+    const seasons = s.ws.groups.filter((g) => !g.permanent);
+    const seasonPick = h('select', { id: 'bk-mgis-pick' }, ...seasons.map((g) => h('option', { value: g.id }, g.name)));
     const choice = (id, label, sub, fn) => h('button', { class: 'choice', id, onclick: fn }, h('span', {}, h('div', {}, label), h('div', { class: 'sub' }, sub)));
     const sheet = openSheet({ title: 'Backup and restore', body: h('div', {},
       h('p', { class: 'muted', id: 'bk-what' }, `Here now: ${s.ws.groups.length} season${s.ws.groups.length === 1 ? '' : 's'} or group${s.ws.groups.length === 1 ? '' : 's'}, ${fields} layer${fields === 1 ? '' : 's'}, ${s.ws.guides?.length || 0} guide lines, ${s.images.length} orthomosaic${s.images.length === 1 ? '' : 's'}${bytes ? ` (${fmtBytes(bytes)})` : ''}.`),
       status,
+      sharedBox,
       canFolder() ? choice('bk-folder', 'Back up to a folder…', 'Everything: seasons, layers, styles, guide lines, settings, and the picture files copied next to them. Carry the folder to the other computer on a disk.', run(async () => {
         const r = await saveToFolder(say);
         if (!r) return;
@@ -142,13 +253,19 @@ export function setupBackup(app) {
         try { root = await window.showDirectoryPicker({ mode: 'read', id: 'planner-backup' }); } catch (ex) { if (ex.name !== 'AbortError') toast(`The folder could not be opened: ${ex.message}`, 'bad'); return; }
         const entries = await entriesOf(root);
         if (!entries.length) { toast(`This folder holds no backup: the file ${B.BACKUP_FILE} is missing.`, 'bad'); return; }
-        if (await restore(entries, say)) sheet.close();
+        if ((await restore(entries, say)) !== false) sheet.close();
       })) : null,
       choice('bk-open-files', 'Restore from files…', 'Choose the backup file, and with it the picture files (.tif) if you have them. A workspace file works here too.', () => input.click()),
       input,
+      h('div', { id: 'bk-mgis' }, h('h3', {}, 'As MiniGIS project files'),
+        h('p', { class: 'muted' }, 'The layers with their tables and labels as .mgis2x files, in the coordinate system of the map. Orthomosaics, colours and guide lines are not in them; a trial is written as its plots and lines. These files read back here and in MGIS2X Manager; they have not been tried in MiniGIS itself, so open one there before you rely on it.'),
+        seasons.length ? h('label', { class: 'bk-pick' }, 'Season ', seasonPick) : null,
+        ...MGIS_CHOICES.filter((c) => (c.key === 'permanent' ? s.ws.groups.some((g) => g.permanent) : c.key === 'all' ? s.ws.groups.length : seasons.length))
+          .map((c) => choice(`bk-mgis-${c.key}`, c.key === 'season' ? 'The season chosen above as a MiniGIS file' : c.label, c.sub, run(async () => { saveMgis(c.key, seasonPick.value, say); })))),
       h('p', { class: 'muted' }, 'Keys of satellite sources are never written to a backup; type them in again under Settings. The files you back up from are only read.')) });
+    fillShared();
     return sheet;
   }
 
-  return { open, restore, saveToFolder, text };
+  return { open, restore, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
 }

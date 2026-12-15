@@ -7,6 +7,10 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.36.0', date: '2026-12-15T19:45:00Z', items: [
+    { text: 'Backup and restore can share everything into one OneDrive or Teams folder; colleagues open that folder and take what is new.', guide: '' },
+    { text: 'Backup and restore writes seasons as MiniGIS project files: one season, every season, or everything in one file.', guide: '' },
+  ] },
   { version: '0.35.0', date: '2026-12-15T19:30:00Z', items: [
     { text: 'A backup now holds a light preview of each orthomosaic, so a phone shows them under your plots without the large files.', guide: '' },
     { text: 'A picture shown from its preview is marked Preview in the list; choose its full file there to see it at full resolution.', guide: '' },

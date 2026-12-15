@@ -774,6 +774,68 @@ with server() as url, browser() as b:
         assert page.evaluate(f"{DEBUG}.vectors.length") > 0
         close_sheets(page)
 
+        # seasons as MiniGIS files: one season as a file that reads back, every season as a zip
+        page.click('#btn-add')
+        page.click('#add-backup')
+        page.wait_for_selector('#bk-mgis-season')
+        with page.expect_download() as dl:
+            page.click('#bk-mgis-season')
+        mg = dl.value
+        assert mg.suggested_filename.endswith('.mgis2x'), mg.suggested_filename
+        with open(mg.path(), 'rb') as fh:
+            raw = list(fh.read())
+        back = page.evaluate("async (raw) => { const { readProject } = await import('../mgis2x/reader.js'); const p = readProject(new Uint8Array(raw)); return { epsg: p.epsg, layers: p.layers.length, shapes: p.layers.reduce((n, l) => n + l.count, 0) }; }", raw)
+        assert back['layers'] > 0 and back['shapes'] > 0 and back['epsg'] == page.evaluate("window.planner.store.get().ws.zone"), back
+        assert f"{back['layers']} layer" in page.evaluate("document.querySelector('#bk-status').textContent")
+        with page.expect_download() as dl:
+            page.click('#bk-mgis-all')
+        assert dl.value.suggested_filename == 'All seasons.mgis2x', dl.value.suggested_filename
+        if page.evaluate("window.planner.store.get().ws.groups.filter(g => !g.permanent).length") > 1:
+            with page.expect_download() as dl:
+                page.click('#bk-mgis-seasons')
+            assert dl.value.suggested_filename.endswith('.zip'), dl.value.suggested_filename
+        page.locator('#bk-mgis').scroll_into_view_if_needed()
+        shot(page, f'{device}-mgis-files')
+        close_sheets(page)
+
+        # one folder shared with colleagues: shared into it, opened from it, and what is new is taken later
+        page.evaluate("window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test', { create: true })")
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        page.click('#btn-add')
+        page.click('#add-backup')
+        page.wait_for_selector('#bk-share')
+        page.click('#bk-share')
+        page.wait_for_function("document.querySelector('#bk-status')?.textContent.startsWith('Shared')")
+        page.wait_for_selector('#bk-share-again')
+        lying = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const out = []; for await (const [n] of d.entries()) out.push(n); return out; })()")
+        assert lying == ['planner-backup.json'], lying
+        shot(page, f'{device}-shared')
+        close_sheets(page)
+        page.evaluate("(() => { const s = window.planner.store, w = s.get().ws; s.set({ ws: { ...w, groups: w.groups.slice(0, 1), guides: [] } }); })()")
+        page.click('#btn-add')
+        page.click('#add-backup')
+        page.click('#bk-open-shared')
+        page.click('#confirm-yes')
+        page.wait_for_selector('.toast >> text=Restored')
+        now = page.evaluate("(() => { const w = window.planner.store.get().ws; return { groups: w.groups.map(g => [g.name, g.fields.length, !!g.permanent]), fields: Object.keys(w.fields).length, guides: (w.guides || []).length }; })()")
+        assert now == was, (was, now)
+        page.wait_for_function("window.planner.backup.shared().then(s => s?.role === 'open')")
+        assert page.evaluate("window.planner.backup.checkShared()") is False, 'nothing new in the folder yet'
+        # the colleague who shares writes a newer version: it is noticed at the start and taken with one button
+        page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const fh = await d.getFileHandle('planner-backup.json'); const j = JSON.parse(await (await fh.getFile()).text()); j.saved = new Date(Date.now() + 60000).toISOString(); j.workspace.workspace.groups[0].name = 'Renamed by a colleague'; const w = await fh.createWritable(); await w.write(JSON.stringify(j)); await w.close(); })()")
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        assert page.evaluate("window.planner.backup.checkShared()") is True
+        page.wait_for_selector('.toast >> text=newer version')
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        page.click('#btn-add')
+        page.click('#add-backup')
+        page.click('#bk-update')
+        page.click('#confirm-yes')
+        page.wait_for_selector('.toast >> text=Restored')
+        assert page.evaluate("window.planner.store.get().ws.groups[0].name") == 'Renamed by a colleague'
+        page.evaluate(f"(() => {{ const s = window.planner.store, w = s.get().ws; s.set({{ ws: {{ ...w, groups: w.groups.map((g, i) => i ? g : {{ ...g, name: '{was['groups'][0][0]}' }}) }} }}); }})()")
+        close_sheets(page)
+
         # misplaced shapes: one at 0, 0 and one in degrees do not drag the zoom out to Africa, and can be put right
         page.wait_for_timeout(600)      # the zoom to everything that follows a restore is over
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
