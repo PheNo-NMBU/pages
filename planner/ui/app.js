@@ -34,7 +34,7 @@ import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satellitePro
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
-export const APP_VERSION = '0.33.0';
+export const APP_VERSION = '0.34.0';
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
@@ -75,9 +75,9 @@ function ask(title, options, value = '') {
   return new Promise((resolve) => {
     let picked = null;
     const sheet = openSheet({ title, onClose: () => resolve(picked),
-      body: h('div', {}, options.map((o) => h('button', { class: `choice${o.danger ? ' danger' : ''}`, 'data-key': o.key, role: 'menuitem',
+      body: h('div', {}, options.map((o) => (o.head ? h('div', { class: 'choicehead', role: 'presentation' }, o.head) : h('button', { class: `choice${o.danger ? ' danger' : ''}`, 'data-key': o.key, role: 'menuitem',
         'aria-checked': value && o.key === value ? 'true' : null,
-        onclick: () => { picked = o.key; sheet.close(); } }, h('span', {}, h('div', {}, o.label), o.sub ? h('div', { class: 'sub' }, o.sub) : null)))) });
+        onclick: () => { picked = o.key; sheet.close(); } }, h('span', {}, h('div', {}, o.label), o.sub ? h('div', { class: 'sub' }, o.sub) : null))))) });
   });
 }
 
@@ -334,6 +334,7 @@ function panelHtml() {
   out += `<div class="psec">${sectionTick(seasons, 'seasons', 'all seasons')}<h3>Seasons</h3>${ws.groups.length > 1 ? `<button class="btn small" data-act="expand-all" title="Open or close every season and group in the list">${anyOpen ? 'Close all' : 'Open all'}</button>` : ''}<button class="btn small" data-act="order" data-id="seasons" title="Sort and lock the order">Order</button><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>`;
   if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
   out += seasons.map(groupRows).join('');
+  if (seasons.length) out += '<div class="pnote" id="menu-hint">Right click or long press a row for its menu. A tap on a shape on the map marks its layer here.</div>';
   out += `<div class="psec">${sectionTick(permanent, 'permanent', 'the groups not tied to a season')}<h3>Not tied to a season</h3>${permanent.length ? `<button class="btn small" data-act="perm-toggle" aria-pressed="${permanent.some((g) => g.visible)}" title="Show or hide every group here on the map">${permanent.some((g) => g.visible) ? 'Hide all' : 'Show all'}</button>` : ''}${permanent.length > 1 ? '<button class="btn small" data-act="order" data-id="permanent" title="Sort and lock the order">Order</button>' : ''}<button class="btn small" data-act="draw" id="p-draw" title="Draw an area, a line or a point by hand">Draw</button><button class="btn small" data-act="new-perm">New group</button></div>`;
   if (!permanent.length) out += '<div class="pnote">For what stays from year to year: permanent sensors, reference features, larger boundaries. Move or copy fields here from a season.</div>';
   out += permanent.map(groupRows).join('');
@@ -355,7 +356,7 @@ function render() {
   root.dataset.motion = s.motion;
   if (!s.ready) return;
   const ws = s.ws;
-  $('#subtitle').textContent = ws.groups.length || s.images.length ? M.summary(ws, s.images) : 'Field layers and your images on one map';
+  $('#subtitle').textContent = ws.groups.length || s.images.length ? M.summary(ws, s.images) : 'Build trials, place them, make files for the tractor';
   $('#empty').hidden = !!(ws.groups.length || s.images.length || ws.guides?.length || guides.busy());
   $('#btn-fit').hidden = !(ws.groups.length || s.images.length);
 
@@ -1074,16 +1075,19 @@ function featureSheet(hit) {
 function addSheet() {
   const act = (fn) => () => { sheet.close(); draw.noteAction('import'); fn(); };
   const sheet = openSheet({ title: 'Add to the map', body: h('div', {},
+    h('div', { class: 'choicehead' }, 'Make new'),
     h('button', { class: 'choice', id: 'add-trial', onclick: act(() => trials.openBuilder()) }, h('span', {}, h('div', {}, 'New trial…'), h('div', { class: 'sub' }, 'Design a plot or spray trial and place it on the map'))),
     h('button', { class: 'choice', id: 'add-guide', onclick: act(() => guides.draw()) }, h('span', {}, h('div', {}, 'Guide line…'), h('div', { class: 'sub' }, 'Draw a line on the map to lay trials along'))),
     h('button', { class: 'choice', id: 'add-draw', onclick: act(() => draw.start()) }, h('span', {}, h('div', {}, 'Draw an area, a line or a point…'), h('div', { class: 'sub' }, 'For a layer of your own: buildings, drains, sensors. You name the layer when the shape is done, then add more to it'))),
-    h('button', { class: 'choice', id: 'add-tractor', onclick: act(() => $('#file-tractor').click()) }, h('span', {}, h('div', {}, 'Lines from the tractor…'), h('div', { class: 'sub' }, 'The AB lines of a Trimble display: a zip of its AgGPS folder, or the Swaths files of one field. They become a group of guide lines.'))),
+    h('div', { class: 'choicehead' }, 'Bring in files'),
     h('button', { class: 'choice', id: 'add-layers', onclick: act(() => $('#file-layers').click()) }, h('span', {}, h('div', {}, 'Layers or a project…'), h('div', { class: 'sub' }, 'MiniGIS project (.mgis2x), GeoJSON, shapefile (.shp with .dbf and .prj, or a zip), KML, KMZ, GPX'))),
+    h('button', { class: 'choice', id: 'add-tractor', onclick: act(() => $('#file-tractor').click()) }, h('span', {}, h('div', {}, 'Lines from the tractor…'), h('div', { class: 'sub' }, 'The AB lines of a Trimble display: a zip of its AgGPS folder, or the Swaths files of one field. They become a group of guide lines.'))),
     h('button', { class: 'choice', id: 'add-images', onclick: act(() => images.pick()) }, h('span', {}, h('div', {}, 'Orthomosaics…'), h('div', { class: 'sub' }, 'GeoTIFF, 8-bit colour. Shown at full resolution from your file'))),
+    h('button', { class: 'choice', id: 'add-sample', onclick: act(addSample) }, h('span', {}, h('div', {}, 'Try the sample'), h('div', { class: 'sub' }, 'An invented project with four fields'))),
+    h('div', { class: 'choicehead' }, 'Save and restore'),
     h('button', { class: 'choice', id: 'add-workspace', onclick: act(() => $('#file-workspace').click()) }, h('span', {}, h('div', {}, 'Open a workspace file…'), h('div', { class: 'sub' }, 'Seasons, fields and styles saved from this app'))),
     S().ws.groups.length ? h('button', { class: 'choice', id: 'save-workspace', onclick: act(saveWorkspace) }, h('span', {}, h('div', {}, 'Save a workspace file'), h('div', { class: 'sub' }, 'To keep a copy, or to move to another device'))) : null,
-    h('button', { class: 'choice', id: 'add-backup', onclick: act(() => backup.open()) }, h('span', {}, h('div', {}, 'Backup and restore…'), h('div', { class: 'sub' }, 'Everything with the orthomosaics, into a folder for another computer; and back again'))),
-    h('button', { class: 'choice', id: 'add-sample', onclick: act(addSample) }, h('span', {}, h('div', {}, 'Try the sample'), h('div', { class: 'sub' }, 'An invented project with four fields')))) });
+    h('button', { class: 'choice', id: 'add-backup', onclick: act(() => backup.open()) }, h('span', {}, h('div', {}, 'Backup and restore…'), h('div', { class: 'sub' }, 'Everything with the orthomosaics, into a folder for another computer; and back again')))) });
 }
 
 async function addSample() {

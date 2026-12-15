@@ -274,3 +274,11 @@ td.fs-edit:hover { background: color-mix(in srgb, var(--accent) 10%, transparent
 .pimg.ingroup .prow { padding-left: calc(var(--ctl) * .5); }
 .psec { flex-wrap: wrap; row-gap: 6px; }
 .psec h3 { min-width: 6em; }
+
+/* a heading between the choices of a long menu */
+.choicehead { padding: 14px 4px 4px; font-size: .8em; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.choicehead:first-child { padding-top: 2px; }
+.choicehead + .choice { border-top: 0; }
+/* Help in the top bar: a link that looks like the buttons beside it */
+a.btn.help { text-decoration: none; font-weight: 700; }
+.listhint { margin: 0; padding: 2px calc(var(--gap) * 1.4) 6px; font-size: .85em; color: var(--muted); }

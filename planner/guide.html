@@ -34,7 +34,7 @@
 <div class="top"><img src="icon.svg" alt="" width="40" height="40"><a class="open" href="./">Open the planner</a></div>
 <h1>Field Trial Planner: a short guide for MiniGIS users</h1>
 <p class="lead">The planner does what you did in MiniGIS before sowing: draw a trial, put it in the right place in the field, and make the files for the tractor or the plot seeder. It runs in a web browser on a PC, a tablet or a phone. Your files stay on your own device.</p>
-<p>This guide follows one trial from plan to field. It was written for version 0.22.</p>
+<p>This guide follows one trial from plan to field. It was brought up to date for version 0.34. In the planner, the <b class="ui">?</b> button in the top bar opens this guide.</p>
 
 <nav aria-label="Contents">
 <ol>
@@ -46,6 +46,7 @@
   <li><a href="#copy">Next year: copy to a new season</a></li>
   <li><a href="#export">Export: files for people and machines</a></li>
   <li><a href="#field">In the field: set out and check</a></li>
+  <li><a href="#tidy">The list, the table and keeping a copy</a></li>
   <li><a href="#tested">What is not field tested yet</a></li>
 </ol>
 </nav>
@@ -71,7 +72,7 @@
 </tbody>
 </table>
 </div>
-<p>Most things for one trial are in its menu: the three dots at the right of the trial in the layer list. On a phone, open the list with <b class="ui">Layers</b>.</p>
+<p>Most things for one trial are in its menu: the three dots at the right of the trial in the layer list. The menu has five parts: <b>Place</b>, <b>Design and plots</b>, <b>Export</b>, <b>In the field</b> and <b>Keep and tidy</b>. A right click on a row, or a long press with a finger, opens the same menu. On a phone, open the list with <b class="ui">Layers</b>.</p>
 
 <h2 id="start">2. Start: seasons and layers</h2>
 <ol>
@@ -93,7 +94,8 @@
   <li>Turn on <b class="ui">Maintenance lines</b> if you want extra lines for mowing or spraying the ways.</li>
   <li>For a spray trial, choose <b class="ui">Spray trial</b> at the top. A <b>Spray lane</b> part appears for the lane the sprayer drives in, with its run-in and run-out.</li>
   <li>Watch the drawing. It shows the plot numbers, the guidance lines and a ring at row 1, column 1. The line under it gives the number of plots and the total size.</li>
-  <li>Press <b class="ui">Place on the map</b>. Use <b class="ui">Save design…</b> first if you will need the same design again.</li>
+  <li>Choose the season under <b class="ui">Goes to the season</b>, then press the green button, which names it: <b class="ui">Place in "Season 2027"</b>. Use <b class="ui">Save design…</b> first if you will need the same design again.</li>
+  <li>The trial is put in the middle of the map and its position sheet opens beside it. A trial from the design <b>Default</b> is named <b>Trial 1</b>; type a name of your own in the builder if you have one.</li>
 </ol>
 <figure><img src="guide/builder.png" width="1366" height="800" loading="lazy" alt="The trial builder: starter designs on the left, a drawing of 72 numbered plots in the middle, sizes on the right."><figcaption>The trial builder. Starter designs on the left, the drawing in the middle, sizes on the right.</figcaption></figure>
 <p>Later, <b class="ui">Change the design…</b> in the trial's menu opens the builder again. The trial stays where it is on the map.</p>
@@ -180,7 +182,26 @@
 </div>
 <p>After one visit with a connection the planner also opens without one. The background map needs the internet, your own layers and images do not.</p>
 
-<h2 id="tested">9. What is not field tested yet</h2>
+<h2 id="tidy">9. The list, the table and keeping a copy</h2>
+<p>These are for when the list grows.</p>
+<ul>
+  <li><b>Find a layer.</b> Type in the search box above the list, or press a category chip. While you search, every row has a tick box; <b class="ui">Actions</b> then does one thing for all ticked layers: export, show, hide, move, copy, rename or remove.</li>
+  <li><b>Inside a field.</b> A field with plots and AB lines has an arrow that opens its layers. Each has a switch of its own.</li>
+  <li><b>The table.</b> <b class="ui">Table…</b> in a layer's menu shows one row per shape under the map. Click a cell to type in it; add, rename and fill columns. A row's number shows the shape on the map. A trial's table can only be read.</li>
+  <li><b>A tapped shape.</b> Tap a shape on the map to see its label, its columns and its size, and to mark its layer in the list. This is also where a boundary becomes the field outline: <b class="ui">Use as the field outline</b>.</li>
+  <li><b>Draw by hand.</b> <b class="ui">Add…</b>, <b class="ui">Draw an area, a line or a point…</b>. Tap the corners; end an area on its first corner and a line with a second tap on its last point. Name the layer, then keep adding shapes until <b class="ui">Done</b>.</li>
+  <li><b>Order.</b> What is higher in the list is drawn on top. <b class="ui">Order</b> sorts the seasons by name and can lock the order. A season's menu sorts and locks its own layers.</li>
+  <li><b>Many names at once.</b> Tick the layers and rename them together, or use a season's menu: <b class="ui">Layer names to a CSV file</b>, fill the column <code>new_name</code> in a spreadsheet, and read the file back.</li>
+  <li><b>Drone pictures by season.</b> Pictures named with the date first, such as <code>20270612 North M3M</code>, can be grouped by season, by location or by drone with the <b class="ui">Group</b> button above the list of images.</li>
+  <li><b>Something looks wrong.</b> <b class="ui">Settings</b> has <b class="ui">Find misplaced shapes…</b> for shapes that landed far from the rest, and <b class="ui">Find layers that are here twice…</b> for a file that was added two times.</li>
+</ul>
+<p><b>Keeping a copy.</b> The planner keeps everything in the browser on this device, and clearing the browser's site data removes it. Open <b class="ui">Add…</b> and look under <b>Save and restore</b>:</p>
+<ul>
+  <li><b class="ui">Save a workspace file</b> saves seasons, layers, trials and colours in one small file, without the drone pictures.</li>
+  <li><b class="ui">Backup and restore…</b> writes everything into a folder, with the drone pictures beside it. Carry the folder to another computer and choose it there under <b class="ui">Restore from a folder</b>.</li>
+</ul>
+
+<h2 id="tested">10. What is not field tested yet</h2>
 <div class="note">
 <p><b>Try the machine files on the machine before a season depends on them.</b> The Trimble and WINTERSTEIGER files are laid out the way MiniGIS writes them, but nobody has yet loaded one into a real display or seeder.</p>
 </div>
@@ -191,7 +212,7 @@
   <li>GPS set-out in a real field, and the after-sowing check on a real drone flight. Both were tried with made-up positions and pictures only.</li>
 </ul>
 <p>A good first test: export one small trial, load it on the display or seeder in the yard, and compare a few plot corners with the same trial exported from MiniGIS. If something looks wrong, keep using the MiniGIS file and tell us what you saw.</p>
-<p>One more thing to know: the planner keeps your seasons in the browser on this device. Clearing the browser's site data removes them. Use <b class="ui">Add…</b>, <b class="ui">Save a workspace file</b> now and then to keep a copy.</p>
+<p>And once more: the planner keeps your seasons in the browser on this device. Clearing the browser's site data removes them. Use <b class="ui">Add…</b>, <b class="ui">Save a workspace file</b> now and then to keep a copy.</p>
 
 <footer>Field Trial Planner, part of the PheNo tools. The longer list of what the planner does, and what was and was not checked, is in the <a href="https://github.com/pheno-nmbu/pages/blob/main/planner/README.md">README</a>.</footer>
 </body>

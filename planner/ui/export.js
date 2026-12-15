@@ -73,7 +73,7 @@ export function setupExport(app) {
       go.textContent = o.tab === 'machine' ? 'Save the package' : 'Save the files';
       const p = out?.preview || { plots: [], lines: [], points: [], boundaries: [] };
       mapEl.dataset.plots = p.plots.length; mapEl.dataset.lines = p.lines.length; mapEl.dataset.points = p.points.length; mapEl.dataset.bounds = p.boundaries.length;
-      summary.textContent = out ? `${out.detail ? `${out.detail}. ` : ''}${out.summary}. ${out.files.filter((f) => !f.name.endsWith('/')).length} files.` : 'Nothing to show yet.';
+      summary.textContent = out ? `${out.detail ? `${out.detail}. ` : ''}${out.summary}. ${((n) => `${n} file${n === 1 ? '' : 's'}`)(out.files.filter((f) => !f.name.endsWith('/')).length)}.` : 'Nothing to show yet.';
       if (!out) return;
       const feats = [...p.plots.map((c) => new ol.Feature({ geometry: new ol.geom.Polygon([[...c, c[0]]]), kind: 'plot' })),
         ...p.lines.map((c) => new ol.Feature({ geometry: new ol.geom.LineString(c), kind: 'line' })),
@@ -124,7 +124,7 @@ export function setupExport(app) {
           h('p', { class: 'note warn', id: 'mc-note' }, 'These files are laid out as MiniGIS writes them, but they have not been tried on a machine yet. Try one on the machine before the season depends on it.'),
         ]),
         seg('xp-bounds', o.tab === 'machine' ? 'Field boundaries (Trimble: the Boundary file)' : 'Field boundaries, one polygon per field', BOUNDARY_CHOICES, o.boundaries, (k) => { o.boundaries = k; }),
-        o.tab === 'files' && o.boundaries !== 'none' ? h('div', { class: 'seg' }, chip('xp-only', 'Only the boundaries, no plots (field outlines for Google My Maps)', () => o.only, () => { o.only = !o.only; })) : null,
+        o.tab === 'files' && o.boundaries !== 'none' ? h('div', { class: 'seg' }, chip('xp-only', 'Only the boundaries, no plots (field outlines for Google My Maps)', () => o.only, () => { o.only = !o.only; })) : '',
         h('p', { class: 'muted' }, 'A trial\'s boundary is its frame; another field\'s boundary is the rectangle around its plots. The map shows exactly what is written.'),
       );
       const list = left.querySelector('#xp-fields');

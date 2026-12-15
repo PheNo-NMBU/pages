@@ -8,6 +8,7 @@ Built so far: the map view, the trial builder, and placing a trial by typed posi
 
 ## What it does
 
+- **Finding your way:** *?* in the top bar opens the guide. The Add sheet is in three parts (make new, bring in files, save and restore) and a trial's menu in five (place, design and plots, export, in the field, keep and tidy). A new trial is brought into view beside its position sheet; one made from the first starter design is named *Trial 1*, and a name that is taken gets the next number.
 - **Layers:** MiniGIS projects (`.mgis2x`), GeoJSON, shapefiles, KML, KMZ and GPX. A shapefile is picked as its `.shp` together with the `.dbf` (the table) and `.prj` (the coordinate system), or as a zip of them; a zip may hold several layers. Without a `.prj`, longitude and latitude are recognised and anything else is asked. Holes in polygons are left out. GPX waypoints become points, tracks and routes become lines. A project becomes one season; its plots are grouped with their AB lines. A project open in MGIS2X Manager arrives with its *On map* button (the file waits in a small browser database for the moment between the two pages and is removed when taken).
 - **Seasons:** one switch per season, per layer type (plots, lines, AB lines, points, labels) and per field. Create, rename, reorder, remove; move fields between seasons.
 - **Style per season:** one colour or separate colours for plots, lines and points; fill on or off with opacity; widths, point shape, label text and size.

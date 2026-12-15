@@ -18,7 +18,7 @@ export const FORMATS = [
   { key: 'geojson_lonlat', name: 'GeoJSON, longitude and latitude', help: 'For web maps and drone software.' },
   { key: 'kml', name: 'KML', help: 'For Google My Maps and Google Earth.' },
   { key: 'shp', name: 'Shapefile', help: 'For QGIS, ArcGIS and older programs. Four files; column names are cut to 10 characters.' },
-  { key: 'mgis2x', name: 'Trial file for MiniGIS', help: 'MGIS2X Manager on the PC puts it into a copy of a MiniGIS project, as a plot layer and a line layer. Always the whole plots and all guidance lines.' },
+  { key: 'mgis2x', name: 'Trial file for MiniGIS', help: 'MGIS2X Manager on the PC puts it into a copy of a MiniGIS project, as a plot layer and a line layer. Always the whole plots and all guidance lines. Not tried yet: opening the new project in MiniGIS.' },
 ];
 export const TRIAL_FILE_SCHEMA = 'pheno-trial-file';
 const BUILT_IN = ['||', 'ROW', 'COL', 'DATE', 'TIME', 'ID', 'NAME', 'AREA', 'NUMBER', 'BLOCK'];
