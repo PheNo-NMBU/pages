@@ -33,6 +33,7 @@ import { setupBackup } from './backup.js';
 import * as U from '../duplicates.js';
 import * as Y from '../strays.js';
 import { SNAP_KINDS, snapOptions } from '../snapping.js';
+import { setupTools } from './tools.js';
 import { DRAWN_SOURCE } from '../drawing.js';
 import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
 import { setupImages } from './images.js';
@@ -1398,7 +1399,9 @@ mapview.setSnap(loadPref('snap', null));
 const draw = setupDraw({ S, setWs, store, mapview, toast, ask, shapes: () => shapes, updateLayer, addDrawnField, closeLayerSheet, snapSheet });
 const table = setupTable({ S, toast, ask, nameSheet, confirmSheet, shapes: () => shapes, mapview, updateLayer, setLayerStyle, moveShapes });
 const exporter = setupExport({ S, toast, shapes: () => shapes, background: () => S().backgrounds.find((b) => b.id === S().ws.background) || null });   // open(null, {fields, name}) exports fields of several seasons as one set
-const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw });
+const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw, shiftImage: (id) => tools.shiftImage(id), unshiftImage: (id) => tools.unshiftImage(id) });
+const tools = setupTools({ S, store, mapview, toast, ask, closeLayerSheet, snapSheet, patchImage: (id, patch) => images.patch(id, patch) });
+$('#btn-tools').addEventListener('click', () => tools.menu());
 images.bind($('#panel'));
 const backup = setupBackup({ S, toast, confirmSheet, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
   prefs: () => { const sat = loadPref('satellite', null); return { theme: S().theme, size: S().size, motion: S().motion, ...(sat ? { satellite: { ...sat, key: '' } } : {}) }; },
@@ -1411,7 +1414,7 @@ store.subscribe(render);
 render();
 const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => whatsNewSheet(RELEASES, 'What is new, release by release'),
   sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
-window.planner = { help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, snapSheet, duplicatesSheet, straysSheet, straysOf };
+window.planner = { help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, snapSheet, tools, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

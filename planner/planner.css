@@ -320,3 +320,5 @@ a.btn.help { text-decoration: none; font-weight: 700; }
 .help-text table { table-layout: fixed; }
 .help-text > div { max-width: 100%; overflow-x: auto; }
 body.bars-away .modebar { visibility: hidden; }
+.mapbtn.second { top: calc(var(--gap) + var(--ctl) * 3 + 22px); }
+.warnline { color: var(--warn, #b45309); }

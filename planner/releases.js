@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.38.0', date: '2026-12-15T21:30:00Z', items: [
+    { text: 'The ruler button on the map opens Tools: measure a distance with its direction, or an area in square metres and decares.', guide: 'place' },
+    { text: 'Tools also reads the coordinates of a tapped point, and goes to coordinates you type or paste.', guide: 'place' },
+    { text: 'An orthomosaic that sits a little off: its menu has Move it into place. Tap a spot on it, then where that spot really is.', guide: 'place' },
+  ] },
   { version: '0.37.0', date: '2026-12-15T20:15:00Z', items: [
     { text: 'AB lines are drawn in a colour apart from the plots of their season; choose another under Colours and labels.', guide: 'data' },
     { text: 'Plot outlines, lines and AB lines each take a line type: solid, dashed, dotted and more, for one season or for all.', guide: 'data' },
