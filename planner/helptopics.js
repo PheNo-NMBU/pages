@@ -31,7 +31,7 @@ export const TOUR_STEPS = [
   { key: 'trial', targets: ['#panel .prow[data-field="{trial}"] [data-act="f-menu"]', '#btn-layers'], title: 'A trial and its menu',
     text: 'This is the sample\'s trial: 4 replicates of 20 varieties. Its three dots open a menu in five parts: place it, change its design and plots, export it, use it in the field, and keep it tidy.', guide: 'build' },
   { key: 'map', targets: ['#map'], title: 'On the map',
-    text: 'Tap a shape to see what it is. To move a trial, open Position and turning… in its menu, then drag inside its frame or turn it by a corner. A guide line along a field edge helps to get it straight.', guide: 'place' },
+    text: 'Tap a shape to select it and its layer; double tap it to see what it is. To move a trial, open Position and turning… in its menu, then drag inside its frame or turn it by a corner. A guide line along a field edge helps to get it straight.', guide: 'place' },
   { key: 'export', targets: ['#panel .prow[data-field="{trial}"] [data-act="f-menu"]', '#btn-layers'], title: 'Files for people and machines',
     text: 'Export… in the same menu makes files for a map on the phone, for the Trimble display or the WINTERSTEIGER seeder, and for MiniGIS. A small map shows exactly what will be written.', guide: 'export' },
   { key: 'help', targets: ['#btn-help'], title: 'Help is always here',

@@ -228,7 +228,21 @@ with server() as url, browser() as b:
         px = page.evaluate("""(() => { const p = window.planner, ws = p.store.get().ws, id = ws.groups[1].fields[2];
             const c = p.shapes()[id][0].features[5].coords; const mid = [(c[0][0] + c[2][0]) / 2, (c[0][1] + c[2][1]) / 2];
             return p.mapview.map.getPixelFromCoordinate(mid); })()""")
+        # one click selects the plot and its layer (marked in the list, its season at the top); a double click opens it
+        fid2 = page.evaluate("window.planner.store.get().ws.groups[1].fields[2]")
         page.mouse.click(box['x'] + px[0], box['y'] + px[1])
+        page.wait_for_function(f"window.planner.store.get().selField === '{fid2}' && window.planner.mapview.debug().picked === 1")
+        page.wait_for_timeout(400)
+        assert page.locator('.sheet').count() == 0, 'one click opens nothing'
+        if device != 'phone':
+            seen = page.evaluate("""id => { const box = document.querySelector('#panel'), row = box.querySelector(`.prow.sel[data-field="${id}"]`), b = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+                const head = box.querySelector(`.prow[data-group="${window.planner.store.get().ws.groups[1].id}"]`).getBoundingClientRect();
+                return [r.top >= b.top && r.bottom <= b.bottom, Math.abs(head.top - b.top) < 4 || head.top >= b.top]; }""", fid2)
+            assert all(seen), seen
+        shot(page, f'{device}-selected')
+        page.mouse.click(box['x'] + 5, box['y'] + box['height'] - 60)      # empty map: the selection goes
+        page.wait_for_function("!window.planner.store.get().selField && window.planner.mapview.debug().picked === 0")
+        page.mouse.dblclick(box['x'] + px[0], box['y'] + px[1])
         page.wait_for_selector('#feature-table')
         assert 'ENTRY' in page.inner_text('#feature-table') and 'Click a value to change it' in page.inner_text('.sheet')
         assert 'm²' in page.inner_text('#feature-measure') and 'm around' in page.inner_text('#feature-measure')
@@ -311,7 +325,7 @@ with server() as url, browser() as b:
         page.click('.choice[data-key="+new"]')
         page.fill('#name-input', 'Weather stations')
         page.click('#name-save')
-        page.click('.choice >> nth=0')
+        page.click('#colour-pop .swdot[data-colour^="#"] >> nth=0')
         page.wait_for_function("(window.planner.store.get().ws.categories || []).length === 1")
         # moving to another season offers names with that season's year
         P = panel(page, device)
@@ -554,7 +568,13 @@ with server() as url, browser() as b:
         page.keyboard.press('Enter')
         page.wait_for_function("id => window.planner.shapes()[id][0].features[0].attrs.kind === 'border'", arg=edge)
         page.click('#feature-colour')
-        page.click('.choice[data-key="#ec4647"]')
+        page.wait_for_selector('#colour-pop')
+        pop, btn = page.locator('#colour-pop').bounding_box(), page.locator('#feature-colour').bounding_box()
+        assert pop['y'] + pop['height'] <= btn['y'] + 1 or pop['y'] >= btn['y'] + btn['height'] - 1, 'the colours sit right by the button'
+        assert page.locator('#colour-pop .swdot').count() >= 13 and 'Colour of this shape' in page.inner_text('#colour-pop')
+        shot(page, f'{device}-colour-pop')
+        page.click('#colour-pop [data-colour="#ec4647"]')
+        assert page.locator('#colour-pop').count() == 0
         page.wait_for_function("id => window.planner.shapes()[id][0].features[0].color === '#ec4647'", arg=edge)
         page.click('#feature-alike')
         page.click('.choice[data-key="kind"]')

@@ -5,6 +5,7 @@ import { SNAP_NAMES } from '../snapping.js';
 import { $, esc, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import * as G from '../guides.js';
+import { lastPressed, pickColour } from './swatches.js';
 
 /** @param app {{S, setWs, mapview, toast, ask, confirmSheet, nameSheet, closeLayerSheet}} */
 export function setupGuides(app) {
@@ -96,7 +97,7 @@ export function setupGuides(app) {
     else if (key === 'perp-a' || key === 'perp-b') { const d = await metres('Length in metres (a minus sign points it to the right)', G.guideInfo(g).length.toFixed(2)); if (d !== null && now()) add(G.perpendicularLine(now(), key === 'perp-a' ? 'a' : 'b', d), '', now().group); }
     else if (key === 'reverse') setWs(G.reverseGuide(S().ws, id));
     else if (key === 'toggle') setWs(G.toggleGuide(S().ws, id));
-    else if (key === 'colour') { const c = await ask(`Colour of ${g.name}`, [{ key: '-', label: 'The colour of its group' }, ...G.GUIDE_COLOURS.map((k) => ({ key: k, label: k, sub: k === g.color ? 'as it is now' : '' }))], g.color || '-'); if (c) setWs(G.setGuideColor(S().ws, id, c === '-' ? '' : c)); }
+    else if (key === 'colour') { const c = await pickColour({ anchor: lastPressed(), title: `Colour of ${g.name}`, colours: G.GUIDE_COLOURS, value: g.color || '-', none: 'The colour of its group', custom: false }); if (c) setWs(G.setGuideColor(S().ws, id, c === '-' ? '' : c)); }
     else if (key === 'group') {
       const names = G.guideGroups(S().ws).map((x) => x.name).filter((n) => n && n !== g.group);
       const to = await ask(`Group for ${g.name}`, [...names.map((n) => ({ key: `=${n}`, label: n })), { key: '+new', label: 'A new group…' }, ...(g.group ? [{ key: '-', label: 'No group' }] : [])]);
@@ -122,7 +123,7 @@ export function setupGuides(app) {
     if (key === 'zoom') { const xs = grp.guides.flatMap((g) => [g.a[0], g.b[0]]), ys = grp.guides.flatMap((g) => [g.a[1], g.b[1]]); app.closeLayerSheet(); setWs(G.toggleGuideGroup(S().ws, name, true)); mapview.fit([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]); }
     else if (key === 'rename') { const to = await nameSheet('Rename the group', name); if (to) setWs(G.renameGuideGroup(S().ws, name, to)); }
     else if (key === 'ungroup') setWs(G.ungroupGuides(S().ws, name));
-    else if (key === 'colour') { const cur = S().ws.guideColors?.[name] || G.GUIDE_COLOUR; const c = await ask(`Colour of the lines of ${name}`, G.GUIDE_COLOURS.map((k) => ({ key: k, label: k, sub: k === cur ? 'as it is now' : '' })), cur); if (c) setWs(G.setGuideGroupColor(S().ws, name, c === G.GUIDE_COLOUR ? '' : c)); }
+    else if (key === 'colour') { const cur = S().ws.guideColors?.[name] || G.GUIDE_COLOUR; const c = await pickColour({ anchor: lastPressed(), title: `Colour of the lines of ${name}`, colours: G.GUIDE_COLOURS, value: cur, custom: false }); if (c) setWs(G.setGuideGroupColor(S().ws, name, c === G.GUIDE_COLOUR ? '' : c)); }
     else if (key === 'remove') { if (await confirmSheet('Delete this group?', `"${name}" and its ${grp.guides.length} line${grp.guides.length === 1 ? '' : 's'} leave the map. Trials laid along them stay where they are.`, 'Delete')) setWs(G.removeGuideGroup(S().ws, name)); }
   }
 

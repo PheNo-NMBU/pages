@@ -316,7 +316,10 @@ with server() as base, browser() as b:
         assert page.evaluate("id => planner.store.get().ws.fields[id].layers[0].count", fid) == 48
         page.locator('.sheet.side [aria-label="Close"]').click()
         page.wait_for_timeout(600)
-        page.mouse.click(p[0], p[1])        # with the sheet closed a tap asks about the plot again
+        page.mouse.click(p[0], p[1])        # with the sheet closed a tap selects the plot, a double tap opens it
+        page.wait_for_function("window.planner.mapview.debug().picked === 1")
+        assert page.locator('#feature-table').count() == 0
+        page.mouse.dblclick(p[0], p[1])
         page.wait_for_selector('#feature-table')
         page.click('.sheet [aria-label="Close"]')
 
@@ -733,7 +736,7 @@ with server() as base, browser() as b:
         P = panel()
         page.click(f'{P} [data-guide-group="North field"] [data-act="lg-menu"] >> nth=0')
         page.click('.choice[data-key="colour"]')
-        page.click('.choice[data-key="#257de0"]')
+        page.click('#colour-pop [data-colour="#257de0"]')
         page.wait_for_function("planner.store.get().ws.guideColors['North field'] === '#257de0'")
         P = panel()
         page.click(f'{P} [data-act="lg-all"]')

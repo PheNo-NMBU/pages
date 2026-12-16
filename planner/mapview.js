@@ -35,20 +35,35 @@ export function createMapView(target, cb = {}) {
 
   // a tap picks a point first, then the plot under the finger, and a line only when nothing else is there
   const TAP_RANK = { points: 0, labels: 1, plots: 2, lines: 3, ab: 3 };
-  map.on('singleclick', (e) => {
-    if (mode || Date.now() - modeTap < 500) return;      // that tap drew or picked a line
-    const note = map.forEachFeatureAtPixel(e.pixel, (f) => f.get('note'), { hitTolerance: 10, layerFilter: (l) => l === noteLayer });
-    if (note) { cb.onNoteTap?.(note); return; }
-    const guide = map.forEachFeatureAtPixel(e.pixel, (f) => f.get('guide'), { hitTolerance: 8, layerFilter: (l) => l === guideLayer });
-    if (guide && !(frame && frameHit(e.pixel, 12))) { cb.onGuideTap?.(guide); return; }
+  /** The shape under a pixel, the way a tap picks it: points first, then plots, lines last. */
+  function hitAt(pixel) {
     let hit = null, rank = 9;
-    map.forEachFeatureAtPixel(e.pixel, (f, layer) => {
+    map.forEachFeatureAtPixel(pixel, (f, layer) => {
       const ref = layer?.get('ref');
       if (!ref) return false;
       const r = TAP_RANK[vectorLayers.get(`${ref.fieldId}:${ref.n}`)?.kind] ?? 8;
       if (r < rank) { rank = r; hit = { fieldId: ref.fieldId, layer: ref.n, index: f.get('i') }; }
       return false;
     }, { hitTolerance: 6 });
+    return hit;
+  }
+  // a double click on a shape opens it; on empty map it zooms as usual
+  map.on('dblclick', (e) => {
+    if (mode?.kind === 'shape' || Date.now() - modeTap < 500) return false;      // the second tap of a drawing
+    if (mode || !cb.onOpen) return true;
+    if (frame && frameHit(e.pixel, 12)) return true;
+    const hit = hitAt(e.pixel);
+    if (!hit) return true;
+    cb.onOpen(hit);
+    return false;
+  });
+  map.on('singleclick', (e) => {
+    if (mode || Date.now() - modeTap < 500) return;      // that tap drew or picked a line
+    const note = map.forEachFeatureAtPixel(e.pixel, (f) => f.get('note'), { hitTolerance: 10, layerFilter: (l) => l === noteLayer });
+    if (note) { cb.onNoteTap?.(note); return; }
+    const guide = map.forEachFeatureAtPixel(e.pixel, (f) => f.get('guide'), { hitTolerance: 8, layerFilter: (l) => l === guideLayer });
+    if (guide && !(frame && frameHit(e.pixel, 12))) { cb.onGuideTap?.(guide); return; }
+    const hit = hitAt(e.pixel);
     if (frame && frameHit(e.pixel, 12)) return;     // a tap on the trial being moved is not a question about a plot
     cb.onTap?.(hit);
   });
@@ -265,7 +280,6 @@ export function createMapView(target, cb = {}) {
     if (mode.kind === 'shape') shapeMode(s.point, s.kind, true); else drawMode(s.point, s.kind, true);
   });
   // the second tap of a double tap ends a shape; it must not zoom the map as well
-  map.on('dblclick', () => !(mode?.kind === 'shape' || Date.now() - modeTap < 500));
   map.on('click', (e) => {
     if (!mode) return;
     modeTap = Date.now();

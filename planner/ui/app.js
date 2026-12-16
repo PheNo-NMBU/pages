@@ -37,6 +37,7 @@ import { setupTools } from './tools.js';
 import { setupShapeTools } from './shapetools.js';
 import { setupNotes } from './notes.js';
 import { setupPrint } from './print.js';
+import { lastPressed, pickColour } from './swatches.js';
 import { noteTitle } from '../notes.js';
 import { DRAWN_SOURCE } from '../drawing.js';
 import * as D from '../drawing.js';
@@ -58,7 +59,10 @@ let shapes = {};                  // field id -> [{features}] per layer
 let layerSheet = null;
 const wide = () => matchMedia('(min-width: 1000px)').matches;
 
-const mapview = createMapView($('#map'), { onTap: (hit) => { if (hit && !trials.plotTap(hit)) featureSheet(hit); },
+const mapview = createMapView($('#map'), {
+  // one tap selects a shape and its layer; a double tap (or double click) opens it
+  onTap: (hit) => { if (hit && trials.plotTap(hit)) return; if (hit) selectFeature(hit); else clearSelection(); },
+  onOpen: (hit) => { if (!trials.plotTap(hit)) featureSheet(hit); },
   // a right click on a shape opens the menu of its layer; on empty map, what can be added
   onMenu: (hit) => { if (!hit) { addSheet(); return; } store.set({ selField: hit.fieldId }); (S().ws.fields[hit.fieldId]?.trial ? trials.trialMenu(hit.fieldId) : fieldMenu(hit.fieldId)); },
   onGuideTap: (id) => guides.guideSheet(id),
@@ -361,7 +365,7 @@ function panelHtml() {
   out += `<div class="psec">${sectionTick(seasons, 'seasons', 'all seasons')}<h3>Seasons</h3>${ws.groups.length > 1 ? `<button class="btn small" data-act="expand-all" title="Open or close every season and group in the list">${anyOpen ? 'Close all' : 'Open all'}</button>` : ''}<button class="btn small" data-act="order" data-id="seasons" title="Sort and lock the order">Order</button><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>`;
   if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
   out += seasons.map(groupRows).join('');
-  if (seasons.length) out += '<div class="pnote" id="menu-hint">Right click or long press a row for its menu. A tap on a shape on the map marks its layer here.</div>';
+  if (seasons.length) out += '<div class="pnote" id="menu-hint">Right click or long press a row for its menu. A tap on a shape on the map selects it and its layer here; a double tap opens it.</div>';
   out += `<div class="psec">${sectionTick(permanent, 'permanent', 'the groups not tied to a season')}<h3>Not tied to a season</h3>${permanent.length ? `<button class="btn small" data-act="perm-toggle" aria-pressed="${permanent.some((g) => g.visible)}" title="Show or hide every group here on the map">${permanent.some((g) => g.visible) ? 'Hide all' : 'Show all'}</button>` : ''}${permanent.length > 1 ? '<button class="btn small" data-act="order" data-id="permanent" title="Sort and lock the order">Order</button>' : ''}<button class="btn small" data-act="draw" id="p-draw" title="Draw an area, a line or a point by hand">Draw</button><button class="btn small" data-act="new-perm">New group</button></div>`;
   if (!permanent.length) out += '<div class="pnote">For what stays from year to year: permanent sensors, reference features, larger boundaries. Move or copy fields here from a season.</div>';
   out += permanent.map(groupRows).join('');
@@ -482,7 +486,7 @@ async function panelAction(e) {
   else if (act === 'lg-toggle') setWs(toggleGuideGroup(ws, id));
   else if (act === 'l-toggle') setWs(toggleGuide(ws, id));
   else if (act === 'lg-all') setWs(toggleAllGuides(ws, !visibleGuides(ws).length));
-  else if (act === 'f-zoom') zoomToField(id);
+  else if (act === 'f-zoom') { selectField(id); zoomToField(id); }
   else if (images.action(act, id)) return;
   else if (act === 'bg') setWs({ ...ws, background: id });
   else if (act === 'new-group') { const name = await nameSheet('New season', `Season ${new Date().getFullYear()}`, 'Create'); if (name) setWs(M.addGroup(S().ws, name)); }
@@ -653,7 +657,7 @@ async function newCategory() {
   const name = await nameSheet('Name of the new category', '', 'Next');
   if (!name) return null;
   const used = new Set(L.categoriesOf(S().ws).map((c) => c.color));
-  const colour = await ask(`Colour of "${name}"`, L.CATEGORY_COLOURS.map((c) => ({ key: c, label: c, sub: used.has(c) ? 'in use' : '' })));
+  const colour = await pickColour({ anchor: lastPressed(), title: `Colour of "${name}" (a dot: in use)`, colours: L.CATEGORY_COLOURS, used, custom: false });
   if (!colour) return null;
   try { const ws = L.addCategory(S().ws, name, colour); setWs(ws, { style: true }); return ws.categories.at(-1).id; } catch (e) { toast(e.message, 'bad'); return null; }
 }
@@ -667,7 +671,7 @@ async function categoriesSheet() {
   if (!c) { if (key) toast('A built-in category cannot be changed. Make a category of your own for another name or colour.'); return; }
   const what = await ask(c.name, [{ key: 'rename', label: 'Rename…' }, { key: 'colour', label: 'Change the colour…' }, { key: 'remove', label: 'Remove…', danger: true }]);
   if (what === 'rename') { const name = await nameSheet('Rename the category', c.name); if (name) setWs(L.changeCategory(S().ws, c.id, { name })); }
-  else if (what === 'colour') { const colour = await ask(`Colour of "${c.name}"`, L.CATEGORY_COLOURS.map((k) => ({ key: k, label: k })), c.color); if (colour) setWs(L.changeCategory(S().ws, c.id, { color: colour }), { style: true }); }
+  else if (what === 'colour') { const colour = await pickColour({ anchor: lastPressed(), title: `Colour of "${c.name}"`, colours: L.CATEGORY_COLOURS, value: c.color, custom: false }); if (colour) setWs(L.changeCategory(S().ws, c.id, { color: colour }), { style: true }); }
   else if (what === 'remove') { if (await confirmSheet('Remove this category?', `The fields of "${c.name}" stay and go back to the category Plots.`, 'Remove')) { store.set({ catFilter: new Set([...S().catFilter].filter((k) => k !== c.id)) }); setWs(L.removeCategory(S().ws, c.id), { style: true }); } }
 }
 
@@ -837,9 +841,10 @@ async function openTable(fieldId, n = null, start = {}) {
   table.open(fieldId, n ?? 0, start);
 }
 
-async function layerColourSheet(fieldId) {
+async function layerColourSheet(fieldId, anchor = null) {
   const f = S().ws.fields[fieldId], cur = f.style?.color || '';
-  const key = await ask(`Colour of "${f.name}"`, [{ key: '-', label: 'The colour of its group or category', sub: cur ? '' : 'as it is now' }, ...L.LAYER_COLOURS.map((c) => ({ key: c, label: c, sub: c === cur ? 'as it is now' : '' }))], cur || '-');
+  anchor = anchor || lastPressed() || [...document.querySelectorAll(`[data-act="f-menu"][data-id="${CSS.escape(fieldId)}"]`)].find((b) => b.offsetParent);
+  const key = await pickColour({ anchor, title: `Colour of "${f.name}"`, colours: L.LAYER_COLOURS, value: cur || '-', none: 'The colour of its group or category' });
   if (key) setLayerStyle(fieldId, { color: key === '-' ? '' : key });
 }
 
@@ -1162,13 +1167,45 @@ function styleSheet(groupId) {
 
 // ---- other sheets -----------------------------------------------------------------------------------------------------
 
+/** Bring the selected layer into view in the list: its season's heading at the top when the row fits below it. */
+function scrollToSelected() {
+  for (const box of [$('#panel'), layerSheet?.sheet.scroller]) {
+    if (!box || !box.offsetParent) continue;
+    const row = box.querySelector('.prow.sel');
+    if (!row) continue;
+    const gid = M.groupOfField(S().ws, row.dataset.field)?.id, head = gid && box.querySelector(`.prow[data-group="${CSS.escape(gid)}"]`);
+    const sticky = box.querySelector('.pbulk')?.offsetHeight || 0, b = box.getBoundingClientRect();
+    if (head) box.scrollTop += head.getBoundingClientRect().top - b.top - sticky;
+    const r = row.getBoundingClientRect();
+    if (r.bottom > b.bottom || r.top < b.top + sticky) box.scrollTop += r.top - b.top - sticky - Math.max(0, (b.height - sticky) / 3);
+  }
+}
+
+/** Select a layer: marked in the list, its season opened, and its shapes (or one of them) marked on the map. */
+function selectField(fieldId, only = null) {
+  const own = M.groupOfField(S().ws, fieldId), f = S().ws.fields[fieldId];
+  if (!f) return;
+  store.set({ selField: fieldId, expanded: new Set([...S().expanded, ...(own ? [own.id] : [])]) });
+  const list = [];
+  (shapes[fieldId] || []).forEach((layer, n) => {
+    const l = f.layers[n];
+    if (!l || l.kind === 'labels' || (only && only.layer !== n)) return;
+    layer.features.forEach((ft, i) => { if ((!only || only.index === i) && !ft.removed && ft.coords?.length && list.length < 3000) list.push({ kind: l.kind, coords: ft.coords, epsg: f.epsg }); });
+  });
+  mapview.setPicked(list.length ? list : null);
+  setTimeout(scrollToSelected, 30);
+}
+const selectFeature = (hit) => selectField(hit.fieldId, hit);
+function clearSelection() {
+  if (S().selField) store.set({ selField: null });
+  if (!document.querySelector('#at-wrap')) mapview.setPicked(null);
+}
+
 function featureSheet(hit) {
   const f = S().ws.fields[hit.fieldId];
   if (!f) return;
   // the layer it belongs to is opened and marked in the list
-  const own = M.groupOfField(S().ws, hit.fieldId);
-  store.set({ selField: hit.fieldId, expanded: new Set([...S().expanded, ...(own ? [own.id] : [])]) });
-  setTimeout(() => { for (const el of document.querySelectorAll('.prow.sel')) el.scrollIntoView({ block: 'nearest' }); }, 30);
+  selectFeature(hit);
   const feat = shapes[hit.fieldId]?.[hit.layer]?.features[hit.index], layer = f.layers[hit.layer], g = M.groupOfField(S().ws, hit.fieldId);
   if (!feat) return;
   const editable = !f.trial, n = hit.layer, where = () => shapes[hit.fieldId]?.[n]?.features || [];
@@ -1208,9 +1245,9 @@ function featureSheet(hit) {
   const tool = (id, label, fn) => h('button', { class: 'btn small', id, onclick: fn }, label);
   const tools = [
     tool('feature-table-open', 'Table…', () => { close(); closeLayerSheet(); openTable(hit.fieldId, n, { row: hit.index }); }),
-    editable ? tool('feature-colour', 'Colour…', async () => {
+    editable ? tool('feature-colour', 'Colour…', async (e) => {
       const cur = where()[hit.index]?.color || '';
-      const key = await ask('Colour of this shape', [{ key: '-', label: 'The colour of its layer', sub: cur ? '' : 'as it is now' }, ...L.LAYER_COLOURS.map((c) => ({ key: c, label: c, sub: c === cur ? 'as it is now' : '' }))], cur || '-');
+      const key = await pickColour({ anchor: e?.currentTarget || $('#feature-colour'), title: 'Colour of this shape', colours: L.LAYER_COLOURS, value: cur || '-', none: 'The colour of its layer' });
       if (!key) return;
       updateLayer(hit.fieldId, n, { features: where().map((x, i) => { if (i !== hit.index) return x; const { color: _, ...rest } = x; return key === '-' ? rest : { ...rest, color: key }; }) });
     }) : null,
@@ -1244,7 +1281,7 @@ function featureSheet(hit) {
       mapview.setPicked(null); close();
     }) : null,
   ].filter(Boolean);
-  openSheet({ title: feat.label || `${layer.name} ${hit.index + 1}`, onClose: () => { if (!document.querySelector('#at-wrap')) mapview.setPicked(null); }, body: [tableEl,
+  openSheet({ title: feat.label || `${layer.name} ${hit.index + 1}`, body: [tableEl,
     measure ? h('p', { class: 'muted', id: 'feature-measure' }, measure) : null,
     h('div', { class: 'fs-tools', id: 'feature-tools' }, tools),
     !f.trial && layer.kind === 'plots' ? (() => {
@@ -1510,7 +1547,7 @@ store.subscribe(render);
 render();
 const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => whatsNewSheet(RELEASES, 'What is new, release by release'),
   sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
-window.planner = { help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
+window.planner = { help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

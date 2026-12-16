@@ -279,7 +279,7 @@ export function setupTools(app) {
     if (key === 'budget') { budget(); return; }
     if (key === 'overlaps') { overlaps(); return; }
     if (key === 'sown') { sown(); return; }
-    if (key === 'buffer-hint') { toast('Tap a shape on the map and choose "Zone around it", or open a layer\'s menu and choose "Zone around it…".'); return; }
+    if (key === 'buffer-hint') { toast('Double tap a shape on the map and choose "Zone around it", or open a layer\'s menu and choose "Zone around it…".'); return; }
     if (key === 'distance') measure(false);
     else if (key === 'area') measure(true);
     else if (key === 'coordinates') coordinates();
