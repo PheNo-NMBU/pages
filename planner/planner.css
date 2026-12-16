@@ -469,3 +469,6 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 .bk-quality { margin: 6px 0 10px; }
 .bk-quality .row { gap: 8px; margin: 4px 0; }
 .ptypes.seasontypes { padding-left: calc(var(--gap) * 1.4); border-top: none; border-bottom: 1px solid var(--line); }
+.restoreprogress { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; width: min(420px, calc(100vw - 24px)); padding: 12px 14px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 30px var(--shade); display: grid; gap: 8px; }
+.restoreprogress .rp-title { font-weight: 600; }
+.restoreprogress .rp-text { font-size: .9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

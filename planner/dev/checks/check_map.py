@@ -1299,7 +1299,7 @@ with server() as url, browser() as b:
         page.wait_for_function("document.querySelector('#bk-status')?.textContent.startsWith('Shared')")
         page.wait_for_selector('#bk-share-again')
         lying = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const out = []; for await (const [n] of d.entries()) out.push(n); return out; })()")
-        assert lying == ['planner-backup.json'], lying
+        assert sorted(lying) == ['history', 'planner-backup.json'], lying       # the backup, and its dated copies
         shot(page, f'{device}-shared')
         close_sheets(page)
         page.evaluate("(() => { const s = window.planner.store, w = s.get().ws; s.set({ ws: { ...w, groups: w.groups.slice(0, 1), guides: [] } }); })()")

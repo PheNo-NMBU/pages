@@ -28,7 +28,79 @@ export function setupBackup(app) {
       try { p = await images.makePreview(recs[i].id); } catch { /* this picture goes without one */ }
       if (p) { previews[recs[i].id] = p; previewCache.set(recs[i].id, p); }
     }
-    return B.serializeBackup(S().ws, app.shapes(), recs, app.prefs(), app.version, new Date(), previews);
+    const out = B.serializeBackup(S().ws, app.shapes(), recs, app.prefs(), app.version, new Date(), previews);
+    const by = app.myName?.() || '';
+    return by ? `{"by":${JSON.stringify(by)},${out.slice(1)}` : out;      // who saved it: shown in the list of earlier versions
+  }
+
+  // ---- earlier versions of a shared folder: dated copies of the backup file in history/ -------------------------------
+  const HISTORY_DIR = 'history', SNAP_EVERY = 10 * 60e3, SNAP_KEEP = 100;
+  let lastSnap = 0;
+  const stamp = (d) => d.toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
+  /** Keep a dated copy (without the previews, so it is small); at most one every 10 minutes unless `force`; the 100 newest stay. */
+  async function snapshot(dir, content, tag = '', force = false) {
+    if (!force && Date.now() - lastSnap < SNAP_EVERY) return;
+    try {
+      const d = JSON.parse(content);
+      for (const im of d.images || []) delete im.preview;
+      const hd = await dir.getDirectoryHandle(HISTORY_DIR, { create: true });
+      await writeText(hd, `planner-backup_${stamp(new Date(d.saved || Date.now()))}${tag ? `_${tag}` : ''}.json`, JSON.stringify(d));
+      if (!force) lastSnap = Date.now();
+      const names = [];
+      for await (const [n, x] of hd.entries()) if (x.kind === 'file' && /^planner-backup_.*\.json$/.test(n)) names.push(n);
+      names.sort();
+      for (const n of names.slice(0, Math.max(0, names.length - SNAP_KEEP))) await hd.removeEntry(n);
+    } catch { /* a copy for later; the save itself went through */ }
+  }
+  /** The earlier versions in a shared folder, newest first: dated copies, and copies OneDrive made when two saves met. */
+  async function versionsIn(dir) {
+    const out = [];
+    const look = async (d, where) => {
+      for await (const [n, x] of d.entries()) {
+        if (x.kind !== 'file' || !/\.json$/i.test(n) || n === B.BACKUP_FILE || !/^planner-backup/i.test(n)) continue;
+        try {
+          const f = await x.getFile(), j = JSON.parse(await f.text());
+          out.push({ name: n, where, handle: x, saved: j.saved || new Date(f.lastModified).toISOString(), by: j.by || '', seasons: j.workspace?.workspace?.groups?.filter((g) => !g.permanent).length ?? 0,
+            fields: Object.keys(j.workspace?.workspace?.fields || {}).length, conflict: where === '' });
+        } catch { /* not a backup */ }
+      }
+    };
+    await look(dir, '');
+    try { await look(await dir.getDirectoryHandle(HISTORY_DIR), HISTORY_DIR); } catch { /* none yet */ }
+    return out.sort((a, b) => b.saved.localeCompare(a.saved));
+  }
+  /** The list of earlier versions of the shared folder, newest first, with who saved each and what it held. */
+  async function versionsSheet() {
+    const sh = await shared();
+    if (!sh?.handle) return;
+    if (!(await unlock(sh.handle, 'read'))) { toast('The browser did not let the app read the folder.', 'bad'); return; }
+    const list = await versionsIn(sh.handle);
+    const when = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    const sheet = openSheet({ title: `Earlier versions in "${sh.name}"`, body: [
+      h('p', { class: 'muted' }, list.length ? 'Tap one to put it back. It replaces the seasons and layers here and becomes the newest version in the folder; the version it replaces is kept in this list too.' : 'No earlier versions yet. A dated copy is kept each time this computer saves into the folder, at most one every 10 minutes.'),
+      list.length ? h('div', { class: 'tablewrap' }, h('table', { class: 'histtable', id: 'versions-list' },
+        h('tr', {}, h('th', {}, 'Saved'), h('th', {}, 'By'), h('th', {}, 'Held'), h('th', {}, '')),
+        list.map((v, i) => h('tr', { 'data-version': String(i), 'data-name': v.name },
+          h('td', {}, when(v.saved), v.conflict ? h('div', { class: 'muted' }, 'A copy OneDrive made: two saves met') : v.name.includes('_replaced') ? h('div', { class: 'muted' }, 'Put over by a later save') : null),
+          h('td', {}, v.by || 'Someone'), h('td', {}, `${v.seasons} season${v.seasons === 1 ? '' : 's'}, ${v.fields} layer${v.fields === 1 ? '' : 's'}`),
+          h('td', {}, h('button', { class: 'btn small', 'data-act': 'put-back', onclick: async () => {
+            if (!(await confirmSheet('Put this version back?', `The version saved ${when(v.saved)}${v.by ? ` by ${v.by}` : ''} replaces what is shown here, and is saved into "${sh.name}" as the newest. The one it replaces stays in this list.`, 'Put it back'))) return;
+            sheet.close();
+            await putBack(sh.handle, v);
+          } }, 'Put back')))))) : null] });
+  }
+  /** Put an earlier version back: here, and then into the shared folder as the newest. */
+  async function putBack(dir, v, say = () => {}) {
+    const entries = await entriesOf(dir);
+    const i = entries.findIndex((e) => e.name === B.BACKUP_FILE);
+    const file = await v.handle.getFile(), main = { name: B.BACKUP_FILE, size: file.size, getFile: async () => file };
+    if (i >= 0) entries[i] = main; else entries.push(main);
+    entries.confirmed = true;
+    const saved = await restore(entries, say);
+    if (saved === false) return false;
+    const sh = await shared();
+    if (sh?.handle) { await remember({ ...sh, saved }); await syncNow('mine'); }
+    return true;
   }
   let busy = false;
 
@@ -127,6 +199,7 @@ export function setupBackup(app) {
     const content = await text(say), data = JSON.parse(content), recs = sorted();
     const r = await copyPictures(dir, data.images, recs, say, true);
     await writeText(dir, B.BACKUP_FILE, content);
+    await snapshot(dir, content, '', true);
     await remember({ handle: dir, name: dir.name, role: 'publish', saved: data.saved });
     paintStatus(`Saved to the shared folder "${dir.name}" at ${new Date(data.saved).toLocaleTimeString()}.`, 'ok');
     return { name: dir.name, ...r };
@@ -153,9 +226,9 @@ export function setupBackup(app) {
   /** 'light': pictures come from their prepared levels (half resolution and less) and the .tif files are never opened. */
   const quality = () => (localStorage.getItem('planner-quality') === 'light' ? 'light' : 'full');
   /** Backup entries paired with the prepared levels that came for them (matched by the file name in the backup). */
-  function lightLevels(saved, levels = []) {
+  function lightLevels(saved, levels = [], where = '') {
     const by = new Map(levels.map((l) => [l.name.toLowerCase(), l.files]));
-    return saved.map((s) => ({ saved: s, files: by.get(String(s.file || s.name).split('/').pop().toLowerCase()) })).filter((x) => x.files);
+    return saved.map((s) => { const f = String(s.file || s.name).split('/').pop(); return { saved: s, files: by.get(f.toLowerCase()), where: `${where ? `${where}/` : ''}${B.IMAGE_DIR}/${B.LEVELS_DIR}/${f}` }; }).filter((x) => x.files);
   }
 
   /** Full or light pictures on this computer: asked once here, used by every restore and shared folder. */
@@ -201,7 +274,7 @@ export function setupBackup(app) {
           try { const d = await prep.getDirectoryHandle(m.file); files = []; for await (const [name, hd] of d.entries()) if (hd.kind === 'file') files.push({ name, getFile: () => hd.getFile() }); } catch { files = null; }
           if (files?.some((f) => f.name === 'meta.json')) levels.push({ name: m.file, files }); else left.push(m);
         }
-        const got = levels.length ? await images.addLight(lightLevels(w.list.filter((m) => levels.some((l) => l.name === m.file)), levels)) : 0;
+        const got = levels.length ? await images.addLight(lightLevels(w.list.filter((m) => levels.some((l) => l.name === m.file)), levels, w.dir.name)) : 0;
         const missed = w.list.filter((m) => levels.some((l) => l.name === m.file) && !S().images.some((r) => r.light && r.name === m.name && r.size === m.size));
         await dbPut('kv', { id: WAIT_KEY, value: left.length + missed.length ? { ...w, list: [...left, ...missed] } : null }).catch(() => {});
         if (got) { await images.restoreSettings(w.list); toast(`${got === 1 ? 'A picture has' : `${got} pictures have`} arrived in the folder and ${got === 1 ? 'is' : 'are'} on the map, light.${left.length ? ` Still on the way: ${left.length}.` : ''}`); }
@@ -216,7 +289,7 @@ export function setupBackup(app) {
       if (!came.length && left.length === w.list.length) return;
       await dbPut('kv', { id: WAIT_KEY, value: left.length ? { dir: w.dir, list: left } : null }).catch(() => {});
       if (!came.length) return;
-      await images.add(came.map((c) => ({ file: c.file, handle: c.handle })), null, { quiet: true });
+      await images.add(came.map((c) => ({ file: c.file, handle: c.handle, where: `${w.dir.name}/${B.IMAGE_DIR}/${c.m.file}` })), null, { quiet: true });
       await images.restoreSettings(came.map((c) => c.m));
       const names = came.map((c) => c.m.name);
       toast(`${names.length === 1 ? `${names[0]} has` : `${names.length} pictures have`} arrived in the folder and ${names.length === 1 ? 'is' : 'are'} now on the map at full resolution.${left.length ? ` Still on the way: ${left.length}.` : ''}`);
@@ -267,9 +340,13 @@ export function setupBackup(app) {
       }
       stopped = '';
       paintStatus(`Saving to the shared folder "${sh.name}"…`);
+      if (there && fromTap === 'mine') {     // their version is put over: a dated copy of it stays in history/
+        try { await snapshot(sh.handle, await (await (await sh.handle.getFileHandle(B.BACKUP_FILE)).getFile()).text(), 'replaced', true); } catch { /* nothing there to keep */ }
+      }
       const content = await text(() => {}), data = JSON.parse(content);
       const r = await copyPictures(sh.handle, data.images, sorted(), () => {}, true);
       await writeText(sh.handle, B.BACKUP_FILE, content);
+      await snapshot(sh.handle, content);
       await remember({ ...sh, saved: data.saved });
       paintStatus(`Saved to the shared folder "${sh.name}" at ${new Date(data.saved).toLocaleTimeString()}${r.skipped.length ? `; not copied: ${r.skipped.join(', ')}` : ''}.`, r.skipped.length ? 'warn' : 'ok');
     } catch (ex) {
@@ -357,7 +434,7 @@ export function setupBackup(app) {
         const key = parts.at(-2);
         if (!levels.has(key)) levels.set(key, []);
         levels.get(key).push({ name: base, getFile: async () => e.blob });
-      } else out.push({ name: base, size: e.size, getFile: async () => (keepFile ? e.blob : new File([e.blob], base)) });
+      } else out.push({ name: base, size: e.size, path: keepFile ? e.name : '', getFile: async () => (keepFile ? e.blob : new File([e.blob], base)) });
     }
     for (const [name, files] of levels) if (files.some((f) => f.name === 'meta.json')) out.levels.push({ name, files });
     return out;
@@ -387,44 +464,69 @@ export function setupBackup(app) {
    */
   async function restore(entries, say = () => {}) {
     restoring = true;
-    try { return await restoreInner(entries, say); } finally { setTimeout(() => { restoring = false; }, 1500); }
+    try { return await restoreInner(entries, say); } finally { progress.done(); setTimeout(() => { restoring = false; }, 1500); }
   }
+  /** A card over the map while a restore runs: what it does now, and how far it is. */
+  const progress = (() => {
+    let card = null;
+    return {
+      set(text, frac) {
+        if (!card) {
+          card = h('div', { class: 'restoreprogress', id: 'restore-progress', role: 'status', 'aria-live': 'polite' },
+            h('div', { class: 'rp-title' }, 'Restoring'), h('div', { class: 'bar' }, h('i')), h('div', { class: 'rp-text muted' }));
+          document.body.append(card);
+        }
+        card.querySelector('.bar > i').style.width = `${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%`;
+        card.querySelector('.rp-text').textContent = text;
+      },
+      done() { card?.remove(); card = null; },
+    };
+  })();
   async function restoreInner(entries, say = () => {}) {
     const main = entries.find((e) => e.name === B.BACKUP_FILE) || entries.find((e) => /^planner-(backup|workspace).*\.json$/i.test(e.name)) || entries.find((e) => /\.json$/i.test(e.name));
     if (!main) { toast(`No backup was found: the file ${B.BACKUP_FILE} is missing.`, 'bad'); return false; }
     let parsed;
     try { parsed = B.parseBackup(await (await main.getFile()).text()); } catch (ex) { toast(`${main.name}: ${ex.message}`, 'bad'); return false; }
     const n = parsed.workspace.groups.length, when = parsed.saved ? ` saved ${parsed.saved.slice(0, 16).replace('T', ' ')}` : '';
-    if (S().ws.groups.length && !(await confirmSheet('Restore this backup?', `The seasons and layers shown now are replaced by the ${n} season${n === 1 ? '' : 's'} of the backup${when}. Images that are listed here stay.`, 'Replace'))) return false;
+    if (S().ws.groups.length && !entries.confirmed && !(await confirmSheet('Restore this backup?', `The seasons and layers shown now are replaced by the ${n} season${n === 1 ? '' : 's'} of the backup${when}. Images that are listed here stay.`, 'Replace'))) return false;
+    const step = (text, frac) => { progress.set(text, frac); say(text); };
+    step(`Seasons and layers: ${n} season${n === 1 ? '' : 's'}`, 0.08);
     await app.restoreWorkspace(parsed);
     app.applyPrefs(parsed.prefs);
+    // the pictures take most of the time: 15 % to 90 % of the bar, one share each
+    const total = Math.max(1, parsed.images.length);
+    let done = 0;
+    const onEach = (name) => { done++; step(`Picture ${Math.min(done, total)} of ${total}: ${name}`, 0.15 + 0.75 * Math.min(done, total) / total); };
+    step(parsed.images.length ? `Pictures: 0 of ${total}` : 'Settings', 0.15);
     const pictures = entries.filter((e) => e !== main && /\.tiff?$/i.test(e.name));
     // small levels that came along: offered by the name and size of the picture they were made for
     if (entries.levels?.length) images.offerLevels(entries.levels.flatMap((l) => pictures.filter((p) => p.name === l.name).map((p) => ({ name: p.name, size: p.size, files: l.files }))));
     const matched = B.matchImages(parsed.images, pictures), missing = matched.missing;
+    const srcName = entries.dir?.name || entries.fromZip?.replace(/^the folder "(.*)"$/, '$1') || '';
     const light = quality() === 'light', key = (r) => `${String(r.name).toLowerCase()}|${r.size}`;
     const readyHere = () => new Set(S().images.filter((r) => r.status === 'ready' && !r.preview && (light || !r.light)).map(key));
     const here = readyHere();
     // light on this computer: pictures come from their prepared levels, and no .tif is opened (OneDrive may keep them online only)
     let lightN = 0;
     if (light) {
-      lightN = await images.addLight(lightLevels(parsed.images.filter((s) => !here.has(key(s))), entries.levels));
+      lightN = await images.addLight(lightLevels(parsed.images.filter((s) => !here.has(key(s))), entries.levels, srcName), { onEach });
     }
     const found = light ? [] : matched.found.filter((x) => !here.has(key(x.saved)));     // a picture that is listed here already is not added twice
     const known = light ? parsed.images.filter((s) => here.has(key(s))).length : matched.found.length - found.length;
     if (found.length) {
-      say(`Reading ${found.length} picture${found.length === 1 ? '' : 's'}…`);
+      step(`Reading ${found.length} picture${found.length === 1 ? '' : 's'}…`, 0.15 + 0.75 * done / total);
       // a picture out of a .zip takes the date it had, so it is known as the same picture each time the .zip is opened
       const dated = async (x) => { const f = await x.file.getFile(); return entries.fromZip && x.saved.lastModified ? new File([f], f.name, { lastModified: x.saved.lastModified }) : f; };
-      await images.add(await Promise.all(found.map(async (x) => ({ file: await dated(x), handle: x.file.handle || null }))), null, { quiet: true });
+      await images.add(await Promise.all(found.map(async (x) => { const f = await dated(x); return { file: f, handle: x.file.handle || null, where: entries.dir ? `${entries.dir.name}/${B.IMAGE_DIR}/${f.name}` : x.file.path && !/\.zip$/i.test(entries.fromZip || '') ? x.file.path : entries.fromZip ? `inside ${entries.fromZip}` : '' }; })), null, { quiet: true, onEach });
     }
     // full quality, but the .tif is not there (a light backup, or still syncing): its prepared levels are the next best
-    if (!light) lightN = await images.addLight(lightLevels(missing.filter((m) => !here.has(key(m))), entries.levels));
+    if (!light) lightN = await images.addLight(lightLevels(missing.filter((m) => !here.has(key(m))), entries.levels, srcName), { onEach });
     const shownAny = () => new Set(S().images.filter((r) => r.status === 'ready' && !r.preview).map(key));
     const wanted = light ? parsed.images.filter((m) => !readyHere().has(key(m))) : missing.filter((m) => !here.has(key(m)));     // waited for in a folder
     const lacking = wanted.filter((m) => !shownAny().has(key(m)));
     if (matched.found.length || lightN || parsed.images.some((r) => here.has(key(r)))) await images.restoreSettings(parsed.images);
     // what is not here as a file is shown from its light preview, when the backup has one
+    step('Light previews of what is not here', 0.93);
     const shown = await images.addPreviews(lacking);
     if (shown) await images.restoreSettings(parsed.images);
     if (entries.dir) await waitFor(entries.dir, wanted, light);
@@ -488,6 +590,7 @@ export function setupBackup(app) {
       })));
       kids.push(choice('bk-share', sh?.role === 'publish' ? 'Share to another folder…' : 'Share to a folder…', 'Everything, written straight into the folder you choose. Choose a folder inside your synced OneDrive or Teams files.', run(async () => { const r = await publish(say); if (r) { say(done(r)); fillShared(); } })));
       kids.push(choice('bk-open-shared', sh?.role === 'open' ? 'Open another shared folder…' : 'Open a shared folder…', 'Choose the folder a colleague shared, in your synced OneDrive or Teams files. The pictures are read from where they lie.', run(async () => { if (await openShared(say)) sheet.close(); })));
+      if (sh) kids.push(choice('bk-versions', 'Earlier versions…', 'Dated copies kept in the shared folder (one every 10 minutes of work, the last 100), and copies OneDrive made when two saves met. Put one back.', run(async () => { sheet.close(); await versionsSheet(); })));
       if (sh) kids.push(h('button', { class: 'btn', id: 'bk-forget', onclick: async () => { await forget(); fillShared(); } }, `Forget the folder "${sh.name}"`));
       kids.push(h('h3', {}, 'A backup of your own'));
       sharedBox.replaceChildren(...kids);
@@ -554,5 +657,5 @@ export function setupBackup(app) {
     return sheet;
   }
 
-  return { lookForPictures, changed, syncNow, open, restore, restoreChosen, saveZip, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
+  return { versionsSheet, lookForPictures, changed, syncNow, open, restore, restoreChosen, saveZip, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
 }

@@ -505,10 +505,14 @@ with server() as url, browser() as b:
             page.wait_for_function(f"{IMAGES}.length === {n_img - 1}")
             close_sheets(page)
             page.evaluate("window.planner.backup.open()")
+            page.evaluate("window.__sawProgress = false; new MutationObserver(() => { if (document.querySelector('#restore-progress')) window.__sawProgress = true; }).observe(document.body, { childList: true })")
             page.click('#bk-open-folder')
             if page.locator('#confirm-yes').count():
                 page.click('#confirm-yes')
             page.wait_for_selector('.toast >> text=Restored', timeout=120000)
+            assert page.evaluate("window.__sawProgress") and page.locator('#restore-progress').count() == 0, 'a progress card shows while restoring and goes after'
+            where = page.evaluate(f"window.planner.images.whereText({IMAGES}.find(r => r.name === '{pick['name']}'))")
+            assert where.endswith(f"/images/{pick['name']}"), where
             back = page.evaluate(f"{IMAGES}.filter(r => r.name === '{pick['name']}').map(r => [r.size, r.opacity, r.status])")
             assert back == [[pick['size'], 40, 'ready']], back
             assert page.evaluate(f"{IMAGES}.length") == n_img, 'pictures that were listed are not added twice'
@@ -571,6 +575,18 @@ with server() as url, browser() as b:
             page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
             names = [g['name'] for g in page.evaluate(SHARED_JSON)['workspace']['workspace']['groups']]
             assert 'Auto saved 2' in names and 'Theirs' not in names, names
+            # theirs is not lost: a dated copy is in history/, and Earlier versions puts it back, here and in the folder
+            hist = page.evaluate("(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test')).getDirectoryHandle('history'); const out = []; for await (const [n] of d.entries()) out.push(n); return out.sort(); })()")
+            assert any('_replaced' in n for n in hist) and len(hist) >= 2, hist
+            page.evaluate("window.planner.backup.versionsSheet()")
+            page.wait_for_selector('#versions-list tr[data-version]')
+            shot(page, f'{device}-earlier-versions')
+            page.click('#versions-list tr[data-name*="_replaced"] [data-act="put-back"]')
+            page.click('#confirm-yes')
+            page.wait_for_function("window.planner.store.get().ws.groups.some(g => g.name === 'Theirs')", timeout=60000)
+            page.wait_for_function(f"{SHARED_JSON}.then(j => j.workspace.workspace.groups.some(g => g.name === 'Theirs'))", timeout=60000)
+            close_sheets(page)
+            page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs({ ...ws, groups: ws.groups.filter((g) => g.id !== 'g-theirs') }); })()")
             page.evaluate("document.querySelector('#shared-status').textContent = ''")
             page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs({ ...ws, groups: ws.groups.filter((g) => g.id !== 'g-auto') }); })()")
             page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)

@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.50.0', date: '2026-12-16T14:30:00Z', items: [
+    { text: 'A progress card shows each step and picture while a backup or shared folder is restored.', guide: '' },
+    { text: 'Earlier versions of a shared folder: dated copies, with who saved each. Put one back with a tap.', guide: '' },
+    { text: 'Keep mine no longer loses a colleague\'s version: it is kept among the earlier versions.', guide: '' },
+    { text: 'Where is it? in an orthomosaic\'s menu tells the folder and file it is read from.', guide: '' },
+  ] },
   { version: '0.49.0', date: '2026-12-16T14:00:00Z', items: [
     { text: 'Full or light orthomosaics per computer, in Backup and restore. Light shows half resolution and never opens the .tif files.', guide: '' },
     { text: 'A light .zip leaves the .tif files out. "Use full quality" in a picture\'s menu brings one back to full resolution.', guide: '' },

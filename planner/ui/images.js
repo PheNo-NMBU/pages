@@ -75,9 +75,10 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
 
   /** @param {{file: File, handle?: object|Promise<object>|null}[]} entries */
   /** `quiet`: no word for each picture that went well (a restore says it once for all). */
-  async function add(entries, forId = null, { quiet = false } = {}) {
+  async function add(entries, forId = null, { quiet = false, onEach = () => {} } = {}) {
     for (const e of entries) {
-      try { await addOne(e.file, await e.handle || null, forId, quiet ? () => {} : toast); } catch (ex) { toast(`${e.file.name}: ${ex.message}`, 'bad'); }
+      try { await addOne(e.file, await e.handle || null, forId, quiet ? () => {} : toast, e.where || ''); } catch (ex) { toast(`${e.file.name}: ${ex.message}`, 'bad'); }
+      onEach(e.file.name);
     }
   }
   const addFiles = (files, forId = null) => add(files.map((file) => ({ file })), forId);
@@ -95,13 +96,13 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
 
   const laterHint = (handle) => (handle ? '' : ' The next time you open this page, choose the file again, or use "Keep a copy in this browser" in its menu.');
 
-  async function addOne(file, handle, forId, note = toast) {
+  async function addOne(file, handle, forId, note = toast, where = '') {
     const id = await fingerprint(file);
     if (forId && id !== forId) { toast(`${file.name} is not the file this entry was made from (name, size, date or content differ).`, 'bad'); return; }
     const known = find(id), kept = await keptVersion(id);
     if (known && kept === 2) {
       await show(id, file);
-      await setImage(id, { visible: true, status: 'ready', old: false, light: false, ...(handle ? { handle } : {}) });
+      await setImage(id, { visible: true, status: 'ready', old: false, light: false, ...(handle ? { handle } : {}), ...(where ? { where } : {}) });
       note(`${file.name} is ${known.light ? 'now shown at full quality' : 'known: shown at once'}.`);
       setTimeout(() => mapview.fit(mapview.imageExtent(id)), 60);
       return;
@@ -120,7 +121,8 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       const copy = await keptCopy(id);
       const rec = { ...(known || { added: new Date().toISOString(), opacity: 100, order }), id, v: 2, name: file.name, size: file.size, lastModified: file.lastModified,
         width: done.width, height: done.height, geo: { ...done.geo, epsg, epsgInFile: tiff.geo.epsg }, bytes: done.bytes, ms: done.ms, packing: tiff.compression,
-        tiled: tiff.tiled, inFile: done.inFile, made: done.made, kept: !!copy, notes: done.notes, status: 'ready', visible: true, old: false, handle: handle || known?.handle || null };
+        tiled: tiff.tiled, inFile: done.inFile, made: done.made, kept: !!copy, notes: done.notes, status: 'ready', visible: true, old: false, handle: handle || known?.handle || null,
+        where: where || (file.webkitRelativePath ? file.webkitRelativePath : '') || (known?.light ? '' : known?.where) || '' };
       await saveImage(rec);
       for (const p of S().images.filter((x) => (x.preview || x.light) && x.id !== id && x.size === file.size && x.name.toLowerCase() === file.name.toLowerCase())) { hide(p.id); await removeImage(p.id); }     // the file takes the place of its preview
       await show(id, file);
@@ -363,9 +365,11 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       ...(i < n - 1 ? [{ key: 'down', label: 'Move down' }, { key: 'bottom', label: 'Move to the bottom' }] : []),
       ...(ready && shiftImage ? [{ key: 'shift', label: 'Move it into place…', sub: 'For a picture that sits a little off: tap a spot on it, then where that spot really is' }] : []),
       ...(r.shift ? [{ key: 'unshift', label: 'Put it back where the file says', sub: 'Takes the move by hand away' }] : []),
+      { key: 'where', icon: 'open', label: 'Where is it?', sub: whereText(r) },
       { key: 'season', label: 'Season…', sub: r.season ? `Set by hand: ${r.season}` : O.parseOrthoName(r.name) ? `${O.seasonOf(r)}, from the date in the name` : 'The name has no date: set the year by hand' },
       { key: 'remove', label: 'Remove…', danger: true },
     ]);
+    if (key === 'where') { toast(`${r.name}: ${whereText(r)}.`); return; }
     if (key === 'full') { pick(r.light && !String(id).startsWith('light-') ? id : null); return; }
     if (key === 'shift') { shiftImage(id); return; }
     if (key === 'unshift') { unshiftImage(id); return; }
@@ -399,6 +403,16 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     }
   }
 
+  /** Where an image is read from, in words: a browser knows the folder it was given and the path inside it, not the whole disk path. */
+  function whereText(r) {
+    const from = r.where ? ` (${r.where})` : '';
+    if (r.preview) return 'Only a light preview, kept in this browser: the file is not on this device';
+    if (r.light) return `Light levels kept in this browser, made from ${r.where || 'images/prepared of the backup'}; the .tif is not opened`;
+    if (r.old) return 'A reduced copy kept in this browser';
+    if (r.kept) return `An exact copy in this browser's own storage${from}`;
+    if (r.where) return r.where.startsWith('inside ') ? `Read ${r.where}` : `${r.where}`;
+    return `${r.handle?.name || r.name}: a file you chose. The browser does not tell which folder it is in`;
+  }
   function details(r) {
     const levels = r.old ? 'A reduced copy made by an older version of this app' : 'Your file, every pixel as it is stored: nothing is reduced';
     const small = r.old ? '-' : [r.inFile ? `${r.inFile} in the file` : '', r.made ? `${r.made} made here (${fmtBytes(r.bytes)})` : ''].filter(Boolean).join(', ') || 'none needed';
@@ -407,7 +421,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       ['Size', `${fmtInt(r.width)} × ${fmtInt(r.height)} pixels`], ['Pixel size on the ground', `${(r.geo.resX * 100).toFixed(2)} cm`],
       ['Original file', `${fmtBytes(r.size)}, ${r.packing || ''}${r.old ? '' : r.tiled ? ', in tiles' : ', in strips'}`],
       ['Shown from', levels], ['Small levels for zooming out', small], ...(r.old ? [['Copy for the map', fmtBytes(r.bytes)]] : [['On a later visit', again]]),
-      ['Added', new Date(r.added).toLocaleString()], ['Coordinate system', `${zoneName(r.geo.epsg)} (EPSG ${r.geo.epsg})${r.geo.epsgInFile ? '' : ', chosen by hand'}`],
+      ['Where it is', whereText(r)], ['Added', new Date(r.added).toLocaleString()], ['Coordinate system', `${zoneName(r.geo.epsg)} (EPSG ${r.geo.epsg})${r.geo.epsgInFile ? '' : ', chosen by hand'}`],
       ['Conversion to the map', conversionName(r.geo.epsg, S().ws.zone)], ...(r.notes?.length ? [['Notes', r.notes.join(' ')]] : []),
     ].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v)))))), h('p', { class: 'muted' }, 'Your original file is only read and is never changed.')] });
   }
@@ -547,9 +561,10 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
    * @param list {{saved: object, files: {name, getFile}[]}[]} a backup's entry and its prepared levels
    * @returns how many were added
    */
-  async function addLight(list) {
+  async function addLight(list, { onEach = () => {} } = {}) {
     let n = 0;
-    for (const { saved, files: lv } of list) {
+    for (const { saved, files: lv, where } of list) {
+      onEach(saved.name);
       if (!saved.geo?.resX) continue;
       const id = saved.id || `light-${(await fingerprint(new File([], saved.name, { lastModified: saved.lastModified || 0 }), `${saved.name}|${saved.size}`))}`;
       if (find(id)?.status === 'ready') continue;
@@ -558,7 +573,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       const order = Math.min(0, ...S().images.map((r) => r.order ?? 0)) - 1;
       const rec = { id, v: 2, name: saved.name, size: saved.size, lastModified: saved.lastModified, added: new Date().toISOString(), opacity: saved.opacity ?? 100, order,
         width: meta.width, height: meta.height, geo: { ...saved.geo, epsg: saved.geo.epsg || saved.epsg, epsgInFile: saved.geo.epsg || saved.epsg }, bytes: meta.bytes || 0, made: meta.levels.filter((L) => L.from !== 'file').length,
-        light: true, kept: false, status: 'ready', visible: saved.visible !== false, old: false, handle: null };
+        light: true, kept: false, status: 'ready', visible: saved.visible !== false, old: false, handle: null, where: where || '' };
       try { await show(id, null, true); } catch { continue; }
       for (const p of S().images.filter((x) => (x.preview || x.light) && x.id !== id && x.size === rec.size && x.name.toLowerCase() === rec.name.toLowerCase())) { hide(p.id); await removeImage(p.id); }
       await saveImage(rec);
@@ -578,5 +593,5 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     await setOrder(list);
   }
 
-  return { addLight, keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
+  return { whereText, addLight, keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
 }
