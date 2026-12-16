@@ -446,7 +446,7 @@ export function createMapView(target, cb = {}) {
       return layer0;
     }
     const meta = tiles.meta, n = meta.levels.length, g = rec.geo;
-    const resolutions = levelScales(meta).map((k) => g.resX * k).reverse();     // the map counts levels from the smallest
+    const resolutions = (meta.scales || levelScales(meta)).map((k) => g.resX * k).reverse();     // the map counts levels from the smallest
     const extent = [g.originX, g.originY - meta.height * g.resY, g.originX + meta.width * g.resX, g.originY];
     const source = new ol.source.TileImage({
       projection: ensureProjection(g.epsg), transition: 0,

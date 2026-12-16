@@ -27,7 +27,8 @@ export function serializeBackup(ws, shapesById, images = [], prefs = {}, app = '
   const list = [...images].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((r, i) => ({
     name: r.name, size: r.size, ...(r.lastModified ? { lastModified: r.lastModified } : {}), file: `${IMAGE_DIR}/${freeFileName(used, r.name)}`, opacity: r.opacity ?? 100, visible: r.visible !== false, order: i,
     ...(r.season ? { season: String(r.season) } : {}), ...(r.shift ? { shift: r.shift } : {}),
-    ...(previews[r.id] && r.geo ? { preview: previews[r.id], geo: { epsg: r.geo.epsg, originX: r.geo.originX, originY: r.geo.originY, resX: r.geo.resX, resY: r.geo.resY } } : {}), ...(r.geo?.epsg ? { epsg: r.geo.epsg } : {}), ...(r.width ? { width: r.width, height: r.height } : {}) }));
+    ...(r.id && !r.preview ? { id: r.id } : {}),       // the same picture on the other computer: its light levels need not open the file
+    ...(previews[r.id] ? { preview: previews[r.id] } : {}), ...(r.geo?.resX ? { geo: { epsg: r.geo.epsg, originX: r.geo.originX, originY: r.geo.originY, resX: r.geo.resX, resY: r.geo.resY } } : {}), ...(r.geo?.epsg ? { epsg: r.geo.epsg } : {}), ...(r.width ? { width: r.width, height: r.height } : {}) }));
   return JSON.stringify({ schema: BACKUP_SCHEMA, version: 1, saved: when.toISOString(), app, workspace: JSON.parse(serializeWorkspace(ws, shapesById, when)), images: list, prefs });
 }
 

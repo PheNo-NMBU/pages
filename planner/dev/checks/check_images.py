@@ -644,6 +644,47 @@ with server() as url, browser() as b:
         p4.wait_for_function(f"{IMAGES}.filter(r => r.status === 'ready' && !r.preview).length >= {len(files_held)}", timeout=180000)
         assert p4.evaluate(f"{IMAGES}.length") == n3
         ctx4.close()
+        # light on this computer: the pictures come from their prepared levels and the .tif files are not opened
+        print('prepared in the zip:', len(prepared), flush=True)
+        if prepared:
+            ctx5 = b.new_context()
+            p5 = ctx5.new_page()
+            p5.on('pageerror', lambda e: errors.append(f'{device} light: {e}'))
+            stand_in_tiles(ctx5)
+            p5.add_init_script("window.showDirectoryPicker = undefined; localStorage.setItem('planner-quality', 'light')")
+            p5.goto(url + 'planner/')
+            p5.wait_for_function("window.planner && window.planner.store.get().ready")
+            p5.evaluate("window.planner.backup.open()")
+            p5.wait_for_selector('#bk-q-light[aria-pressed="true"]')
+            p5.set_input_files('#bk-folder-files', os.path.dirname(unpacked))
+            if p5.locator('#confirm-yes').count():
+                p5.click('#confirm-yes')
+            p5.wait_for_selector('.toast >> text=light (half resolution', timeout=120000)
+            lights = p5.evaluate(f"{IMAGES}.filter(r => r.light && r.status === 'ready').map(r => r.name)")
+            assert len(lights) == len(prepared), (lights, prepared)
+            got = p5.evaluate(f"(async () => {{ const id = {IMAGES}.find(r => r.light).id, t = window.planner.images.tiles.get(id); const b = await t.tile(0, 0, 0); return [t.light, t.meta.levels.length, b ? b.size : 0]; }})()")
+            assert got[0] and got[1] >= 1 and got[2] > 0, got
+            P = panel(p5, 'desktop')
+            p5.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+            while p5.locator('.sheet').count():
+                p5.locator('.sheet [aria-label="Close"]').last.click()
+            p5.evaluate(f"window.planner.mapview.fit(window.planner.mapview.imageExtent({IMAGES}.find(r => r.light).id), false)")
+            p5.wait_for_timeout(1200)
+            shot(p5, f'{device}-light-pictures')
+            # it stays light after a reload, without the files
+            p5.reload()
+            p5.wait_for_function("window.planner && window.planner.store.get().ready")
+            assert p5.evaluate(f"{IMAGES}.filter(r => r.light && r.status === 'ready').length") == len(prepared)
+            # a light .zip holds the levels and no .tif
+            p5.evaluate("window.planner.backup.open()")
+            with p5.expect_download(timeout=120000) as dl:
+                p5.click('#bk-zip-light')
+            zl = os.path.join(tmp, f'light-{device}.zip')
+            dl.value.save_as(zl)
+            with zipfile.ZipFile(zl) as z:
+                names = z.namelist()
+            assert not any(n.lower().endswith(('.tif', '.tiff')) for n in names) and sum(n.endswith('/meta.json') for n in names) == len(prepared), names
+            ctx5.close()
 
         # names that start with a date: the list goes by season, with a switch for each season
         n0 = page.evaluate(f"{DEBUG}.images.length")

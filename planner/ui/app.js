@@ -435,14 +435,15 @@ async function saveWorkspace() {
     const folders = typeof window.showDirectoryPicker === 'function';
     const key = await ask('Save the workspace', [
       { key: 'zip', icon: 'save', label: `With the ${n} orthomosaic${n === 1 ? '' : 's'}, as one .zip file`, sub: 'Seasons, layers and settings, every picture file, and the small levels made for them, so another computer shows them at once. Open it with Open a workspace file.' },
+      { key: 'zip-light', icon: 'save', label: 'Light .zip, without the .tif files', sub: 'Each orthomosaic only at half resolution and less: much smaller. For a computer that does not need full quality.' },
       ...(folders ? [{ key: 'all', icon: 'open', label: `With the ${n} orthomosaic${n === 1 ? '' : 's'}, into a folder…`, sub: 'The same as separate files in a folder you choose' }] : []),
       { key: 'file', icon: 'names', label: 'Seasons and layers only, one small file', sub: 'No pictures: add them again on the other device' },
     ]);
     if (!key) return;
-    if (key === 'zip') {
+    if (key === 'zip' || key === 'zip-light') {
       const note = toast('Packing the workspace and the pictures…', '', true);
       try {
-        const r = await backup.saveZip((t) => { note.firstChild.textContent = t; });
+        const r = await backup.saveZip((t) => { note.firstChild.textContent = t; }, { light: key === 'zip-light' });
         note.remove();
         toast(`Saved ${r.name} (${fmtBytes(r.bytes)}) to your downloads${r.pictures ? ` with ${r.pictures} picture${r.pictures === 1 ? '' : 's'}` : ''}. Open it with Open a workspace file.${r.skipped.length ? ` Not in it, because the file cannot be read now: ${r.skipped.join(', ')}.` : ''}`, r.skipped.length ? 'warn' : '');
       } catch (ex) { note.remove(); toast(`That did not work: ${ex.message}`, 'bad'); }
@@ -516,10 +517,11 @@ function panelHtml() {
       <button class="iconbtn" data-act="g-expand" data-id="${esc(g.id)}" aria-expanded="${open}" aria-label="Show the fields of ${esc(g.name)}" ${filtering ? 'disabled' : ''}>${CHEVRON}</button>
       <button class="iconbtn" data-act="g-menu" data-id="${esc(g.id)}" aria-label="More for ${esc(g.name)}">⋯</button></div>`;
     if (!open) return o;
+    // seasons share one row of these at the top of their section; a group not tied to a season has its own
     // a chip only for a kind the season holds; labels go with every kind (plot numbers, names of points and lines)
     const held = new Set(g.fields.flatMap((k) => (ws.fields[k]?.layers || []).map((l) => M.switchFor(l))));
     if (held.size) held.add('labels');
-    if (!filtering && held.size) o += `<div class="ptypes" data-types="${esc(g.id)}">${M.TYPE_SWITCHES.filter((t) => held.has(t.key)).map((t) => `<button class="chip" aria-pressed="${g.types[t.key]}" data-act="t-toggle" data-id="${esc(g.id)}" data-type="${t.key}">${t.label}</button>`).join('')}</div>`;
+    if (!filtering && held.size && g.permanent) o += `<div class="ptypes" data-types="${esc(g.id)}">${M.TYPE_SWITCHES.filter((t) => held.has(t.key)).map((t) => `<button class="chip" aria-pressed="${g.types[t.key]}" data-act="t-toggle" data-id="${esc(g.id)}" data-type="${t.key}">${t.label}</button>`).join('')}</div>`;
     for (const id of list) {
       const f = ws.fields[id];
       if (!f) continue;
@@ -543,6 +545,12 @@ function panelHtml() {
   const secOpen = (list) => list.some((g) => s.expanded.has(g.id));
   const openClose = (list, key, what) => (list.length ? `${secBtn('sec-open', key, `Open all ${what}`, `Opens every ${what.replace(/s$/, '')} in the list`, ICON.openAll, !list.every((g) => s.expanded.has(g.id)))}${secBtn('sec-close', key, `Close all ${what}`, `Closes every ${what.replace(/s$/, '')} in the list`, ICON.closeAll, secOpen(list))}` : '');
   out += `<div class="psec">${sectionTick(seasons, 'seasons', 'all seasons')}<h3>Seasons</h3><span class="secbtns">${openClose(seasons, 'seasons', 'seasons')}${seasons.length > 1 ? secBtn('order', 'seasons', 'Order', 'Sort the seasons and fix their order', ICON.order) : ''}${secBtn('new-trial', '', 'New trial', 'Design a new trial and place it in a season', ICON.trial)}${secBtn('new-group', '', 'New season', 'Make an empty season, for example for next year', ICON.folderPlus)}</span></div>`;
+  {
+    // one row of layer types for every season together: a chip is on when every season that has that kind shows it
+    const holds = (g, key) => key === 'labels' ? g.fields.some((k) => ws.fields[k]?.layers?.length) : g.fields.some((k) => (ws.fields[k]?.layers || []).some((l) => M.switchFor(l) === key));
+    const chips = M.TYPE_SWITCHES.map((t) => ({ t, with: seasons.filter((g) => holds(g, t.key)) })).filter((x) => x.with.length);
+    if (chips.length && !filtering) out += `<div class="ptypes seasontypes" id="season-types" role="group" aria-label="Layer types of every season">${chips.map(({ t, with: w }) => `<button class="chip" aria-pressed="${w.every((g) => g.types[t.key])}" data-act="st-toggle" data-type="${t.key}" title="${esc(`${t.label} in every season`)}">${t.label}</button>`).join('')}</div>`;
+  }
   if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
   out += seasons.map(groupRows).join('');
   if (seasons.length) out += '<div class="pnote" id="menu-hint">Right click or long press a row for a small menu, ⋯ for the full one. A tap on a shape on the map selects it and its layer here; a double tap opens it.</div>';
@@ -682,6 +690,7 @@ async function panelAction(e) {
   else if (act === 'g-toggle') setWs(M.toggleGroup(ws, id));
   else if (act === 'f-toggle') setWs(M.toggleField(ws, id));
   else if (act === 't-toggle') setWs(M.toggleType(ws, id, t.dataset.type));
+  else if (act === 'st-toggle') { const on = t.getAttribute('aria-pressed') !== 'true'; setWs(ws.groups.filter((g) => !g.permanent).reduce((w, g) => M.toggleType(w, g.id, t.dataset.type, on), ws)); }
   else if (act === 'g-expand') { const ex = new Set(s.expanded); ex.has(id) ? ex.delete(id) : ex.add(id); store.set({ expanded: ex }); }
   else if (act === 'g-style') styleSheet(id);
   else if (act === 'g-menu') groupMenu(id);

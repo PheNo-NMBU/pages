@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.49.0', date: '2026-12-16T14:00:00Z', items: [
+    { text: 'Full or light orthomosaics per computer, in Backup and restore. Light shows half resolution and never opens the .tif files.', guide: '' },
+    { text: 'A light .zip leaves the .tif files out. "Use full quality" in a picture\'s menu brings one back to full resolution.', guide: '' },
+    { text: 'Plots, lines, AB lines, points and labels are now one row of switches for all seasons together.', guide: '' },
+  ] },
   { version: '0.48.0', date: '2026-12-16T13:30:00Z', items: [
     { text: 'Distance, area and coordinates have their own buttons on the map. A tap turns one on, another tap turns it off.', guide: 'place' },
     { text: 'The colour legend folds: the whole legend from its head, or one field by its name.', guide: '' },

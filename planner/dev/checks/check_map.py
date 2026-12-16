@@ -69,7 +69,7 @@ with server() as url, browser() as b:
 
         # switches: one layer type, one field, the whole season
         assert vis(page, 'ab') == 4 and vis(page, 'plots') == 4
-        page.click(f'{P} [data-act="t-toggle"][data-type="ab"]')
+        page.click(f'{P} [data-act="st-toggle"][data-type="ab"]')
         page.wait_for_function(f"{DEBUG}.vectors.filter(v => v.kind === 'ab' && v.visible).length === 0")
         assert vis(page, 'plots') == 4
         page.click(f'{P} .prow[data-field] >> nth=0 >> [data-act="f-toggle"]')
@@ -79,7 +79,7 @@ with server() as url, browser() as b:
         assert page.inner_text(f'{P} #psum') == '0 of 1 season'
         page.click(f'{P} [data-act="g-toggle"]')
         page.click(f'{P} .prow[data-field] >> nth=0 >> [data-act="f-toggle"]')
-        page.click(f'{P} [data-act="t-toggle"][data-type="ab"]')
+        page.click(f'{P} [data-act="st-toggle"][data-type="ab"]')
         page.wait_for_function(f"{DEBUG}.vectors.filter(v => v.visible).length === 10")
 
         # a second season; a layer file asks which season; a KML and a broken file
@@ -88,6 +88,13 @@ with server() as url, browser() as b:
         page.click('#name-save')
         page.wait_for_function("window.planner.store.get().ws.groups.length === 2")
         close_sheets(page)
+        # the layer types are one row for every season together, not a row in each season
+        P = panel(page, device)
+        assert page.locator(f'{P} #season-types').count() == 1 and page.locator(f'{P} [data-act="t-toggle"]').count() == 0
+        page.click(f'{P} #season-types [data-type="plots"]')
+        page.wait_for_function("window.planner.store.get().ws.groups.filter(g => !g.permanent).every(g => g.types.plots === false)")
+        page.click(f'{P} #season-types [data-type="plots"]')
+        page.wait_for_function("window.planner.store.get().ws.groups.filter(g => !g.permanent).every(g => g.types.plots === true)")
         page.set_input_files('#file-layers', geojson)
         page.wait_for_selector('.sheet .choice')
         assert page.locator('.sheet .choice').count() == 3   # new season, and the two that exist

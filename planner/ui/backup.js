@@ -79,7 +79,7 @@ export function setupBackup(app) {
       }
       await copyLevels(imgDir, target, recs[i], fresh);
       const file = await images.fileOf(recs[i].id);
-      if (!file) { skipped.push(recs[i].name); continue; }
+      if (!file) { if (!recs[i].light) skipped.push(recs[i].name); continue; }     // a light picture: its levels went along, the .tif lies there from another computer
       const w = await (await imgDir.getFileHandle(target, { create: true })).createWritable();
       const reader = file.stream().getReader();
       let done = 0, last = 0;
@@ -149,12 +149,34 @@ export function setupBackup(app) {
     return true;
   }
 
+  // ---- full or light pictures on this computer ----------------------------------------------------------------------
+  /** 'light': pictures come from their prepared levels (half resolution and less) and the .tif files are never opened. */
+  const quality = () => (localStorage.getItem('planner-quality') === 'light' ? 'light' : 'full');
+  /** Backup entries paired with the prepared levels that came for them (matched by the file name in the backup). */
+  function lightLevels(saved, levels = []) {
+    const by = new Map(levels.map((l) => [l.name.toLowerCase(), l.files]));
+    return saved.map((s) => ({ saved: s, files: by.get(String(s.file || s.name).split('/').pop().toLowerCase()) })).filter((x) => x.files);
+  }
+
+  /** Full or light pictures on this computer: asked once here, used by every restore and shared folder. */
+  function qualityRow() {
+    const row = h('div', { class: 'bk-quality', id: 'bk-quality' });
+    const paint = () => {
+      const q = quality(), btn = (k, label, title) => h('button', { class: `chip${q === k ? ' on' : ''}`, id: `bk-q-${k}`, 'aria-pressed': String(q === k), title, onclick: () => { localStorage.setItem('planner-quality', k); paint(); } }, label);
+      row.replaceChildren(h('div', { class: 'lab' }, 'Orthomosaics on this computer'),
+        h('div', { class: 'row' }, btn('full', 'Full quality', 'Read each .tif file at full resolution'), btn('light', 'Light', 'Half resolution and less, from the prepared levels; the .tif files are not opened, so OneDrive can keep them online only')),
+        h('p', { class: 'muted' }, q === 'light' ? 'When you restore or open a shared folder, pictures come from images/prepared and the .tif files are not opened. In OneDrive, set images/prepared to Always keep on this device. A picture\'s menu has Use full quality.' : 'Restores read the .tif files. Light saves space: only images/prepared is needed on this computer.'));
+    };
+    paint();
+    return row;
+  }
+
   // ---- pictures still on their way: a synced folder (OneDrive, Teams) may get them after the backup file -----------
   const WAIT_KEY = 'backup-waiting';
   /** Remember the pictures of a restore that were not in the folder yet; they are looked for until they are there. */
-  async function waitFor(dir, records) {
-    const list = records.map((r) => ({ name: r.name, size: r.size, file: String(r.file || r.name).split('/').pop(), opacity: r.opacity, visible: r.visible, order: r.order, season: r.season, shift: r.shift }));
-    await dbPut('kv', { id: WAIT_KEY, value: list.length ? { dir, list } : null }).catch(() => {});
+  async function waitFor(dir, records, light = false) {
+    const list = records.map((r) => ({ ...r, preview: undefined, file: String(r.file || r.name).split('/').pop() }));
+    await dbPut('kv', { id: WAIT_KEY, value: list.length ? { dir, list, light } : null }).catch(() => {});
   }
   let looking = false;
   /** Look in the folder for pictures still on their way; a picture is taken once it has its full size. */
@@ -167,8 +189,24 @@ export function setupBackup(app) {
       if ((await w.dir.queryPermission({ mode: 'read' })) !== 'granted') return;
       let im;
       try { im = await w.dir.getDirectoryHandle(B.IMAGE_DIR); } catch { return; }
-      const here = new Set(S().images.filter((r) => r.status === 'ready' && !r.preview).map((r) => `${String(r.name).toLowerCase()}|${r.size}`));
+      const here = new Set(S().images.filter((r) => r.status === 'ready' && !r.preview && (w.light || !r.light)).map((r) => `${String(r.name).toLowerCase()}|${r.size}`));
       const left = [], came = [];
+      if (w.light) {        // light: the prepared levels are what is waited for, complete with their meta.json
+        let prep = null;
+        try { prep = await im.getDirectoryHandle(B.LEVELS_DIR); } catch { /* none yet */ }
+        const levels = [];
+        for (const m of w.list) {
+          if (here.has(`${m.name.toLowerCase()}|${m.size}`)) continue;
+          let files = null;
+          try { const d = await prep.getDirectoryHandle(m.file); files = []; for await (const [name, hd] of d.entries()) if (hd.kind === 'file') files.push({ name, getFile: () => hd.getFile() }); } catch { files = null; }
+          if (files?.some((f) => f.name === 'meta.json')) levels.push({ name: m.file, files }); else left.push(m);
+        }
+        const got = levels.length ? await images.addLight(lightLevels(w.list.filter((m) => levels.some((l) => l.name === m.file)), levels)) : 0;
+        const missed = w.list.filter((m) => levels.some((l) => l.name === m.file) && !S().images.some((r) => r.light && r.name === m.name && r.size === m.size));
+        await dbPut('kv', { id: WAIT_KEY, value: left.length + missed.length ? { ...w, list: [...left, ...missed] } : null }).catch(() => {});
+        if (got) { await images.restoreSettings(w.list); toast(`${got === 1 ? 'A picture has' : `${got} pictures have`} arrived in the folder and ${got === 1 ? 'is' : 'are'} on the map, light.${left.length ? ` Still on the way: ${left.length}.` : ''}`); }
+        return;
+      }
       for (const m of w.list) {
         if (here.has(`${m.name.toLowerCase()}|${m.size}`)) continue;
         let fh = null, f = null;
@@ -279,18 +317,20 @@ export function setupBackup(app) {
    * Everything in one .zip download, for any browser: the backup, every picture file as it is, and the small levels
    * made for each, laid out like a backup folder. Nothing large is held in memory.
    */
-  async function saveZip(say = () => {}) {
+  async function saveZip(say = () => {}, { light = false } = {}) {
     const content = await text(say), data = JSON.parse(content), recs = sorted(), entries = [{ name: B.BACKUP_FILE, blob: new Blob([content], { type: 'application/json' }) }], skipped = [];
+    let pictures = 0;
     for (let i = 0; i < recs.length; i++) {
-      const target = data.images[i].file.split('/').pop(), file = await images.fileOf(recs[i].id);
-      if (!file) { skipped.push(recs[i].name); continue; }
-      entries.push({ name: `${B.IMAGE_DIR}/${target}`, blob: file });
-      for (const l of await images.keptLevels(recs[i].id)) entries.push({ name: `${B.IMAGE_DIR}/${B.LEVELS_DIR}/${target}/${l.name}`, blob: l.file });
+      // light: only the prepared levels (half resolution and less), not the .tif files
+      const target = data.images[i].file.split('/').pop(), file = light ? null : await images.fileOf(recs[i].id), levels = await images.keptLevels(recs[i].id);
+      if (file) entries.push({ name: `${B.IMAGE_DIR}/${target}`, blob: file });
+      for (const l of levels) entries.push({ name: `${B.IMAGE_DIR}/${B.LEVELS_DIR}/${target}/${l.name}`, blob: l.file });
+      if (file || ((light || recs[i].light) && levels.length)) pictures++; else skipped.push(recs[i].name);
     }
     const zip = await zipBlob(entries, say);
-    const name = `planner-backup_${timeStamp(new Date())}.zip`;
+    const name = `planner-backup${light ? '-light' : ''}_${timeStamp(new Date())}.zip`;
     download(name, zip, 'application/zip');
-    return { name, pictures: recs.length - skipped.length, skipped, bytes: zip.size };
+    return { name, pictures, skipped, bytes: zip.size };
   }
 
   /** The files inside a .zip made by saveZip (or any stored ZIP laid out like a backup folder), as restore() takes them. */
@@ -362,23 +402,34 @@ export function setupBackup(app) {
     // small levels that came along: offered by the name and size of the picture they were made for
     if (entries.levels?.length) images.offerLevels(entries.levels.flatMap((l) => pictures.filter((p) => p.name === l.name).map((p) => ({ name: p.name, size: p.size, files: l.files }))));
     const matched = B.matchImages(parsed.images, pictures), missing = matched.missing;
-    const here = new Set(S().images.filter((r) => r.status === 'ready' && !r.preview).map((r) => `${String(r.name).toLowerCase()}|${r.size}`));
-    const found = matched.found.filter((x) => !here.has(`${String(x.saved.name).toLowerCase()}|${x.saved.size}`));     // a picture that is listed here already is not added twice
-    const known = matched.found.length - found.length;
-    const lacking = missing.filter((m) => !here.has(`${String(m.name).toLowerCase()}|${m.size}`));
+    const light = quality() === 'light', key = (r) => `${String(r.name).toLowerCase()}|${r.size}`;
+    const readyHere = () => new Set(S().images.filter((r) => r.status === 'ready' && !r.preview && (light || !r.light)).map(key));
+    const here = readyHere();
+    // light on this computer: pictures come from their prepared levels, and no .tif is opened (OneDrive may keep them online only)
+    let lightN = 0;
+    if (light) {
+      lightN = await images.addLight(lightLevels(parsed.images.filter((s) => !here.has(key(s))), entries.levels));
+    }
+    const found = light ? [] : matched.found.filter((x) => !here.has(key(x.saved)));     // a picture that is listed here already is not added twice
+    const known = light ? parsed.images.filter((s) => here.has(key(s))).length : matched.found.length - found.length;
     if (found.length) {
       say(`Reading ${found.length} picture${found.length === 1 ? '' : 's'}…`);
       // a picture out of a .zip takes the date it had, so it is known as the same picture each time the .zip is opened
       const dated = async (x) => { const f = await x.file.getFile(); return entries.fromZip && x.saved.lastModified ? new File([f], f.name, { lastModified: x.saved.lastModified }) : f; };
       await images.add(await Promise.all(found.map(async (x) => ({ file: await dated(x), handle: x.file.handle || null }))), null, { quiet: true });
     }
-    if (matched.found.length || parsed.images.some((r) => here.has(`${String(r.name).toLowerCase()}|${r.size}`))) await images.restoreSettings(parsed.images);
+    // full quality, but the .tif is not there (a light backup, or still syncing): its prepared levels are the next best
+    if (!light) lightN = await images.addLight(lightLevels(missing.filter((m) => !here.has(key(m))), entries.levels));
+    const shownAny = () => new Set(S().images.filter((r) => r.status === 'ready' && !r.preview).map(key));
+    const wanted = light ? parsed.images.filter((m) => !readyHere().has(key(m))) : missing.filter((m) => !here.has(key(m)));     // waited for in a folder
+    const lacking = wanted.filter((m) => !shownAny().has(key(m)));
+    if (matched.found.length || lightN || parsed.images.some((r) => here.has(key(r)))) await images.restoreSettings(parsed.images);
     // what is not here as a file is shown from its light preview, when the backup has one
     const shown = await images.addPreviews(lacking);
     if (shown) await images.restoreSettings(parsed.images);
-    if (entries.dir) await waitFor(entries.dir, lacking);
+    if (entries.dir) await waitFor(entries.dir, wanted, light);
     const still = lacking.filter((m) => !PV.canPreview(m));
-    const parts = [`Restored: ${n} season${n === 1 ? '' : 's'}`, parsed.images.length ? `${found.length + known} of ${parsed.images.length} pictures${known ? ` (${known} listed here already)` : ''}` : ''].filter(Boolean).join(', ');
+    const parts = [`Restored: ${n} season${n === 1 ? '' : 's'}`, parsed.images.length ? `${found.length + lightN + known} of ${parsed.images.length} pictures${lightN ? `, ${lightN === found.length + lightN + known ? 'all' : lightN} light (half resolution, the .tif files not opened)` : ''}${known ? ` (${known} listed here already)` : ''}` : ''].filter(Boolean).join(', ');
     const fromZip = entries.fromZip && found.length ? ` The pictures are read from ${entries.fromZip}: after closing this page open it again, or choose "Keep a copy in this browser" in a picture's menu.` : '';
     const waiting = entries.dir && lacking.length ? ` ${lacking.length} picture${lacking.length === 1 ? ' is' : 's are'} not in the folder yet; if it is still syncing, ${lacking.length === 1 ? 'it is' : 'they are'} taken as soon as ${lacking.length === 1 ? 'it arrives' : 'they arrive'}.` : '';
     toast(`${parts}.${fromZip}${waiting}${shown ? ` ${shown} shown as a light preview; add the file for full resolution.` : ''}${still.length ? ` Not found next to the backup: ${still.map((m) => m.name).join(', ')}. Add them with Add, Orthomosaics.` : ''}`, still.length ? 'warn' : '');
@@ -464,6 +515,7 @@ export function setupBackup(app) {
     const sheet = openSheet({ title: 'Backup and restore', body: h('div', {},
       h('p', { class: 'muted', id: 'bk-what' }, `Here now: ${s.ws.groups.length} season${s.ws.groups.length === 1 ? '' : 's'} or group${s.ws.groups.length === 1 ? '' : 's'}, ${fields} layer${fields === 1 ? '' : 's'}, ${s.ws.guides?.length || 0} guide lines, ${s.images.length} orthomosaic${s.images.length === 1 ? '' : 's'}${bytes ? ` (${fmtBytes(bytes)})` : ''}.`),
       status,
+      qualityRow(),
       sharedBox,
       canFolder() ? null : h('p', { class: 'muted', id: 'bk-nofolder' }, navigator.brave
         ? 'Brave keeps folder saving off, so backups to a folder and the shared folder that saves itself are hidden. To turn them on, open brave://flags/#file-system-access-api, choose Enabled and restart Brave. The .zip below works without it.'
@@ -477,6 +529,10 @@ export function setupBackup(app) {
         const r = await saveZip(say);
         say(`Saved ${r.name} (${fmtBytes(r.bytes)}) to your downloads${r.pictures ? ` with ${r.pictures} picture${r.pictures === 1 ? '' : 's'}` : ''}.${r.skipped.length ? ` Not in it, because the file cannot be read now: ${r.skipped.join(', ')}. Choose the file again in the list of images, then save once more.` : ''}`);
       })),
+      s.images.length ? choice('bk-zip-light', 'Download a light .zip…', 'The same, but each orthomosaic only at half resolution and less (its prepared levels), without the .tif files: much smaller. A picture whose .tif has its own small levels goes as a preview only.', run(async () => {
+        const r = await saveZip(say, { light: true });
+        say(`Saved ${r.name} (${fmtBytes(r.bytes)}) to your downloads${r.pictures ? ` with ${r.pictures} light picture${r.pictures === 1 ? '' : 's'}` : ''}.${r.skipped.length ? ` Only as a preview: ${r.skipped.join(', ')}.` : ''}`);
+      })) : null,
       choice('bk-file', 'Download one backup file', canFolder() ? 'The same without the picture files, but with a light preview of each. Open it on a phone to see the orthomosaics there.' : 'Seasons, layers, styles, guide lines, settings and a light preview of each orthomosaic, without the picture files. For everything in one file use the .zip above.', run(async () => { await saveFile(say); say(''); })),
       canFolder() ? choice('bk-open-folder', 'Restore from a folder…', 'Choose the backup folder. The pictures in it are read from where they lie, at full resolution.', run(async () => {
         let root;

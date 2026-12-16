@@ -3,6 +3,7 @@
 // user's own file (or an exact copy of it), never from a reduced copy. Original files are only read.
 
 import { dbAll, dbDelete, dbGet, dbPut } from './db.js';
+import { levelScales } from './pyramid.js';
 
 const STORE_DIR = 'planner-images';
 const EDGE = 1024 * 1024;
@@ -105,11 +106,27 @@ function tileWorkers() {
  * @returns {Promise<{meta: object, tile: (level: number, col: number, row: number) => Promise<ImageBitmap|Blob|null>, close: () => void}>}
  *          level 0 = full size. A tile is a bitmap (cut from the file) or a blob (a kept small level).
  */
-export async function openTiles(id, file) {
+export async function openTiles(id, file, { light = false } = {}) {
   const dir = await (await storeDir()).getDirectoryHandle(id);
   const meta = JSON.parse(await (await (await dir.getFileHandle('meta.json')).getFile()).text());
   const stored = await Promise.all(meta.levels.map(async (L, i) => (L.from === 'file' ? null : (await dir.getFileHandle(`L${meta.v >= 2 ? L.n : i}.bin`)).getFile())));
   const fromFile = meta.levels.some((L) => L.from === 'file');
+  if (fromFile && !file && light) {
+    // light: only the levels made and kept here, half resolution and less; the file is never opened
+    const off = meta.levels.findIndex((L) => L.from !== 'file');
+    if (off < 0) throw new Error('This image has no light levels.');
+    const view = { ...meta, levels: meta.levels.slice(off), scales: levelScales(meta).slice(off) };
+    return {
+      meta: view, light: true,
+      async tile(level, col, row) {
+        const L = view.levels[level];
+        if (!L || col < 0 || row < 0 || col >= L.cols || row >= L.rows) return null;
+        const k = (row * L.cols + col) * 2, len = L.index[k + 1];
+        return len ? stored[level + off].slice(L.index[k], L.index[k] + len) : null;
+      },
+      close() {},
+    };
+  }
   if (fromFile && !file) throw new Error('The file of this image is needed.');
   const pool = fromFile ? tileWorkers() : [];
   for (const w of pool) w.postMessage({ type: 'open', id, file, budget: Math.floor(TILE_MEMORY / pool.length) });

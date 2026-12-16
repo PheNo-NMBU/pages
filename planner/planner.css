@@ -466,3 +466,6 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 .sharedstatus.ok { opacity: .9; }
 .sharedstatus.warn { border-color: #b7791f; }
 .sharedstatus.bad { border-color: var(--bad); }
+.bk-quality { margin: 6px 0 10px; }
+.bk-quality .row { gap: 8px; margin: 4px 0; }
+.ptypes.seasontypes { padding-left: calc(var(--gap) * 1.4); border-top: none; border-bottom: 1px solid var(--line); }

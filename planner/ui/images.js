@@ -45,9 +45,9 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     if (said) live.textContent = said;
   }
 
-  async function show(id, file) {
+  async function show(id, file, light = false) {
     tiles.get(id)?.close();
-    tiles.set(id, await openTiles(id, file));
+    tiles.set(id, await openTiles(id, file, { light }));
     if (file) files.set(id, file); else files.delete(id);
   }
   function hide(id) {
@@ -101,8 +101,8 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     const known = find(id), kept = await keptVersion(id);
     if (known && kept === 2) {
       await show(id, file);
-      await setImage(id, { visible: true, status: 'ready', old: false, ...(handle ? { handle } : {}) });
-      note(`${file.name} is known: shown at once.`);
+      await setImage(id, { visible: true, status: 'ready', old: false, light: false, ...(handle ? { handle } : {}) });
+      note(`${file.name} is ${known.light ? 'now shown at full quality' : 'known: shown at once'}.`);
       setTimeout(() => mapview.fit(mapview.imageExtent(id)), 60);
       return;
     }
@@ -122,7 +122,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
         width: done.width, height: done.height, geo: { ...done.geo, epsg, epsgInFile: tiff.geo.epsg }, bytes: done.bytes, ms: done.ms, packing: tiff.compression,
         tiled: tiff.tiled, inFile: done.inFile, made: done.made, kept: !!copy, notes: done.notes, status: 'ready', visible: true, old: false, handle: handle || known?.handle || null };
       await saveImage(rec);
-      for (const p of S().images.filter((x) => x.preview && x.size === file.size && x.name.toLowerCase() === file.name.toLowerCase())) { hide(p.id); await removeImage(p.id); }     // the file takes the place of its preview
+      for (const p of S().images.filter((x) => (x.preview || x.light) && x.id !== id && x.size === file.size && x.name.toLowerCase() === file.name.toLowerCase())) { hide(p.id); await removeImage(p.id); }     // the file takes the place of its preview
       await show(id, file);
       let ws = S().ws;
       if (!ws.zone) { ws = { ...ws, zone: epsgInfo(epsg).kind === 'utm' ? epsg : zoneFor(done.geo.originX, done.geo.originY) }; setWs(ws); }
@@ -191,6 +191,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       images = await listImages();
       for (const r of images) {
         if (r.preview) { tiles.set(r.id, { preview: r.previewData, close() {} }); r.status = 'ready'; continue; }     // here only as a light picture from a backup
+        if (r.light) { try { await show(r.id, null, true); r.status = 'ready'; } catch { r.status = 'missing'; } continue; }     // half resolution and less, from the levels; the file is not opened
         const kept = await keptVersion(r.id);
         r.old = kept === 1;
         if (kept === 1) { await show(r.id, null); r.status = 'ready'; continue; }
@@ -251,7 +252,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     let out = `<div class="pimg${grouped ? ' ingroup' : ''}" data-image="${esc(r.id)}"><div class="prow">
         ${n > 1 && !grouped ? `<button class="draghandle" data-act="i-drag" data-id="${esc(r.id)}" data-own-touch aria-label="Move ${esc(r.name)}: drag, or press the up or down arrow key" title="Drag to change the order">${GRIP}</button>` : ''}
         ${sw(r.visible !== false && ready, 'i-toggle', r.id, `Show ${r.name}`, ready ? '' : 'disabled')}
-        <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="Zoom to this image"><span><div class="pname">${esc(r.name)}${r.shift ? ' <span class="tag" title="Moved into place by hand; the file is unchanged">Moved</span>' : ''}${r.preview ? ' <span class="tag" title="A light picture from a backup; the full file is not on this device">Preview</span>' : ''}</div>
+        <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="Zoom to this image"><span><div class="pname">${esc(r.name)}${r.shift ? ' <span class="tag" title="Moved into place by hand; the file is unchanged">Moved</span>' : ''}${r.preview ? ' <span class="tag" title="A light picture from a backup; the full file is not on this device">Preview</span>' : ''}${r.light ? ' <span class="tag" title="Half resolution and less, from the prepared levels; the full file is not opened on this computer">Light</span>' : ''}</div>
           ${s.imagesCompact ? '' : `<div class="psub">${facts ? `${esc(facts)} · ` : ''}${fmtInt(r.width)} × ${fmtInt(r.height)} · ${esc(zoneName(r.geo.epsg))}</div>`}
           ${r.status === 'missing' ? '<div class="pwarn">Choose the file again to show it.</div>' : ''}
           ${r.status === 'locked' ? '<div class="pwarn">The browser asks before it reads the file again.</div>' : ''}
@@ -355,7 +356,8 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     const r = find(id), i = S().images.indexOf(r), n = S().images.length, ready = r.status === 'ready';
     const key = await ask(r.name, [
       ...(ready ? [{ key: 'zoom', label: 'Zoom to' }] : []), ...(r.preview ? [{ key: 'full', label: 'Choose the full file…', sub: 'This is a light preview from a backup. With the file on this device it is shown at full resolution.' }] : [{ key: 'details', label: 'Details' }]),
-      ...(ready && !r.old && !r.kept && !r.preview ? [{ key: 'keep', label: 'Keep a copy in this browser…', sub: `An exact copy of the file (${fmtBytes(r.size)}), so it opens by itself next time` }] : []),
+      ...(r.light ? [{ key: 'full', icon: 'open', label: 'Use full quality…', sub: 'Choose the .tif file (in images of the backup or shared folder). It is read from there; OneDrive fetches it if it is online only.' }] : []),
+      ...(ready && !r.old && !r.kept && !r.preview && !r.light ? [{ key: 'keep', label: 'Keep a copy in this browser…', sub: `An exact copy of the file (${fmtBytes(r.size)}), so it opens by itself next time` }] : []),
       ...(r.kept ? [{ key: 'unkeep', label: 'Delete the copy kept in this browser…', sub: fmtBytes(r.size) }] : []),
       ...(i > 0 ? [{ key: 'top', label: 'Move to the top', sub: 'Images higher in the list are drawn on top' }, { key: 'up', label: 'Move up' }] : []),
       ...(i < n - 1 ? [{ key: 'down', label: 'Move down' }, { key: 'bottom', label: 'Move to the bottom' }] : []),
@@ -364,7 +366,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       { key: 'season', label: 'Season…', sub: r.season ? `Set by hand: ${r.season}` : O.parseOrthoName(r.name) ? `${O.seasonOf(r)}, from the date in the name` : 'The name has no date: set the year by hand' },
       { key: 'remove', label: 'Remove…', danger: true },
     ]);
-    if (key === 'full') { pick(); return; }
+    if (key === 'full') { pick(r.light && !String(id).startsWith('light-') ? id : null); return; }
     if (key === 'shift') { shiftImage(id); return; }
     if (key === 'unshift') { unshiftImage(id); return; }
     if (key === 'season') {
@@ -540,6 +542,32 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     return n;
   }
 
+  /**
+   * List pictures by their light levels only (half resolution and less), without opening their files.
+   * @param list {{saved: object, files: {name, getFile}[]}[]} a backup's entry and its prepared levels
+   * @returns how many were added
+   */
+  async function addLight(list) {
+    let n = 0;
+    for (const { saved, files: lv } of list) {
+      if (!saved.geo?.resX) continue;
+      const id = saved.id || `light-${(await fingerprint(new File([], saved.name, { lastModified: saved.lastModified || 0 }), `${saved.name}|${saved.size}`))}`;
+      if (find(id)?.status === 'ready') continue;
+      const meta = await importLevels(id, lv, (m) => !saved.width || (m.width === saved.width && m.height === saved.height));
+      if (!meta) continue;
+      const order = Math.min(0, ...S().images.map((r) => r.order ?? 0)) - 1;
+      const rec = { id, v: 2, name: saved.name, size: saved.size, lastModified: saved.lastModified, added: new Date().toISOString(), opacity: saved.opacity ?? 100, order,
+        width: meta.width, height: meta.height, geo: { ...saved.geo, epsg: saved.geo.epsg || saved.epsg, epsgInFile: saved.geo.epsg || saved.epsg }, bytes: meta.bytes || 0, made: meta.levels.filter((L) => L.from !== 'file').length,
+        light: true, kept: false, status: 'ready', visible: saved.visible !== false, old: false, handle: null };
+      try { await show(id, null, true); } catch { continue; }
+      for (const p of S().images.filter((x) => (x.preview || x.light) && x.id !== id && x.size === rec.size && x.name.toLowerCase() === rec.name.toLowerCase())) { hide(p.id); await removeImage(p.id); }
+      await saveImage(rec);
+      store.set({ images: [...S().images.filter((x) => x.id !== id), rec] });
+      n++;
+    }
+    return n;
+  }
+
   /** The file an image is read from now, or null when it must be chosen again first. For a backup. */
   const fileOf = async (id) => files.get(id) || (find(id) ? (await findSource(find(id)))?.file : null) || null;
   /** Give images the opacity, visibility and place in the list a backup holds for them (matched by name and size). */
@@ -550,5 +578,5 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     await setOrder(list);
   }
 
-  return { keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
+  return { addLight, keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
 }
