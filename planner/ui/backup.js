@@ -7,6 +7,7 @@ import { dbDelete, dbGet, dbPut } from '../db.js';
 import { MGIS_CHOICES, buildMgisExport } from '../mgiswrite.js';
 import { transformer } from '../crs.js';
 import { makeZip } from '../../mgis2x/zip.js';
+import { readZip, zipBlob } from '../bigzip.js';
 
 const SHARED_KEY = 'sharedFolder';     // the folder shared with colleagues: {handle, name, role: 'publish'|'open', saved}
 import * as PV from '../preview.js';
@@ -17,11 +18,15 @@ export function setupBackup(app) {
   const canFolder = () => typeof window.showDirectoryPicker === 'function';
   const sorted = () => [...S().images].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   /** The backup as text, with a light preview of every image that can be read now: that is what a phone shows. */
+  const previewCache = new Map();      // image id -> its light preview, made once per page
   async function text(say = () => {}) {
     const previews = {}, recs = sorted();
     for (let i = 0; i < recs.length; i++) {
+      if (previewCache.has(recs[i].id)) { if (previewCache.get(recs[i].id)) previews[recs[i].id] = previewCache.get(recs[i].id); continue; }
       say(`Making a light preview of ${recs[i].name} (${i + 1} of ${recs.length})`);
-      try { const p = await images.makePreview(recs[i].id); if (p) previews[recs[i].id] = p; } catch { /* this picture goes without one */ }
+      let p = null;
+      try { p = await images.makePreview(recs[i].id); } catch { /* this picture goes without one */ }
+      if (p) { previews[recs[i].id] = p; previewCache.set(recs[i].id, p); }
     }
     return B.serializeBackup(S().ws, app.shapes(), recs, app.prefs(), app.version, new Date(), previews);
   }
@@ -123,21 +128,91 @@ export function setupBackup(app) {
     const r = await copyPictures(dir, data.images, recs, say, true);
     await writeText(dir, B.BACKUP_FILE, content);
     await remember({ handle: dir, name: dir.name, role: 'publish', saved: data.saved });
+    paintStatus(`Saved to the shared folder "${dir.name}" at ${new Date(data.saved).toLocaleTimeString()}.`, 'ok');
     return { name: dir.name, ...r };
   }
 
   /** Take what lies in the shared folder. @param dir a folder handle, or null to ask for one */
   async function openShared(say, dir = null) {
     if (!dir) {
-      try { dir = await window.showDirectoryPicker({ mode: 'read', id: 'planner-shared' }); } catch (ex) { if (ex.name !== 'AbortError') toast(`The folder could not be opened: ${ex.message}`, 'bad'); return false; }
+      // read and write: every change made here is saved back into the folder (see the auto-save below)
+      try { dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'planner-shared' }); } catch (ex) { if (ex.name !== 'AbortError') toast(`The folder could not be opened: ${ex.message}`, 'bad'); return false; }
     } else if (!(await unlock(dir, 'read'))) { toast('The browser did not let the app read the folder.', 'bad'); return false; }
     const entries = await entriesOf(dir);
     if (!entries.length) { toast(`This folder holds nothing shared yet: the file ${B.BACKUP_FILE} is missing. Is the folder synced to this computer?`, 'bad'); return false; }
-    const saved = await restore(entries, say);
+    restoring = true;
+    let saved;
+    try { saved = await restore(entries, say); } finally { setTimeout(() => { restoring = false; }, 1500); }
     if (saved === false) return false;
     await remember({ handle: dir, name: dir.name, role: 'open', saved });
+    paintStatus(`Shared folder "${dir.name}": up to date`);
     return true;
   }
+
+  // ---- auto-save: every change made here goes into the shared folder a few seconds later ----------------------
+  // Before writing, the folder is read: when a colleague saved there after the version this page has, nothing is
+  // overwritten; the user chooses between taking their version and putting this one over it.
+  let restoring = false, timer = 0, writing = false, stopped = '';
+  const status = h('div', { class: 'sharedstatus', id: 'shared-status', hidden: true, role: 'status' });
+  document.body.append(status);
+  function paintStatus(text, kind = '', buttons = []) {
+    status.className = `sharedstatus ${kind}`;
+    status.replaceChildren(h('span', {}, text), ...buttons);
+    status.hidden = !text;
+    clearTimeout(paintStatus.t);
+    if (kind === 'ok' && !buttons.length) paintStatus.t = setTimeout(() => { status.hidden = true; }, 6000);       // a quiet "saved" goes by itself
+  }
+  /** Something changed here: save it into the shared folder soon. */
+  function changed() {
+    if (restoring || !canFolder()) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => { syncNow(false); }, 4000);
+  }
+  async function syncNow(fromTap) {
+    const sh = await shared();
+    if (!sh?.handle || writing) return;
+    if (stopped && !fromTap) return;
+    let ok = false;
+    try { ok = (await sh.handle.queryPermission({ mode: 'readwrite' })) === 'granted' || (fromTap && (await sh.handle.requestPermission({ mode: 'readwrite' })) === 'granted'); } catch { ok = false; }
+    if (!ok) {
+      paintStatus(`Changes are not yet saved to the shared folder "${sh.name}".`, 'warn', [h('button', { class: 'btn small', id: 'shared-allow', onclick: () => syncNow(true) }, 'Save them now')]);
+      return;
+    }
+    writing = true;
+    try {
+      const there = await savedIn(sh.handle);
+      if (there && B.newerThan(there, sh.saved) && fromTap !== 'mine') {
+        stopped = 'newer';
+        paintStatus(`A colleague saved a newer version in "${sh.name}" (${there.slice(0, 16).replace('T', ' ')}). Your changes here are not saved there yet.`, 'bad', [
+          h('button', { class: 'btn small', id: 'shared-take', onclick: async () => { stopped = ''; if (await openShared(() => {}, sh.handle)) paintStatus(`Shared folder "${sh.name}": up to date`); } }, 'Take theirs'),
+          h('button', { class: 'btn small', id: 'shared-mine', title: 'Put this version over theirs; their changes since then are lost', onclick: () => { stopped = ''; writing = false; syncNow('mine'); } }, 'Keep mine')]);
+        return;
+      }
+      stopped = '';
+      paintStatus(`Saving to the shared folder "${sh.name}"…`);
+      const content = await text(() => {}), data = JSON.parse(content);
+      const r = await copyPictures(sh.handle, data.images, sorted(), () => {}, true);
+      await writeText(sh.handle, B.BACKUP_FILE, content);
+      await remember({ ...sh, saved: data.saved });
+      paintStatus(`Saved to the shared folder "${sh.name}" at ${new Date(data.saved).toLocaleTimeString()}${r.skipped.length ? `; not copied: ${r.skipped.join(', ')}` : ''}.`, r.skipped.length ? 'warn' : 'ok');
+    } catch (ex) {
+      paintStatus(`Could not save to the shared folder: ${ex.message}`, 'bad', [h('button', { class: 'btn small', id: 'shared-retry', onclick: () => syncNow(true) }, 'Try again')]);
+    } finally { writing = false; }
+  }
+  /** Now and then: say when a colleague saved something newer in the shared folder. */
+  async function watchShared() {
+    const sh = await shared();
+    if (!sh?.handle || writing || stopped) return;
+    try {
+      if ((await sh.handle.queryPermission({ mode: 'read' })) !== 'granted') return;
+      const there = await savedIn(sh.handle);
+      if (there && B.newerThan(there, sh.saved)) {
+        paintStatus(`A colleague saved a newer version in "${sh.name}" at ${new Date(there).toLocaleTimeString()}.`, 'warn', [
+          h('button', { class: 'btn small', id: 'shared-take', onclick: async () => { if (await openShared(() => {}, sh.handle)) paintStatus(`Shared folder "${sh.name}": up to date`); } }, 'Take it')]);
+      }
+    } catch { /* the folder is not there just now */ }
+  }
+  setInterval(watchShared, 60000);
 
   /** At the start: say so when the shared folder holds something newer. Nothing is asked and nothing is changed. */
   async function checkShared() {
@@ -161,6 +236,53 @@ export function setupBackup(app) {
     return r;
   }
 
+  /**
+   * Everything in one .zip download, for any browser: the backup, every picture file as it is, and the small levels
+   * made for each, laid out like a backup folder. Nothing large is held in memory.
+   */
+  async function saveZip(say = () => {}) {
+    const content = await text(say), data = JSON.parse(content), recs = sorted(), entries = [{ name: B.BACKUP_FILE, blob: new Blob([content], { type: 'application/json' }) }], skipped = [];
+    for (let i = 0; i < recs.length; i++) {
+      const target = data.images[i].file.split('/').pop(), file = await images.fileOf(recs[i].id);
+      if (!file) { skipped.push(recs[i].name); continue; }
+      entries.push({ name: `${B.IMAGE_DIR}/${target}`, blob: file });
+      for (const l of await images.keptLevels(recs[i].id)) entries.push({ name: `${B.IMAGE_DIR}/${B.LEVELS_DIR}/${target}/${l.name}`, blob: l.file });
+    }
+    const zip = await zipBlob(entries, say);
+    const name = `planner-backup_${timeStamp(new Date())}.zip`;
+    download(name, zip, 'application/zip');
+    return { name, pictures: recs.length - skipped.length, skipped, bytes: zip.size };
+  }
+
+  /** The files inside a .zip made by saveZip (or any stored ZIP laid out like a backup folder), as restore() takes them. */
+  async function entriesOfZip(file) {
+    const all = await readZip(file), out = [];
+    out.levels = [];
+    const levels = new Map();
+    for (const e of all) {
+      const parts = e.name.split('/').filter(Boolean), base = parts.at(-1);
+      if (parts.length >= 4 && parts.at(-4) === B.IMAGE_DIR && parts.at(-3) === B.LEVELS_DIR) {
+        const key = parts.at(-2);
+        if (!levels.has(key)) levels.set(key, []);
+        levels.get(key).push({ name: base, getFile: async () => e.blob });
+      } else out.push({ name: base, size: e.size, getFile: async () => new File([e.blob], base) });
+    }
+    for (const [name, files] of levels) if (files.some((f) => f.name === 'meta.json')) out.levels.push({ name, files });
+    return out;
+  }
+  /** Restore from files a user chose: a .zip is opened and its insides restored. */
+  async function restoreChosen(files, say = () => {}) {
+    const zip = files.find((f) => /\.zip$/i.test(f.name));
+    if (zip) {
+      say(`Reading ${zip.name}…`);
+      let entries;
+      try { entries = await entriesOfZip(zip); } catch (ex) { toast(`${zip.name}: ${ex.message}`, 'bad'); return false; }
+      entries.fromZip = zip.name;
+      return restore(entries, say);
+    }
+    return restore(files.map((f) => ({ name: f.name, size: f.size, getFile: async () => f })), say);
+  }
+
   async function saveFile(say = () => {}) {
     const name = `planner-backup_${timeStamp(new Date())}.json`;
     download(name, await text(say), 'application/json');
@@ -172,6 +294,10 @@ export function setupBackup(app) {
    * @returns {Promise<string|false>} when the backup was saved ('' if it does not say), or false when nothing was restored
    */
   async function restore(entries, say = () => {}) {
+    restoring = true;
+    try { return await restoreInner(entries, say); } finally { setTimeout(() => { restoring = false; }, 1500); }
+  }
+  async function restoreInner(entries, say = () => {}) {
     const main = entries.find((e) => e.name === B.BACKUP_FILE) || entries.find((e) => /^planner-(backup|workspace).*\.json$/i.test(e.name)) || entries.find((e) => /\.json$/i.test(e.name));
     if (!main) { toast(`No backup was found: the file ${B.BACKUP_FILE} is missing.`, 'bad'); return false; }
     let parsed;
@@ -184,13 +310,15 @@ export function setupBackup(app) {
     // small levels that came along: offered by the name and size of the picture they were made for
     if (entries.levels?.length) images.offerLevels(entries.levels.flatMap((l) => pictures.filter((p) => p.name === l.name).map((p) => ({ name: p.name, size: p.size, files: l.files }))));
     const matched = B.matchImages(parsed.images, pictures), missing = matched.missing;
-    const here = new Set(S().images.map((r) => `${String(r.name).toLowerCase()}|${r.size}`));
+    const here = new Set(S().images.filter((r) => r.status === 'ready' && !r.preview).map((r) => `${String(r.name).toLowerCase()}|${r.size}`));
     const found = matched.found.filter((x) => !here.has(`${String(x.saved.name).toLowerCase()}|${x.saved.size}`));     // a picture that is listed here already is not added twice
     const known = matched.found.length - found.length;
     const lacking = missing.filter((m) => !here.has(`${String(m.name).toLowerCase()}|${m.size}`));
     if (found.length) {
       say(`Reading ${found.length} picture${found.length === 1 ? '' : 's'}…`);
-      await images.add(await Promise.all(found.map(async (x) => ({ file: await x.file.getFile(), handle: x.file.handle || null }))));
+      // a picture out of a .zip takes the date it had, so it is known as the same picture each time the .zip is opened
+      const dated = async (x) => { const f = await x.file.getFile(); return entries.fromZip && x.saved.lastModified ? new File([f], f.name, { lastModified: x.saved.lastModified }) : f; };
+      await images.add(await Promise.all(found.map(async (x) => ({ file: await dated(x), handle: x.file.handle || null }))), null, { quiet: true });
     }
     if (matched.found.length || parsed.images.some((r) => here.has(`${String(r.name).toLowerCase()}|${r.size}`))) await images.restoreSettings(parsed.images);
     // what is not here as a file is shown from its light preview, when the backup has one
@@ -198,7 +326,8 @@ export function setupBackup(app) {
     if (shown) await images.restoreSettings(parsed.images);
     const still = lacking.filter((m) => !PV.canPreview(m));
     const parts = [`Restored: ${n} season${n === 1 ? '' : 's'}`, parsed.images.length ? `${found.length + known} of ${parsed.images.length} pictures${known ? ` (${known} listed here already)` : ''}` : ''].filter(Boolean).join(', ');
-    toast(`${parts}.${shown ? ` ${shown} shown as a light preview; add the file for full resolution.` : ''}${still.length ? ` Not found next to the backup: ${still.map((m) => m.name).join(', ')}. Add them with Add, Orthomosaics.` : ''}`, still.length ? 'warn' : '');
+    const fromZip = entries.fromZip && found.length ? ` The pictures are read from ${entries.fromZip}: after closing this page open it again, or choose "Keep a copy in this browser" in a picture's menu.` : '';
+    toast(`${parts}.${fromZip}${shown ? ` ${shown} shown as a light preview; add the file for full resolution.` : ''}${still.length ? ` Not found next to the backup: ${still.map((m) => m.name).join(', ')}. Add them with Add, Orthomosaics.` : ''}`, still.length ? 'warn' : '');
     return parsed.saved || '';
   }
 
@@ -243,7 +372,7 @@ export function setupBackup(app) {
     async function fillShared() {
       if (!canFolder()) { sharedBox.replaceChildren(); return; }
       const sh = await shared(), kids = [h('h3', {}, 'Shared with colleagues')];
-      kids.push(h('p', { class: 'muted' }, 'One folder that OneDrive or Teams keeps in step on every computer. One person shares into it; the others open it and take what is new.'));
+      kids.push(h('p', { class: 'muted' }, 'One folder that OneDrive or Teams keeps in step on every computer. Every computer that shares into it or opens it saves each change there by itself, a few seconds later. When a colleague saved something newer first, nothing is overwritten: you choose whose version to keep.'));
       if (sh?.role === 'publish') kids.push(choice('bk-share-again', `Share again to "${sh.name}"`, `Last shared ${when(sh.saved)}. Pictures that lie there already are not copied again.`, run(async () => { const r = await publish(say, sh.handle); if (r) { say(done(r)); fillShared(); } })));
       if (sh?.role === 'open') kids.push(choice('bk-update', `Take what is new from "${sh.name}"`, `Here now: the version saved ${when(sh.saved)}. What is shown here is replaced by what lies in the folder.`, run(async () => {
         if (!(await unlock(sh.handle, 'read'))) { toast('The browser did not let the app read the folder.', 'bad'); return; }
@@ -261,9 +390,9 @@ export function setupBackup(app) {
     const status = h('p', { class: 'note', id: 'bk-status', hidden: true });
     const say = (t) => { status.textContent = t; status.hidden = !t; };
     const run = (fn) => async () => { if (busy) return; busy = true; try { await fn(); } catch (ex) { toast(`That did not work: ${ex.message}`, 'bad'); } finally { busy = false; } };
-    const input = h('input', { type: 'file', id: 'bk-files', multiple: true, accept: '.json,.tif,.tiff', hidden: true, onchange: run(async () => {
+    const input = h('input', { type: 'file', id: 'bk-files', multiple: true, accept: '.json,.tif,.tiff,.zip', hidden: true, onchange: run(async () => {
       const files = [...input.files]; input.value = '';
-      if (files.length && (await restore(files.map((f) => ({ name: f.name, size: f.size, getFile: async () => f })), say)) !== false) sheet.close();
+      if (files.length && (await restoreChosen(files, say)) !== false) sheet.close();
     }) });
     const seasons = s.ws.groups.filter((g) => !g.permanent);
     const seasonPick = h('select', { id: 'bk-mgis-pick' }, ...seasons.map((g) => h('option', { value: g.id }, g.name)));
@@ -272,12 +401,19 @@ export function setupBackup(app) {
       h('p', { class: 'muted', id: 'bk-what' }, `Here now: ${s.ws.groups.length} season${s.ws.groups.length === 1 ? '' : 's'} or group${s.ws.groups.length === 1 ? '' : 's'}, ${fields} layer${fields === 1 ? '' : 's'}, ${s.ws.guides?.length || 0} guide lines, ${s.images.length} orthomosaic${s.images.length === 1 ? '' : 's'}${bytes ? ` (${fmtBytes(bytes)})` : ''}.`),
       status,
       sharedBox,
+      canFolder() ? null : h('p', { class: 'muted', id: 'bk-nofolder' }, navigator.brave
+        ? 'Brave keeps folder saving off, so backups to a folder and the shared folder that saves itself are hidden. To turn them on, open brave://flags/#file-system-access-api, choose Enabled and restart Brave. The .zip below works without it.'
+        : 'This browser cannot save into folders, so backups to a folder and the shared folder are hidden. Chrome and Edge on a computer can. The .zip below works everywhere.'),
       canFolder() ? choice('bk-folder', 'Back up to a folder…', 'Everything: seasons, layers, styles, guide lines, settings, and the picture files copied next to them. Carry the folder to the other computer on a disk.', run(async () => {
         const r = await saveToFolder(say);
         if (!r) return;
         say(`Done: folder "${r.name}"${r.copied ? ` with ${r.copied} picture${r.copied === 1 ? '' : 's'}` : ''}.${r.skipped.length ? ` Not copied, because the file cannot be read now: ${r.skipped.join(', ')}. Choose the file again in the list of images, then back up once more.` : ''}`);
       })) : null,
-      choice('bk-file', 'Download one backup file', canFolder() ? 'The same without the picture files, but with a light preview of each. Open it on a phone to see the orthomosaics there.' : 'Seasons, layers, styles, guide lines, settings and a light preview of each orthomosaic. This browser cannot write folders, so for full resolution carry the picture files along yourself.', run(async () => { await saveFile(say); say(''); })),
+      choice('bk-zip', 'Download everything as one .zip…', 'Seasons, layers, settings, every orthomosaic file and the small levels made for it, in one file for any browser. Restore it here, or on another computer, with Restore from files.', run(async () => {
+        const r = await saveZip(say);
+        say(`Saved ${r.name} (${fmtBytes(r.bytes)}) to your downloads${r.pictures ? ` with ${r.pictures} picture${r.pictures === 1 ? '' : 's'}` : ''}.${r.skipped.length ? ` Not in it, because the file cannot be read now: ${r.skipped.join(', ')}. Choose the file again in the list of images, then save once more.` : ''}`);
+      })),
+      choice('bk-file', 'Download one backup file', canFolder() ? 'The same without the picture files, but with a light preview of each. Open it on a phone to see the orthomosaics there.' : 'Seasons, layers, styles, guide lines, settings and a light preview of each orthomosaic, without the picture files. For everything in one file use the .zip above.', run(async () => { await saveFile(say); say(''); })),
       canFolder() ? choice('bk-open-folder', 'Restore from a folder…', 'Choose the backup folder. The pictures in it are read from where they lie, at full resolution.', run(async () => {
         let root;
         try { root = await window.showDirectoryPicker({ mode: 'read', id: 'planner-backup' }); } catch (ex) { if (ex.name !== 'AbortError') toast(`The folder could not be opened: ${ex.message}`, 'bad'); return; }
@@ -285,7 +421,7 @@ export function setupBackup(app) {
         if (!entries.length) { toast(`This folder holds no backup: the file ${B.BACKUP_FILE} is missing.`, 'bad'); return; }
         if ((await restore(entries, say)) !== false) sheet.close();
       })) : null,
-      choice('bk-open-files', 'Restore from files…', 'Choose the backup file, and with it the picture files (.tif) if you have them. A workspace file works here too.', () => input.click()),
+      choice('bk-open-files', 'Restore from files…', 'Choose the backup .zip, or the backup file with the picture files (.tif) if you have them. A workspace file works here too.', () => input.click()),
       input,
       h('div', { id: 'bk-mgis' }, h('h3', {}, 'As MiniGIS project files'),
         h('p', { class: 'muted' }, 'The layers with their tables and labels as .mgis2x files, in the coordinate system of the map. Orthomosaics, colours and guide lines are not in them; a trial is written as its plots and lines. These files read back here and in MGIS2X Manager; they have not been tried in MiniGIS itself, so open one there before you rely on it.'),
@@ -297,5 +433,5 @@ export function setupBackup(app) {
     return sheet;
   }
 
-  return { open, restore, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
+  return { changed, syncNow, open, restore, restoreChosen, saveZip, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
 }

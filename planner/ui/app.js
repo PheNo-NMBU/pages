@@ -144,7 +144,7 @@ function tellProtected(name) {
 const protectedName = (fieldId) => { const f = S().ws.fields[fieldId]; if (f?.protected) return f.name; const g = M.groupOfField(S().ws, fieldId); return g?.protected ? g.name : ''; };
 /** Put a changed workspace in place. Returns false, and says why, when the change would touch a protected season. */
 // ---- the timeline of this session: undo, redo, and going back to any step (timeline.js) ----
-let timeline = null, travelling = false, lastLines = [], undoToast = null;
+let timeline = null, travelling = false, lastLines = [], undoToast = null, onSharedChange = null;
 const snapshot = () => ({ ws: S().ws, shapes: { ...shapes } });
 function paintUndo() {
   const u = document.getElementById('btn-undo'), r = document.getElementById('btn-redo');
@@ -170,6 +170,7 @@ function travelTo(id, how) {
     store.set({ shapesVersion: S().shapesVersion + 1 });
     setWs(ws, { style: true, force: true });
     timeline = next;
+    onSharedChange?.();
     undoToast?.remove();       // one message for a run of undos, not a pile
     undoToast = toast(said);
   } finally { travelling = false; }
@@ -269,6 +270,7 @@ function setWs(ws, { style = false, force = false } = {}) {
     const what = force ? (lastLines.length ? lastLines.join('; ') : 'Opened a file or a backup') : lastLines.join('; ');
     if (force || lastLines.length) { timeline = TL.addStep(timeline, snapshot(), what); paintUndo(); }
   }
+  if (!force && lastLines.length) onSharedChange?.();      // a change made here goes into the shared folder too
   lastLines = [];
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => dbPut('kv', { id: 'workspace', value: S().ws }).catch(() => toast('Could not save the workspace in this browser.', 'bad')), 400);
@@ -429,12 +431,23 @@ async function applyWorkspace(parsed) {
 
 async function saveWorkspace() {
   const n = S().images.length;
-  if (n && typeof window.showDirectoryPicker === 'function') {
+  if (n) {
+    const folders = typeof window.showDirectoryPicker === 'function';
     const key = await ask('Save the workspace', [
-      { key: 'all', label: `With the ${n} orthomosaic${n === 1 ? '' : 's'}, into a folder…`, sub: 'Seasons, layers and settings, a copy of every picture file, and the small levels made for them, so another computer shows them at once' },
-      { key: 'file', label: 'Seasons and layers only, one small file', sub: 'No pictures: add them again on the other device' },
+      { key: 'zip', icon: 'save', label: `With the ${n} orthomosaic${n === 1 ? '' : 's'}, as one .zip file`, sub: 'Seasons, layers and settings, every picture file, and the small levels made for them, so another computer shows them at once. Open it with Open a workspace file.' },
+      ...(folders ? [{ key: 'all', icon: 'open', label: `With the ${n} orthomosaic${n === 1 ? '' : 's'}, into a folder…`, sub: 'The same as separate files in a folder you choose' }] : []),
+      { key: 'file', icon: 'names', label: 'Seasons and layers only, one small file', sub: 'No pictures: add them again on the other device' },
     ]);
     if (!key) return;
+    if (key === 'zip') {
+      const note = toast('Packing the workspace and the pictures…', '', true);
+      try {
+        const r = await backup.saveZip((t) => { note.firstChild.textContent = t; });
+        note.remove();
+        toast(`Saved ${r.name} (${fmtBytes(r.bytes)}) to your downloads${r.pictures ? ` with ${r.pictures} picture${r.pictures === 1 ? '' : 's'}` : ''}. Open it with Open a workspace file.${r.skipped.length ? ` Not in it, because the file cannot be read now: ${r.skipped.join(', ')}.` : ''}`, r.skipped.length ? 'warn' : '');
+      } catch (ex) { note.remove(); toast(`That did not work: ${ex.message}`, 'bad'); }
+      return;
+    }
     if (key === 'all') {
       const note = toast('Choose a folder: a new folder with everything is made inside it.', '', true);
       try {
@@ -1777,8 +1790,9 @@ $('#file-layers').addEventListener('change', (e) => { const f = [...e.target.fil
 $('#file-tractor').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; importTractorFiles(f); });
 $('#file-workspace').addEventListener('change', async (e) => {
   const files = [...e.target.files]; e.target.value = '';
+  if (files.some((x) => /\.zip$/i.test(x.name))) { await backup.restoreChosen(files); return; }     // a workspace saved with its orthomosaics
   const f = files.find((x) => /\.(json|planner)$/i.test(x.name)) || files.find((x) => !/\.tiff?$/i.test(x.name));
-  if (!f) { if (files.length) toast('Choose the workspace or backup file (.json), with its pictures if you like.', 'warn'); return; }
+  if (!f) { if (files.length) toast('Choose the workspace or backup file (.json or .zip), with its pictures if you like.', 'warn'); return; }
   try {
     const text = await f.text();
     // a backup (with its pictures, when they were chosen too) is restored like from Backup and restore
@@ -1863,6 +1877,8 @@ const backup = setupBackup({ S, toast, confirmSheet, shapes: () => shapes, image
     for (const k of ['theme', 'size', 'motion']) if (typeof p?.[k] === 'string') { store.set({ [k]: p[k] }); savePref(k, p[k]); }
     if (p?.satellite && !loadPref('satellite', null)) savePref('satellite', { ...p.satellite, key: '' });
   } });
+onSharedChange = () => backup.changed();
+{ let shownImages = null; store.subscribe(() => { const im = S().images; if (S().ready && shownImages && im !== shownImages && im.length !== shownImages.length) backup.changed(); shownImages = im; }); }
 const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text), pickPoint: (text) => guides.pickPoint(text) });
 store.subscribe(render);
 render();

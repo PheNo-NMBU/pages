@@ -449,3 +449,9 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 .histtable td.num { width: 8.5em; }
 .histtable td:nth-child(2) { width: 7em; }
 .keys { width: 100%; } .keys td { white-space: normal; } .keys td:first-child { width: 45%; }
+
+/* the state of the shared folder: saved, waiting, or a colleague's newer version */
+.sharedstatus { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 7; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: calc(100vw - 24px); padding: 6px 10px; border-radius: 12px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 4px 16px var(--shade); font-size: .85em; }
+.sharedstatus.ok { opacity: .9; }
+.sharedstatus.warn { border-color: #b7791f; }
+.sharedstatus.bad { border-color: var(--bad); }

@@ -530,6 +530,77 @@ with server() as url, browser() as b:
             assert 'pictures copied' not in again and 'picture copied' not in again, again
             close_sheets(page)
 
+            # after sharing, each change is saved into the shared folder by itself a few seconds later
+            SHARED_JSON = "(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const f = await (await d.getFileHandle('planner-backup.json')).getFile(); return JSON.parse(await f.text()); })()"
+            page.evaluate("document.querySelector('#shared-status').textContent = ''")
+            page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs(window.planner.M.addGroup(ws, 'Auto saved', 'g-auto')); })()")
+            page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
+            held = page.evaluate(SHARED_JSON)
+            assert 'Auto saved' in [g['name'] for g in held['workspace']['workspace']['groups']], [g['name'] for g in held['workspace']['workspace']['groups']]
+            # a colleague saved something newer: nothing is overwritten until a choice is made
+            page.evaluate(f"(async () => {{ const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const j = await {SHARED_JSON}; j.saved = new Date(Date.now() + 3600e3).toISOString(); j.workspace.workspace.groups.push({{ ...j.workspace.workspace.groups[0], id: 'g-theirs', name: 'Theirs' }}); const w = await (await d.getFileHandle('planner-backup.json')).createWritable(); await w.write(JSON.stringify(j)); await w.close(); }})()")
+            page.evaluate("document.querySelector('#shared-status').textContent = ''")
+            page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs({ ...ws, groups: ws.groups.map((g) => g.id === 'g-auto' ? { ...g, name: 'Auto saved 2' } : g) }); })()")
+            page.wait_for_selector('#shared-status #shared-mine', timeout=60000)
+            shot(page, f'{device}-shared-conflict')
+            assert 'Theirs' in [g['name'] for g in page.evaluate(SHARED_JSON)['workspace']['workspace']['groups']]
+            page.evaluate("document.querySelector('#shared-status span').textContent = ''")
+            page.click('#shared-mine')
+            page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
+            names = [g['name'] for g in page.evaluate(SHARED_JSON)['workspace']['workspace']['groups']]
+            assert 'Auto saved 2' in names and 'Theirs' not in names, names
+            page.evaluate("document.querySelector('#shared-status').textContent = ''")
+            page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs({ ...ws, groups: ws.groups.filter((g) => g.id !== 'g-auto') }); })()")
+            page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
+
+        # one .zip holds the workspace, every picture file and the small levels made for it, for any browser
+        clear_toasts(page)
+        files_held = page.evaluate(f"(async () => {{ const out = []; for (const r of {IMAGES}) if (!r.made && await window.planner.images.fileOf(r.id)) out.push(r.name); return out; }})()")
+        page.evaluate("window.planner.backup.open()")
+        with page.expect_download(timeout=180000) as dl:
+            page.click('#bk-zip')
+        zp = os.path.join(tmp, f'backup-{device}.zip')
+        dl.value.save_as(zp)
+        page.wait_for_function("document.querySelector('#bk-status')?.textContent.startsWith('Saved')", timeout=60000)
+        close_sheets(page)
+        import zipfile
+        with zipfile.ZipFile(zp) as z:
+            in_zip = z.namelist()
+            assert z.testzip() is None
+            zjson = json.loads(z.read('planner-backup.json'))
+        assert files_held and all(f'images/{n}' in in_zip for n in files_held), (files_held, in_zip)
+        assert len(zjson['images']) == page.evaluate(f"{IMAGES}.length")
+        prepared = [n for n in in_zip if n.startswith('images/prepared/') and n.endswith('/meta.json')]
+        # opened through Open a workspace file in a browser without folders, the pictures come back whole
+        ctx3, p3 = open_page(b, 'phone', 'about:blank', errors)
+        stand_in_tiles(ctx3)
+        p3.add_init_script("window.showDirectoryPicker = undefined")
+        p3.goto(url + 'planner/')
+        p3.wait_for_function("window.planner && window.planner.store.get().ready")
+        p3.set_input_files('#file-workspace', zp)
+        if p3.locator('#confirm-yes').count():
+            p3.click('#confirm-yes')
+        p3.wait_for_selector('.toast >> text=Restored', timeout=180000)
+        p3.wait_for_function(f"{IMAGES}.filter(r => r.status === 'ready' && !r.preview).length >= {len(files_held)}", timeout=180000)
+        if prepared:
+            p3.wait_for_function(f"(async () => {{ let n = 0; for (const r of {IMAGES}) if ((await window.planner.images.keptLevels(r.id)).length) n++; return n; }})()", timeout=60000)
+        p3.evaluate("window.planner.backup.open()")
+        assert p3.locator('#bk-nofolder').count() == 1 and p3.locator('#bk-folder').count() == 0
+        shot(p3, f'{device}-zip-restored')
+        # after a reload the pictures read from the .zip are gone; opening the .zip again brings them back, not twice
+        n3 = p3.evaluate(f"{IMAGES}.length")
+        p3.reload()
+        p3.wait_for_function("window.planner && window.planner.store.get().ready")
+        clear_toasts(p3)
+        p3.set_input_files('#file-workspace', zp)
+        if p3.locator('#confirm-yes').count():
+            p3.click('#confirm-yes')
+        p3.wait_for_selector('.toast >> text=Restored', timeout=180000)
+        assert 'open it again' in p3.inner_text('.toast:has-text("Restored")')
+        p3.wait_for_function(f"{IMAGES}.filter(r => r.status === 'ready' && !r.preview).length >= {len(files_held)}", timeout=180000)
+        assert p3.evaluate(f"{IMAGES}.length") == n3, (n3, p3.evaluate(f"{IMAGES}.map(r => [r.name, r.status, !!r.preview])"))
+        ctx3.close()
+
         # names that start with a date: the list goes by season, with a switch for each season
         n0 = page.evaluate(f"{DEBUG}.images.length")
         for k, d in enumerate(dated):

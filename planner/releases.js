@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.47.0', date: '2026-12-16T12:45:00Z', items: [
+    { text: 'Save the workspace with every orthomosaic and its prepared levels as one .zip, in any browser. Open it with Open a workspace file.', guide: '' },
+    { text: 'A shared folder now saves each change by itself a few seconds later. If a colleague saved first, you choose whose version to keep.', guide: '' },
+    { text: 'In Brave, Backup and restore says how to switch on saving into folders.', guide: '' },
+  ] },
   { version: '0.46.0', date: '2026-12-16T11:30:00Z', items: [
     { text: 'Undo and redo with the buttons under the map tools, or Ctrl+Z and Ctrl+Y.', guide: 'tidy' },
     { text: 'The timeline lists every change of this session: tap a step to go back to it. A change after going back starts a branch; the old one stays.', guide: 'tidy' },

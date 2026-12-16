@@ -74,9 +74,10 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   }
 
   /** @param {{file: File, handle?: object|Promise<object>|null}[]} entries */
-  async function add(entries, forId = null) {
+  /** `quiet`: no word for each picture that went well (a restore says it once for all). */
+  async function add(entries, forId = null, { quiet = false } = {}) {
     for (const e of entries) {
-      try { await addOne(e.file, await e.handle || null, forId); } catch (ex) { toast(`${e.file.name}: ${ex.message}`, 'bad'); }
+      try { await addOne(e.file, await e.handle || null, forId, quiet ? () => {} : toast); } catch (ex) { toast(`${e.file.name}: ${ex.message}`, 'bad'); }
     }
   }
   const addFiles = (files, forId = null) => add(files.map((file) => ({ file })), forId);
@@ -94,14 +95,14 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
 
   const laterHint = (handle) => (handle ? '' : ' The next time you open this page, choose the file again, or use "Keep a copy in this browser" in its menu.');
 
-  async function addOne(file, handle, forId) {
+  async function addOne(file, handle, forId, note = toast) {
     const id = await fingerprint(file);
     if (forId && id !== forId) { toast(`${file.name} is not the file this entry was made from (name, size, date or content differ).`, 'bad'); return; }
     const known = find(id), kept = await keptVersion(id);
     if (known && kept === 2) {
       await show(id, file);
       await setImage(id, { visible: true, status: 'ready', old: false, ...(handle ? { handle } : {}) });
-      toast(`${file.name} is known: shown at once.`);
+      note(`${file.name} is known: shown at once.`);
       setTimeout(() => mapview.fit(mapview.imageExtent(id)), 60);
       return;
     }
@@ -137,14 +138,14 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       const meta = await importLevels(id, carried, (m) => m.width === tiff.width && m.height === tiff.height && m.levels.length === plan.length);
       if (meta) {
         await finish({ width: tiff.width, height: tiff.height, geo: tiff.geo, bytes: meta.bytes || 0, inFile: plan.filter((L) => L.from === 'file').length - 1, made: toMake.length, ms: 0, notes: tiff.notes });
-        toast(`${file.name} is on the map: its small levels came along from the other computer, so nothing was made again.${laterHint(handle)}`);
+        note(`${file.name} is on the map: its small levels came along from the other computer, so nothing was made again.${laterHint(handle)}`);
         return;
       }
     }
     if (!toMake.length) {       // the file carries its own small levels: nothing to make, nothing to wait for
       const done = await prepareImage(file, id).promise;
       await finish(done);
-      toast(`${file.name} is on the map at full resolution, read straight from your file.${laterHint(handle)}`);
+      note(`${file.name} is on the map at full resolution, read straight from your file.${laterHint(handle)}`);
       return;
     }
 
@@ -173,7 +174,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
         finished = true;
         await finish(done);
         sheet.close();
-        toast(`${file.name} is on the map at full resolution. Small levels made in ${fmtTime(done.ms)} (${fmtBytes(done.bytes)}).${laterHint(handle)}`);
+        note(`${file.name} is on the map at full resolution. Small levels made in ${fmtTime(done.ms)} (${fmtBytes(done.bytes)}).${laterHint(handle)}`);
       }).catch((ex) => {
         finished = true;
         if (ex.name === 'Cancelled') { sheet.close(); toast(`${file.name}: cancelled. Nothing was kept.`, 'warn'); return; }
