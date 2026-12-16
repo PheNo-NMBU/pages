@@ -7,6 +7,9 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.53.0', date: '2026-12-16T16:00:00Z', items: [
+    { text: 'Soft grey: a calm middle theme between Day and Night, easier on the eyes in long sessions. Pick it in Settings.', guide: 'tidy' },
+  ] },
   { version: '0.52.0', date: '2026-12-16T15:30:00Z', items: [
     { text: 'A label at the top says where your work is saved: this browser, your own copy, or the master that everyone sees.', guide: '' },
     { text: 'View mode keeps the master safe: your changes go to a copy of your own. Editor mode changes the master; editors take layers from copies.', guide: '' },

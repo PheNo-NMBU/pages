@@ -1792,7 +1792,7 @@ function settingsSheet() {
     const s = S(), space = await storageEstimate();
     const set = (key) => (value) => { store.set({ [key]: value }); savePref(key, value); draw(); };
     const body = [
-      seg('Theme', [{ key: 'device', label: 'As the device' }, { key: 'day', label: 'Day' }, { key: 'night', label: 'Night' }], s.theme, set('theme')),
+      seg('Theme', [{ key: 'device', label: 'As the device' }, { key: 'day', label: 'Day' }, { key: 'soft', label: 'Soft grey' }, { key: 'night', label: 'Night' }], s.theme, set('theme')),
       seg('Size', [{ key: 'auto', label: 'Auto' }, { key: 'compact', label: 'Compact' }, { key: 'comfort', label: 'Comfort' }, { key: 'large', label: 'Large' }], s.size, set('size')),
       seg('Movement', [{ key: 'full', label: 'Full' }, { key: 'device', label: 'As the device says' }, { key: 'off', label: 'Off' }], s.motion, set('motion')),
       h('div', { class: 'field' }, h('label', { for: 'set-me' }, 'Your name, for the history of changes'),

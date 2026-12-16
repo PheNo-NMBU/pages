@@ -110,6 +110,20 @@ with server() as url, browser() as b:
         page.click('#set-news')
         page.wait_for_selector('#news')
         assert page.locator('#news section').count() >= 3
+        page.click('#news-ok')
+
+        # Soft grey: a calm middle theme between day and night that is kept after a reload
+        page.click('#btn-settings')
+        page.click('[role=radiogroup][aria-label=Theme] [data-key=soft]')
+        page.wait_for_timeout(200)
+        assert page.evaluate("document.documentElement.dataset.theme") == 'soft'
+        assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()") == '#2a3038'
+        shot(page, f'firstrun-soft-settings-{device}')
+        page.keyboard.press('Escape')
+        page.reload()
+        page.wait_for_function("window.planner && planner.store.get().ready")
+        assert page.evaluate("document.documentElement.dataset.theme") == 'soft', 'kept'
+        shot(page, f'firstrun-soft-{device}')
         ctx.close()
 
         # an empty map opens far out on the equator over Africa, and "Try the sample" asks where the sample should lie

@@ -1,4 +1,7 @@
 /* Planner layout on top of the shared tokens and controls in ../mgis2x/styles.css */
+/* Soft: a calm mid grey between day and night, easy on the eyes in long sessions */
+:root[data-theme="soft"] { --bg: #2a3038; --panel: #333a44; --line: #4a5462; --fg: #e4e8ed; --muted: #b0b9c4; --accent: #5cc8b8;
+  --on-accent: #0b2420; --warn: #f2c35a; --bad: #f59a9a; --shade: rgba(10, 14, 20, .35); color-scheme: dark; }
 main.work { max-width: none; flex-direction: row; min-height: 0; }
 #mapwrap { position: relative; flex: 1; min-width: 0; min-height: 0; }
 #map { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg) 70%, var(--line)); }
