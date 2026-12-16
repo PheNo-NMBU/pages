@@ -954,13 +954,17 @@ with server() as url, browser() as b:
         page.wait_for_timeout(500)
         shot(page, f'{device}-plan')
         close_sheets(page)
-        page.click('#btn-tools')
-        keys = page.eval_on_selector_all('.choice', 'els => els.map(e => e.dataset.key)')
-        assert keys == ['distance', 'area', 'coordinates'], keys
-        page.wait_for_timeout(500)
-        shot(page, f'{device}-tools')
-        page.click('.choice[data-key="distance"]')
+        # three measure buttons of their own; a tap turns one on, a second tap turns it off
+        page.click('#btn-coords')
+        page.wait_for_selector('#btn-coords[aria-pressed="true"]')
+        page.click('#btn-coords')
+        page.wait_for_selector('#btn-coords[aria-pressed="false"]')
+        assert page.is_hidden('#toolbar')
+        page.click('#btn-distance')
         page.wait_for_selector('#toolbar:not([hidden])')
+        assert page.get_attribute('#btn-distance', 'aria-pressed') == 'true' and page.locator('.sheet').count() == 0
+        page.wait_for_timeout(300)
+        shot(page, f'{device}-tools')
         page.evaluate("window.planner.mapview.setSnap({ on: false })")
         page.mouse.click(*at(0.4, 0.75))
         page.wait_for_function("document.querySelector('#toolbar-text').textContent.includes('1 point')")
@@ -987,7 +991,9 @@ with server() as url, browser() as b:
         page.click('#tool-done')
         assert page.is_hidden('#toolbar') and page.evaluate("window.planner.mapview.marks()") == 0 and page.evaluate(f"{DEBUG}.mode") is None
         assert page.evaluate("window.planner.mapview.kept()") == 2 and page.is_visible('#measure-chip'), 'the measurements stay until cleared'
-        page.evaluate("window.planner.tools.measure(true)")
+        assert page.get_attribute('#btn-distance', 'aria-pressed') == 'false'
+        page.click('#btn-area')
+        page.wait_for_selector('#btn-area[aria-pressed="true"]')
         for fx, fy in [(0.4, 0.7), (0.6, 0.7), (0.6, 0.8)]:
             page.mouse.click(*at(fx, fy))
             page.wait_for_timeout(350)
@@ -999,7 +1005,7 @@ with server() as url, browser() as b:
         page.wait_for_function("document.querySelector('#toolbar').hidden")
         page.click('#measure-clear')
         assert page.evaluate("window.planner.mapview.kept()") == 0 and page.is_hidden('#measure-chip')
-        page.evaluate("window.planner.tools.coordinates()")
+        page.click('#btn-coords')
         page.mouse.click(*at(0.5, 0.75))
         page.wait_for_selector('#tool-details')
         t = page.inner_text('#toolbar-text')

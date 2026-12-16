@@ -599,11 +599,12 @@ function render() {
 /** The legend on the map: one block for every shown season whose plots are coloured by a value. */
 const legendEl = h('div', { class: 'maplegend', id: 'legend', hidden: true });
 $('#map').parentElement.append(legendEl);
+const legendOpen = { all: localStorage.getItem('planner-legend') !== 'closed', shut: new Set(), every: false };
 function drawLegend() {
   const ws = S().ws, blocks = [];
   for (const g of ws.groups) {
     if (!g.visible || !g.style.colorBy || !g.types.plots) continue;
-    // every field is coloured from its own values, so each has its own block
+    // every field is coloured from its own values, so each has its own block, folded by a tap on its name
     for (const id of g.fields) {
       const f = ws.fields[id];
       if (!f?.visible || f.style?.colorBy) continue;
@@ -612,13 +613,24 @@ function drawLegend() {
       if (!values.length) continue;
       const scale = colourScale(values, g.style.colorBy);
       if (scale.kind === 'none') continue;
-      blocks.push(h('div', { class: 'lgblock', 'data-group': g.id, 'data-field': id }, h('div', { class: 'lgtitle' }, `${f.name}: ${sourceName(g.style.colorBy)}`),
-        scale.legend.map((e) => h('div', { class: 'lgrow' }, h('i', { class: 'swatch', style: `background:${e.colour}` }), h('span', { class: 'grow' }, e.label), h('span', { class: 'muted' }, String(e.count))))));
+      const shut = legendOpen.shut.has(id);
+      blocks.push(h('div', { class: `lgblock${shut ? ' shut' : ''}`, 'data-group': g.id, 'data-field': id },
+        h('button', { class: 'lgtitle', title: shut ? 'Show its colours' : 'Fold it', 'aria-expanded': String(!shut), onclick: () => { legendOpen.shut[shut ? 'delete' : 'add'](id); drawLegend(); } },
+          h('span', { class: 'lgchev', html: shut ? '&#9656;' : '&#9662;' }), `${f.name}: ${sourceName(g.style.colorBy)}`),
+        shut ? null : scale.legend.map((e) => h('div', { class: 'lgrow' }, h('i', { class: 'swatch', style: `background:${e.colour}` }), h('span', { class: 'grow' }, e.label), h('span', { class: 'muted' }, String(e.count))))));
     }
   }
-  if (blocks.length > 6) { const more = blocks.length - 6; blocks.splice(6, more, h('div', { class: 'lgblock muted', id: 'legend-more' }, `And ${more} more field${more === 1 ? '' : 's'}, each coloured from its own values.`)); }
-  legendEl.hidden = !blocks.length;
-  legendEl.replaceChildren(...blocks);
+  const n = blocks.length;
+  if (n > 6 && !legendOpen.every) { const more = n - 6; blocks.splice(6, more, h('button', { class: 'lgblock lgmore', id: 'legend-more', onclick: () => { legendOpen.every = true; drawLegend(); } }, `Show ${more} more field${more === 1 ? '' : 's'}`)); }
+  const head = h('div', { class: 'lghead' },
+    h('button', { class: 'lgtoggle', id: 'legend-toggle', 'aria-expanded': String(legendOpen.all), title: legendOpen.all ? 'Fold the legend' : 'Open the legend',
+      onclick: () => { legendOpen.all = !legendOpen.all; localStorage.setItem('planner-legend', legendOpen.all ? 'open' : 'closed'); drawLegend(); } },
+      h('span', { class: 'lgchev', html: legendOpen.all ? '&#9662;' : '&#9656;' }), `Colours by value (${n} field${n === 1 ? '' : 's'})`),
+    legendOpen.all && n > 1 ? h('button', { class: 'lgfold', id: 'legend-fold', title: legendOpen.shut.size ? 'Open every field' : 'Fold every field',
+      onclick: () => { if (legendOpen.shut.size) legendOpen.shut.clear(); else for (const b of blocks) if (b.dataset?.field) legendOpen.shut.add(b.dataset.field); drawLegend(); } }, legendOpen.shut.size ? 'Open all' : 'Fold all') : null);
+  legendEl.hidden = !n;
+  legendEl.classList.toggle('closed', !legendOpen.all);
+  legendEl.replaceChildren(head, ...(legendOpen.all ? blocks : []));
 }
 
 // ---- panel actions --------------------------------------------------------------------------------------------
@@ -1862,7 +1874,10 @@ const exporter = setupExport({ S, toast, shapes: () => shapes, background: () =>
 const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw, shiftImage: (id) => mapTools.shiftImage(id), unshiftImage: (id) => mapTools.unshiftImage(id) });
 const mapTools = setupTools({ S, store, mapview, toast, ask, closeLayerSheet, snapSheet, patchImage: (id, patch) => images.patch(id, patch), zoneShapes, outlineRing, keepArea, moreTools: () => [...notes.menuItems(), { head: 'Paper' }, { key: 'print', label: 'Print a map…', sub: 'A4 or A3 at a fixed scale such as 1:500, with scale bar, north arrow and legend; or save as PDF' }],
   runTool: (key) => (key === 'print' ? printer.open() : notes.run(key)) });
-$('#btn-tools').addEventListener('click', () => mapTools.menu());
+// the three measure buttons: a tap turns that tool on, a tap on the one that is on turns it off
+for (const [id, key, fn] of [['btn-distance', 'distance', () => mapTools.measure(false)], ['btn-area', 'area', () => mapTools.measure(true)], ['btn-coords', 'coordinates', () => mapTools.coordinates()]]) {
+  $(`#${id}`).addEventListener('click', () => { if ($(`#${id}`).getAttribute('aria-pressed') === 'true') mapTools.stop(); else fn(); });
+}
 $('#btn-plan').addEventListener('click', () => mapTools.planMenu());
 $('#btn-undo').addEventListener('click', undo);
 $('#btn-redo').addEventListener('click', redo);

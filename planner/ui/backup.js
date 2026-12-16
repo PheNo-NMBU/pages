@@ -149,6 +149,45 @@ export function setupBackup(app) {
     return true;
   }
 
+  // ---- pictures still on their way: a synced folder (OneDrive, Teams) may get them after the backup file -----------
+  const WAIT_KEY = 'backup-waiting';
+  /** Remember the pictures of a restore that were not in the folder yet; they are looked for until they are there. */
+  async function waitFor(dir, records) {
+    const list = records.map((r) => ({ name: r.name, size: r.size, file: String(r.file || r.name).split('/').pop(), opacity: r.opacity, visible: r.visible, order: r.order, season: r.season, shift: r.shift }));
+    await dbPut('kv', { id: WAIT_KEY, value: list.length ? { dir, list } : null }).catch(() => {});
+  }
+  let looking = false;
+  /** Look in the folder for pictures still on their way; a picture is taken once it has its full size. */
+  async function lookForPictures() {
+    if (looking || restoring) return;
+    looking = true;
+    try {
+      const w = (await dbGet('kv', WAIT_KEY).catch(() => null))?.value;
+      if (!w?.dir || !w.list?.length) return;
+      if ((await w.dir.queryPermission({ mode: 'read' })) !== 'granted') return;
+      let im;
+      try { im = await w.dir.getDirectoryHandle(B.IMAGE_DIR); } catch { return; }
+      const here = new Set(S().images.filter((r) => r.status === 'ready' && !r.preview).map((r) => `${String(r.name).toLowerCase()}|${r.size}`));
+      const left = [], came = [];
+      for (const m of w.list) {
+        if (here.has(`${m.name.toLowerCase()}|${m.size}`)) continue;
+        let fh = null, f = null;
+        try { fh = await im.getFileHandle(m.file); f = await fh.getFile(); } catch { /* not there yet */ }
+        if (f && f.size === m.size) came.push({ m, file: f, handle: fh }); else left.push(m);
+      }
+      if (!came.length && left.length === w.list.length) return;
+      await dbPut('kv', { id: WAIT_KEY, value: left.length ? { dir: w.dir, list: left } : null }).catch(() => {});
+      if (!came.length) return;
+      await images.add(came.map((c) => ({ file: c.file, handle: c.handle })), null, { quiet: true });
+      await images.restoreSettings(came.map((c) => c.m));
+      const names = came.map((c) => c.m.name);
+      toast(`${names.length === 1 ? `${names[0]} has` : `${names.length} pictures have`} arrived in the folder and ${names.length === 1 ? 'is' : 'are'} now on the map at full resolution.${left.length ? ` Still on the way: ${left.length}.` : ''}`);
+    } catch { /* the folder is not there just now */ } finally { looking = false; }
+  }
+  setInterval(lookForPictures, 30000);
+  window.addEventListener('focus', () => lookForPictures());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) lookForPictures(); });
+
   // ---- auto-save: every change made here goes into the shared folder a few seconds later ----------------------
   // Before writing, the folder is read: when a colleague saved there after the version this page has, nothing is
   // overwritten; the user chooses between taking their version and putting this one over it.
@@ -256,7 +295,20 @@ export function setupBackup(app) {
 
   /** The files inside a .zip made by saveZip (or any stored ZIP laid out like a backup folder), as restore() takes them. */
   async function entriesOfZip(file) {
-    const all = await readZip(file), out = [];
+    return entriesOfPaths(await readZip(file));
+  }
+  /**
+   * A backup folder chosen the old way (an input that takes a folder: every browser, Brave too), read-only.
+   * When the folder holds several backups, the newest one by its folder name is taken.
+   */
+  function entriesOfFolderFiles(files) {
+    const all = files.map((f) => ({ name: f.webkitRelativePath || f.name, size: f.size, blob: f }));
+    const mains = all.filter((e) => e.name.split('/').pop() === B.BACKUP_FILE).map((e) => e.name.slice(0, -B.BACKUP_FILE.length)).sort();
+    const root = mains.at(-1);
+    return entriesOfPaths(root === undefined ? all : all.filter((e) => e.name.startsWith(root)), true);
+  }
+  function entriesOfPaths(all, keepFile = false) {
+    const out = [];
     out.levels = [];
     const levels = new Map();
     for (const e of all) {
@@ -265,7 +317,7 @@ export function setupBackup(app) {
         const key = parts.at(-2);
         if (!levels.has(key)) levels.set(key, []);
         levels.get(key).push({ name: base, getFile: async () => e.blob });
-      } else out.push({ name: base, size: e.size, getFile: async () => new File([e.blob], base) });
+      } else out.push({ name: base, size: e.size, getFile: async () => (keepFile ? e.blob : new File([e.blob], base)) });
     }
     for (const [name, files] of levels) if (files.some((f) => f.name === 'meta.json')) out.levels.push({ name, files });
     return out;
@@ -324,10 +376,12 @@ export function setupBackup(app) {
     // what is not here as a file is shown from its light preview, when the backup has one
     const shown = await images.addPreviews(lacking);
     if (shown) await images.restoreSettings(parsed.images);
+    if (entries.dir) await waitFor(entries.dir, lacking);
     const still = lacking.filter((m) => !PV.canPreview(m));
     const parts = [`Restored: ${n} season${n === 1 ? '' : 's'}`, parsed.images.length ? `${found.length + known} of ${parsed.images.length} pictures${known ? ` (${known} listed here already)` : ''}` : ''].filter(Boolean).join(', ');
     const fromZip = entries.fromZip && found.length ? ` The pictures are read from ${entries.fromZip}: after closing this page open it again, or choose "Keep a copy in this browser" in a picture's menu.` : '';
-    toast(`${parts}.${fromZip}${shown ? ` ${shown} shown as a light preview; add the file for full resolution.` : ''}${still.length ? ` Not found next to the backup: ${still.map((m) => m.name).join(', ')}. Add them with Add, Orthomosaics.` : ''}`, still.length ? 'warn' : '');
+    const waiting = entries.dir && lacking.length ? ` ${lacking.length} picture${lacking.length === 1 ? ' is' : 's are'} not in the folder yet; if it is still syncing, ${lacking.length === 1 ? 'it is' : 'they are'} taken as soon as ${lacking.length === 1 ? 'it arrives' : 'they arrive'}.` : '';
+    toast(`${parts}.${fromZip}${waiting}${shown ? ` ${shown} shown as a light preview; add the file for full resolution.` : ''}${still.length ? ` Not found next to the backup: ${still.map((m) => m.name).join(', ')}. Add them with Add, Orthomosaics.` : ''}`, still.length ? 'warn' : '');
     return parsed.saved || '';
   }
 
@@ -346,6 +400,7 @@ export function setupBackup(app) {
     }
     const out = [];
     out.levels = [];
+    out.dir = dir;
     const add = async (x) => { const f = await x.hd.getFile(); out.push({ name: x.name, size: f.size, getFile: async () => f, handle: x.hd }); };
     for (const x of items) {
       if (x.hd.kind === 'file') await add(x);
@@ -390,6 +445,15 @@ export function setupBackup(app) {
     const status = h('p', { class: 'note', id: 'bk-status', hidden: true });
     const say = (t) => { status.textContent = t; status.hidden = !t; };
     const run = (fn) => async () => { if (busy) return; busy = true; try { await fn(); } catch (ex) { toast(`That did not work: ${ex.message}`, 'bad'); } finally { busy = false; } };
+    const folderInput = h('input', { type: 'file', id: 'bk-folder-files', webkitdirectory: true, multiple: true, hidden: true, onchange: run(async () => {
+      const files = [...folderInput.files];
+      folderInput.value = '';
+      if (!files.length) return;
+      say('Reading the folder…');
+      const entries = entriesOfFolderFiles(files);
+      entries.fromZip = `the folder "${(files[0].webkitRelativePath || '').split('/')[0] || 'you chose'}"`;
+      if ((await restore(entries, say)) !== false) sheet.close();
+    }) });
     const input = h('input', { type: 'file', id: 'bk-files', multiple: true, accept: '.json,.tif,.tiff,.zip', hidden: true, onchange: run(async () => {
       const files = [...input.files]; input.value = '';
       if (files.length && (await restoreChosen(files, say)) !== false) sheet.close();
@@ -420,7 +484,8 @@ export function setupBackup(app) {
         const entries = await entriesOf(root);
         if (!entries.length) { toast(`This folder holds no backup: the file ${B.BACKUP_FILE} is missing.`, 'bad'); return; }
         if ((await restore(entries, say)) !== false) sheet.close();
-      })) : null,
+      })) : choice('bk-open-folder', 'Restore from a folder…', 'Choose the backup folder: the one with planner-backup.json and the images folder. The browser may ask whether to upload the files; they are only read here, nothing leaves this computer.', () => folderInput.click()),
+      folderInput,
       choice('bk-open-files', 'Restore from files…', 'Choose the backup .zip, or the backup file with the picture files (.tif) if you have them. A workspace file works here too.', () => input.click()),
       input,
       h('div', { id: 'bk-mgis' }, h('h3', {}, 'As MiniGIS project files'),
@@ -433,5 +498,5 @@ export function setupBackup(app) {
     return sheet;
   }
 
-  return { changed, syncNow, open, restore, restoreChosen, saveZip, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
+  return { lookForPictures, changed, syncNow, open, restore, restoreChosen, saveZip, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
 }

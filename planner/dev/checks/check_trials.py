@@ -365,6 +365,21 @@ with server() as base, browser() as b:
             page.locator('.sheet [aria-label="Close"]').last.click()
         page.wait_for_timeout(300)
         shot(page, f'trial-colour-by-{device}')
+        # the legend folds: a field by its name, the whole legend by its head; it stays folded after a reload
+        page.click('#legend .lgblock .lgtitle')
+        page.wait_for_selector('#legend .lgblock.shut')
+        assert 'Research plots' not in page.inner_text('#legend')
+        page.click('#legend .lgblock .lgtitle')
+        page.wait_for_function("document.querySelector('#legend').innerText.includes('Research plots')")
+        page.click('#legend-toggle')
+        page.wait_for_selector('#legend.closed')
+        assert page.locator('#legend .lgblock').count() == 0 and 'Colours by value' in page.inner_text('#legend')
+        shot(page, f'trial-legend-folded-{device}')
+        page.reload()
+        page.wait_for_function("window.planner && window.planner.store.get().ready")
+        page.wait_for_selector('#legend.closed:not([hidden])')
+        page.click('#legend-toggle')
+        page.wait_for_selector('#legend:not(.closed) .lgblock')
 
         print('export: kinds of file, inset with a live summary, one zip', flush=True) if TRACE else None
         # export: kinds of file, inset with a live summary, one zip

@@ -58,9 +58,9 @@ def pixel(page, e, n):
     box = page.locator('#map').bounding_box()
     px = page.evaluate(f"window.planner.mapview.map.getPixelFromCoordinate([{e}, {n}])")
     # the map buttons float over the map; they are hidden for the picture, not for the user
-    page.evaluate("document.querySelectorAll('.mapbtn').forEach(b => { b.style.visibility = 'hidden'; })")
+    page.evaluate("document.querySelectorAll('.mapbtn, .measurebar, .undobar').forEach(b => { b.style.visibility = 'hidden'; })")
     im = Image.open(io.BytesIO(page.screenshot()))
-    page.evaluate("document.querySelectorAll('.mapbtn').forEach(b => { b.style.visibility = ''; })")
+    page.evaluate("document.querySelectorAll('.mapbtn, .measurebar, .undobar').forEach(b => { b.style.visibility = ''; })")
     return im.convert('RGB').getpixel((int(box['x'] + px[0]), int(box['y'] + px[1])))
 
 
@@ -514,6 +514,28 @@ with server() as url, browser() as b:
             assert page.evaluate(f"{IMAGES}.length") == n_img, 'pictures that were listed are not added twice'
             close_sheets(page)
 
+            # a picture still syncing when the backup is opened is taken by itself once it has arrived whole
+            INNER = "(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('bk-test'); for await (const [n, hd] of d.entries()) if (hd.kind === 'directory') return hd.getDirectoryHandle('images'); })()"
+            page.evaluate(f"(async () => {{ const im = await {INNER}; const f = await (await im.getFileHandle('{pick['name']}')).getFile(); window.__held = new Blob([await f.arrayBuffer()]); await im.removeEntry('{pick['name']}'); const w = await (await im.getFileHandle('{pick['name']}', {{ create: true }})).createWritable(); await w.write(window.__held.slice(0, 1000)); await w.close(); }})()")
+            P = panel(page, device)
+            page.click(f'{P} .pimg:has-text("{pick["name"]}") [data-act="i-menu"]')
+            page.click('.choice[data-key="remove"]')
+            page.click('#confirm-yes')
+            page.wait_for_function(f"{IMAGES}.filter(r => r.name === '{pick['name']}' && !r.preview).length === 0")
+            close_sheets(page)
+            clear_toasts(page)
+            page.evaluate("window.planner.backup.open()")
+            page.click('#bk-open-folder')
+            if page.locator('#confirm-yes').count():
+                page.click('#confirm-yes')
+            page.wait_for_selector('.toast >> text=not in the folder yet', timeout=120000)
+            page.evaluate(f"(async () => {{ const im = await {INNER}; const w = await (await im.getFileHandle('{pick['name']}')).createWritable(); await w.write(window.__held); await w.close(); }})()")
+            page.evaluate("window.planner.backup.lookForPictures()")
+            page.wait_for_selector('.toast >> text=arrived in the folder', timeout=60000)
+            back = page.evaluate(f"{IMAGES}.filter(r => r.name === '{pick['name']}').map(r => [r.size, r.status, !!r.preview, r.opacity])")
+            assert back == [[pick['size'], 'ready', False, 40]], back
+            close_sheets(page)
+
             # sharing to one folder copies the pictures once; sharing again leaves those that lie there as they are
             clear_toasts(page)
             page.evaluate("window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test', { create: true })")
@@ -599,7 +621,29 @@ with server() as url, browser() as b:
         assert 'open it again' in p3.inner_text('.toast:has-text("Restored")')
         p3.wait_for_function(f"{IMAGES}.filter(r => r.status === 'ready' && !r.preview).length >= {len(files_held)}", timeout=180000)
         assert p3.evaluate(f"{IMAGES}.length") == n3, (n3, p3.evaluate(f"{IMAGES}.map(r => [r.name, r.status, !!r.preview])"))
+        # a backup folder (the .zip unpacked) opens with Restore from a folder too, in a browser that cannot write folders
+        unpacked = os.path.join(tmp, f'unpacked-{device}', 'planner-backup_1')
+        with zipfile.ZipFile(zp) as z:
+            z.extractall(unpacked)
         ctx3.close()
+        # (a plain context: the phone settings of open_page keep Playwright from handing a folder to the page)
+        ctx4 = b.new_context()
+        p4 = ctx4.new_page()
+        p4.on('pageerror', lambda e: errors.append(f'{device} folder: {e}'))
+        stand_in_tiles(ctx4)
+        p4.add_init_script("window.showDirectoryPicker = undefined")
+        p4.goto(url + 'planner/')
+        p4.wait_for_function("window.planner && window.planner.store.get().ready")
+        p4.evaluate("window.planner.backup.open()")
+        p4.wait_for_selector('#bk-open-folder')
+        p4.set_input_files('#bk-folder-files', os.path.dirname(unpacked))
+        if p4.locator('#confirm-yes').count():
+            p4.click('#confirm-yes')
+        p4.wait_for_selector('.toast >> text=Restored', timeout=180000)
+        assert 'the folder' in p4.inner_text('.toast:has-text("Restored")')
+        p4.wait_for_function(f"{IMAGES}.filter(r => r.status === 'ready' && !r.preview).length >= {len(files_held)}", timeout=180000)
+        assert p4.evaluate(f"{IMAGES}.length") == n3
+        ctx4.close()
 
         # names that start with a date: the list goes by season, with a switch for each season
         n0 = page.evaluate(f"{DEBUG}.images.length")

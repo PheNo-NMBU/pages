@@ -25,15 +25,20 @@ export function setupTools(app) {
     $('#empty')?.setAttribute('hidden', '');
   }
   const snapButton = () => h('button', { class: 'btn small', id: 'tool-snap', title: 'What the point catches on', onclick: () => app.snapSheet() }, 'Snap…');
+  /** The measure buttons on the map show which of them is on. */
+  function pressed(which = '') {
+    for (const [id, key] of [['btn-distance', 'distance'], ['btn-area', 'area'], ['btn-coords', 'coordinates']]) $(`#${id}`)?.setAttribute('aria-pressed', String(key === which));
+  }
   function stop() {
     running = '';
+    pressed();
     mapview.stopMode();
     mapview.setMarks([]);
     bar.hidden = true;
     if (typeof keep === 'function') keep(measured);       // the measurements stay, with a way to clear them
   }
   const begin = (name) => { app.closeLayerSheet(); stop(); running = name; };
-  const gaveUp = () => { if (running) { running = ''; bar.hidden = true; mapview.setMarks([]); keep(measured); } };      // another tool or mode took the map
+  const gaveUp = () => { if (running) { running = ''; pressed(); bar.hidden = true; mapview.setMarks([]); keep(measured); } };      // another tool or mode took the map
   // looked at before a sheet takes the key: Escape with a sheet open closes only the sheet
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !bar.hidden && !document.querySelector('.sheet')) stop(); }, true);
 
@@ -66,6 +71,7 @@ export function setupTools(app) {
       h('button', { class: `btn small${area ? ' primary' : ''}`, id: 'tool-area', 'aria-pressed': String(area), onclick: () => { area = true; start(); } }, 'Area')];
     const start = () => {
       mapview.setMarks([]);
+      pressed(area ? 'area' : 'distance');
       const tell = (n, kind) => {
         const pts = mapview.shapePoints(), caught = n && SNAP_NAMES[kind] ? `Caught: ${SNAP_NAMES[kind]}. ` : '';
         show(n === 0 ? `${last ? `Measured: ${last}. ` : ''}Measure ${area ? 'an area: tap its corners' : 'a distance: tap its points'}; a right click ends it.` : `${caught}${U.measureLine(pts, area)}${n === 1 ? ' Tap the next point.' : ' Right click or Finish ends it.'}`, [
@@ -107,6 +113,7 @@ export function setupTools(app) {
   /** Tap a point and read where it is. */
   function coordinates() {
     begin('coordinates');
+    pressed('coordinates');
     const start = () => {
       show('Coordinates: tap a point. It catches on corners, ends and lines.', [snapButton()]);
       mapview.startShape({ kind: 'points', onCancel: gaveUp, onDone: (pts) => {
@@ -321,5 +328,5 @@ export function setupTools(app) {
     else if (key) app.runTool?.(key);
   }
 
-  return { clearMeasured, measured: () => measured.length, menu, planMenu, measure, coordinates, goTo, shiftImage, unshiftImage, buffer, overlaps, budget, sown, stop, busy: () => !!running, show, begin, gaveUp, snapButton, done: () => { running = ''; bar.hidden = true; } };
+  return { clearMeasured, measured: () => measured.length, menu, planMenu, measure, coordinates, goTo, shiftImage, unshiftImage, buffer, overlaps, budget, sown, stop, busy: () => !!running, show, begin, gaveUp, snapButton, done: () => { running = ''; pressed(); bar.hidden = true; }, current: () => running };
 }
