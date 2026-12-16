@@ -41,6 +41,7 @@ import { lastPressed, pickColour } from './swatches.js';
 import { popMenu } from './popmenu.js';
 import { iconFor } from './menuicons.js';
 import * as H from '../history.js';
+import * as TL from '../timeline.js';
 import { noteTitle } from '../notes.js';
 import { DRAWN_SOURCE } from '../drawing.js';
 import * as D from '../drawing.js';
@@ -142,6 +143,115 @@ function tellProtected(name) {
 /** The name of the protected season a field is in, or ''. */
 const protectedName = (fieldId) => { const f = S().ws.fields[fieldId]; if (f?.protected) return f.name; const g = M.groupOfField(S().ws, fieldId); return g?.protected ? g.name : ''; };
 /** Put a changed workspace in place. Returns false, and says why, when the change would touch a protected season. */
+// ---- the timeline of this session: undo, redo, and going back to any step (timeline.js) ----
+let timeline = null, travelling = false, lastLines = [], undoToast = null;
+const snapshot = () => ({ ws: S().ws, shapes: { ...shapes } });
+function paintUndo() {
+  const u = document.getElementById('btn-undo'), r = document.getElementById('btn-redo');
+  if (!u) return;
+  const back = timeline && TL.backOf(timeline), fwd = timeline && TL.forwardOf(timeline);
+  u.disabled = !back; r.disabled = !fwd;
+  u.title = back ? `Undo: ${TL.current(timeline).what} (Ctrl+Z)` : 'Nothing to undo';
+  r.title = fwd ? `Redo: ${fwd.what} (Ctrl+Shift+Z or Ctrl+Y)` : 'Nothing to redo';
+}
+/** Stand on another step of the timeline: the workspace and the shapes as they were then. Who did it is written in the history. */
+function travelTo(id, how) {
+  if (!timeline || draw.editing?.()) { if (draw.editing?.()) toast('Finish or give up the drawing first.', 'warn'); return false; }
+  const from = TL.current(timeline), next = TL.goTo(timeline, id), step = TL.current(next);
+  if (!step || step.id === from.id) return false;
+  const st = step.state, old = shapes;
+  travelling = true;
+  try {
+    shapes = { ...st.shapes };
+    for (const [fid, layers] of Object.entries(shapes)) if (old[fid] !== layers) { mapview.dropField(fid); if (!st.ws.fields[fid]?.trial) dbPut('fields', { id: fid, layers }).catch(() => {}); }
+    for (const fid of Object.keys(old)) if (!shapes[fid]) { mapview.dropField(fid); dbDelete('fields', fid).catch(() => {}); }
+    const said = how === 'undo' ? `Undid: ${from.what}` : how === 'redo' ? `Redid: ${step.what}` : `Went back in the timeline to: ${step.what}`;
+    const ws = H.addToLog({ ...st.ws, log: S().ws.log }, [said], myName());
+    store.set({ shapesVersion: S().shapesVersion + 1 });
+    setWs(ws, { style: true, force: true });
+    timeline = next;
+    undoToast?.remove();       // one message for a run of undos, not a pile
+    undoToast = toast(said);
+  } finally { travelling = false; }
+  paintUndo();
+  return true;
+}
+const undo = () => { const b = timeline && TL.backOf(timeline); if (b) travelTo(b.id, 'undo'); else toast('Nothing to undo in this session.'); };
+const redo = () => { const f = timeline && TL.forwardOf(timeline); if (f) travelTo(f.id, 'redo'); else toast('Nothing to redo.'); };
+const KEYS = [['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z, Ctrl+Y', 'Redo'], ['Ctrl+C', 'Copy the selected shape, or the selected layer'], ['Ctrl+V', 'Paste it into the selected layer (a shape) or season (a layer)'], ['Delete', 'Remove the selected shape (asks first)'], ['Escape', 'Give up drawing or a tool; close a sheet'], ['Right click', 'End a measurement or a shape at the last point; a small menu on a row']];
+function timelineSheet() {
+  const box = h('div', { class: 'tablewrap', 'data-own-touch': true, id: 'timeline-list' });
+  const fill = () => {
+    const rows = timeline ? TL.listing(timeline) : [];
+    box.replaceChildren(h('table', { class: 'tltable' }, h('tbody', {}, rows.map((r) => h('tr', { class: `${r.here ? 'here' : ''}${r.onPath ? '' : ' off'}${r.ahead ? ' ahead' : ''}`, 'data-step': String(r.id), title: r.here ? 'You are here' : 'Go to this step',
+      onclick: () => { if (!r.here && travelTo(r.id, 'jump')) fill(); } },
+      h('td', { class: 'num' }, new Date(r.at).toLocaleTimeString()), h('td', {}, h('span', { class: 'tlbranch', title: `Branch ${r.branch + 1}` }, String.fromCharCode(65 + (r.branch % 26)))), h('td', {}, r.what, r.here ? ' (now)' : ''))))));
+  };
+  fill();
+  openSheet({ title: 'Timeline of this session', body: [
+    h('p', { class: 'muted' }, 'Every change since this page was opened, newest first. Tap a step to go back (or forward) to it. A change made after going back starts a new branch (a new letter); the old branch stays here and can be reached again. Grey steps are on another branch. The timeline lasts while the page is open; the history under Settings keeps who did what for good.'),
+    box,
+    h('h3', {}, 'Keys'),
+    h('table', { class: 'keys' }, h('tbody', {}, KEYS.map(([k, w]) => h('tr', {}, h('td', {}, ...k.split(', ').flatMap((x, i) => [i ? ' or ' : '', h('kbd', {}, x)])), h('td', {}, w)))))],
+  foot: [h('button', { class: 'btn', id: 'tl-undo', onclick: () => { undo(); fill(); } }, 'Undo'), h('button', { class: 'btn', id: 'tl-redo', onclick: () => { redo(); fill(); } }, 'Redo')] });
+}
+
+// copy and paste with the keys: a selected shape, or a selected layer
+let selectedHit = null, clip = null;
+function copySelection() {
+  if (selectedHit && S().ws.fields[selectedHit.fieldId]) {
+    const ft = shapes[selectedHit.fieldId]?.[selectedHit.layer]?.features[selectedHit.index];
+    if (!ft) return;
+    clip = { kind: 'shape', from: selectedHit.fieldId, layer: selectedHit.layer, layerKind: S().ws.fields[selectedHit.fieldId].layers[selectedHit.layer].kind, feature: JSON.parse(JSON.stringify(ft)) };
+    toast('The shape is copied. Select a layer of the same kind (or keep this one) and press Ctrl+V.');
+  } else if (S().selField && S().ws.fields[S().selField]) {
+    clip = { kind: 'layer', from: S().selField };
+    toast(`"${S().ws.fields[S().selField].name}" is copied. Select a layer in another season and press Ctrl+V, or press it now for this season.`);
+  } else toast('Select a shape on the map or a layer in the list first.', 'warn');
+}
+async function pasteClip() {
+  if (!clip) { toast('Nothing copied yet: select a shape or a layer and press Ctrl+C.', 'warn'); return; }
+  const ws = S().ws;
+  if (clip.kind === 'layer') {
+    if (!ws.fields[clip.from]) { toast('The copied layer is gone.', 'warn'); return; }
+    const g = M.groupOfField(ws, S().selField || clip.from) || M.groupOfField(ws, clip.from);
+    if (g?.protected) { tellProtected(g.name); return; }
+    await copyFields([clip.from], g.id);
+    toast(`Pasted a copy of "${ws.fields[clip.from].name}" into "${g.name}".`);
+    return;
+  }
+  const to = S().selField && ws.fields[S().selField] && !ws.fields[S().selField].trial ? S().selField : clip.from;
+  const f = ws.fields[to];
+  const n = to === clip.from ? clip.layer : f?.layers.findIndex((l) => l.kind === clip.layerKind);
+  if (!f || n < 0 || !shapes[to]?.[n]) { toast(`"${f?.name || 'That layer'}" has no layer of this kind to paste the shape into.`, 'warn'); return; }
+  const src = ws.fields[clip.from], projected = (c) => Math.abs(c?.[0] ?? 0) > 1000;
+  const shift = to === clip.from && projected(clip.feature.coords?.[0]) ? 1 : 0;      // into the same layer: a metre aside, so it can be seen
+  const conv = src && src.epsg !== f.epsg ? transformer(src.epsg, f.epsg) : null;
+  const coords = clip.feature.coords.map((c) => { const p = conv ? conv(c.slice()) : c.slice(); return shift ? [p[0] + shift, p[1] + shift, ...p.slice(2)] : p; });
+  const feats = shapes[to][n].features, clone = { ...JSON.parse(JSON.stringify(clip.feature)), coords };
+  if (updateLayer(to, n, { features: [...feats, clone], columns: f.layers[n].columns })) {
+    selectFeature({ fieldId: to, layer: n, index: feats.length });
+    toast(`Pasted the shape into "${f.name}"${shift ? ', a metre aside' : ''}. Ctrl+Z takes it back.`);
+  }
+}
+async function deleteSelected() {
+  if (!selectedHit) return;
+  const { fieldId, layer, index } = selectedHit, f = S().ws.fields[fieldId];
+  if (!f || f.trial) { if (f?.trial) toast('A trial\'s plots are taken out under "Labels and kinds of plot" in its menu.', 'warn'); return; }
+  if (!(await confirmSheet('Remove this shape?', `One shape of "${f.name}" is removed. Ctrl+Z brings it back.`, 'Remove'))) return;
+  const feats = shapes[fieldId]?.[layer]?.features || [];
+  if (updateLayer(fieldId, layer, { features: feats.filter((_, i) => i !== index), columns: f.layers[layer].columns })) { selectedHit = null; clearSelection(); }
+}
+document.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.target.closest?.('input, textarea, select, [contenteditable]')) return;      // typing keeps its own undo, copy and paste
+  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if (mod && ((k === 'z' && e.shiftKey) || k === 'y')) { e.preventDefault(); redo(); }
+  else if (mod && k === 'c' && !String(window.getSelection?.() || '')) { if (selectedHit || S().selField) { e.preventDefault(); copySelection(); } }
+  else if (mod && k === 'v') { if (clip && !document.querySelector('.sheet')) { e.preventDefault(); pasteClip(); } }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedHit && !document.querySelector('.sheet')) { e.preventDefault(); deleteSelected(); }
+});
+
 // the name changes are written down under (kept on this device only)
 const myName = () => String(loadPref('me', '') || '');
 function setWs(ws, { style = false, force = false } = {}) {
@@ -149,11 +259,17 @@ function setWs(ws, { style = false, force = false } = {}) {
   if (hit) { tellProtected(hit); return false; }
   if (!force && S().ready) {        // opening a file or a backup is not a change by this person
     const lines = H.describeChange(S().ws, ws);
+    lastLines = lines;
     if (lines.length) {
       ws = H.addToLog(ws, lines, myName());
     }
   }
   store.set({ ws, styleVersion: S().styleVersion + (style ? 1 : 0) });
+  if (timeline && !travelling) {        // a step of the session's timeline: a change, or a file that was opened
+    const what = force ? (lastLines.length ? lastLines.join('; ') : 'Opened a file or a backup') : lastLines.join('; ');
+    if (force || lastLines.length) { timeline = TL.addStep(timeline, snapshot(), what); paintUndo(); }
+  }
+  lastLines = [];
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => dbPut('kv', { id: 'workspace', value: S().ws }).catch(() => toast('Could not save the workspace in this browser.', 'bad')), 400);
   return true;
@@ -1346,6 +1462,7 @@ function scrollToSelected() {
 function selectField(fieldId, only = null) {
   const own = M.groupOfField(S().ws, fieldId), f = S().ws.fields[fieldId];
   if (!f) return;
+  selectedHit = null;
   store.set({ selField: fieldId, expanded: new Set([...S().expanded, ...(own ? [own.id] : [])]) });
   const list = pickedList(fieldId, only);
   mapview.setPicked(list.length ? list : null);
@@ -1361,8 +1478,9 @@ function pickedList(fieldId, only = null) {
   });
   return list;
 }
-const selectFeature = (hit) => selectField(hit.fieldId, hit);
+const selectFeature = (hit) => { selectField(hit.fieldId, hit); selectedHit = { fieldId: hit.fieldId, layer: hit.layer, index: hit.index }; };
 function clearSelection() {
+  selectedHit = null;
   if (S().selField) store.set({ selField: null });
   if (!document.querySelector('#at-wrap')) mapview.setPicked(null);
 }
@@ -1607,7 +1725,7 @@ function settingsSheet() {
         h('input', { class: 'textfield', id: 'set-me', type: 'text', maxlength: '40', value: myName(), placeholder: 'For example Kari or "Field team"',
           onchange: (e) => savePref('me', e.target.value.trim()) }),
         h('p', { class: 'muted' }, 'Kept on this device. Every change to seasons, layers, trials and notes is written down with it; the history travels with the workspace, the backup and the shared folder.')),
-      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-history', onclick: () => { sheet.close(); historySheet(); } }, 'History of changes…')),
+      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-history', onclick: () => { sheet.close(); historySheet(); } }, 'History of changes…'), h('button', { class: 'btn', id: 'set-timeline', onclick: () => { sheet.close(); timelineSheet(); } }, 'Timeline and keys…')),
       satelliteSettings(draw),
       h('p', { class: 'note', id: 'storage-note' }, `What is kept for your images takes ${fmtBytes(images.keptBytes())}.` + (space.quota ? ` This browser allows about ${fmtBytes(space.quota)} for all PheNo tools; ${fmtBytes(space.used)} is used.` : '')),
       h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the list of images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
@@ -1702,6 +1820,8 @@ async function start() {
   const loaded = await images.load();
   ws = trials.withLegacy(ws);
   store.set({ ws, images: loaded, backgrounds, ready: true });
+  timeline = TL.startTimeline(snapshot(), 'The workspace as the page opened');
+  paintUndo();
   if (ws.groups.length || loaded.length) setTimeout(() => mapview.fit(mapview.allExtent(), false), 80);
   await takeHandedOver();
   greetAfterUpdate(ws.groups.length > 0 || loaded.length > 0);
@@ -1730,6 +1850,9 @@ const mapTools = setupTools({ S, store, mapview, toast, ask, closeLayerSheet, sn
   runTool: (key) => (key === 'print' ? printer.open() : notes.run(key)) });
 $('#btn-tools').addEventListener('click', () => mapTools.menu());
 $('#btn-plan').addEventListener('click', () => mapTools.planMenu());
+$('#btn-undo').addEventListener('click', undo);
+$('#btn-redo').addEventListener('click', redo);
+$('#btn-timeline').addEventListener('click', timelineSheet);
 const printer = setupPrint({ S, mapview, toast });
 const notes = setupNotes({ S, setWs, mapview, toast, ask, confirmSheet, tools: mapTools, latestSeasonId: () => M.latestSeason(S().ws)?.id });
 const shapeTools = setupShapeTools({ S, mapview, toast, ask, confirmSheet, tools: mapTools, shapes: () => shapes, updateLayer, toZone, fromZone });
@@ -1745,7 +1868,7 @@ store.subscribe(render);
 render();
 const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => whatsNewSheet(RELEASES, 'What is new, release by release'),
   sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
-window.planner = { help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
+window.planner = { undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

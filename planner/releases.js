@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.46.0', date: '2026-12-16T11:30:00Z', items: [
+    { text: 'Undo and redo with the buttons under the map tools, or Ctrl+Z and Ctrl+Y.', guide: 'tidy' },
+    { text: 'The timeline lists every change of this session: tap a step to go back to it. A change after going back starts a branch; the old one stays.', guide: 'tidy' },
+    { text: 'Copy a selected shape or layer with Ctrl+C and paste it with Ctrl+V; Delete removes a selected shape. The timeline lists the keys.', guide: 'tidy' },
+  ] },
   { version: '0.45.0', date: '2026-12-16T11:00:00Z', items: [
     { text: 'Move a trial with arrows along its own rows by a step or typed metres; turn it by dial or degrees around a corner, its middle or a point.', guide: 'place' },
     { text: 'A history of who changed what (name under Settings); lock a season or a single layer, shown with a lock beside its name.', guide: 'tidy' },

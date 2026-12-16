@@ -904,6 +904,49 @@ with server() as url, browser() as b:
         page.evaluate("window.planner.mapview.setSnap(null)")
         page.evaluate(f"window.planner.updateLayer('{drawn['id']}', 0, {{ features: {FEATS}.slice(0, {n0}) }})")      # as it was for the checks below
 
+        # the timeline: undo and redo with the keys, a branch after going back, a step chosen in the list; copy and paste a shape
+        close_sheets(page)
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        fidT = page.evaluate("Object.values(window.planner.store.get().ws.fields).find(f => !f.trial && f.layers[0].kind === 'plots' && !window.planner.M.groupOfField(window.planner.store.get().ws, f.id).protected).id")
+        nameT = page.evaluate("id => window.planner.store.get().ws.fields[id].name", fidT)
+        page.evaluate("([id, n]) => window.planner.setWs({ ...window.planner.store.get().ws, fields: { ...window.planner.store.get().ws.fields, [id]: { ...window.planner.store.get().ws.fields[id], name: n } } })", [fidT, nameT + ' A'])
+        page.keyboard.press('Control+z')
+        page.wait_for_function("([id, n]) => window.planner.store.get().ws.fields[id].name === n", arg=[fidT, nameT])
+        page.keyboard.press('Control+y')
+        page.wait_for_function("([id, n]) => window.planner.store.get().ws.fields[id].name === n", arg=[fidT, nameT + ' A'])
+        page.click('#btn-undo')
+        page.wait_for_function("([id, n]) => window.planner.store.get().ws.fields[id].name === n", arg=[fidT, nameT])
+        page.evaluate("([id, n]) => window.planner.setWs({ ...window.planner.store.get().ws, fields: { ...window.planner.store.get().ws.fields, [id]: { ...window.planner.store.get().ws.fields[id], name: n } } })", [fidT, nameT + ' B'])
+        assert page.is_disabled('#btn-redo'), 'a change after going back starts a branch; nothing ahead on it'
+        page.click('#btn-timeline')
+        page.wait_for_selector('#timeline-list tr')
+        assert page.locator('#timeline-list tr.off').count() >= 1, 'the other branch is listed'
+        page.wait_for_timeout(500)
+        shot(page, f'{device}-timeline')
+        page.click('#timeline-list tr.off >> nth=0')
+        page.wait_for_function("([id, n]) => window.planner.store.get().ws.fields[id].name === n", arg=[fidT, nameT + ' A'])
+        close_sheets(page)
+        page.click('#btn-undo')
+        page.wait_for_function("([id, n]) => window.planner.store.get().ws.fields[id].name === n", arg=[fidT, nameT])
+        assert any('Undid' in e['what'] for e in page.evaluate("window.planner.store.get().ws.log")), 'the history says what was undone'
+        # copy and paste a shape with the keys, and take it back
+        page.evaluate("id => window.planner.mapview.fit(window.planner.mapview.fieldExtent(id), false)", fidT)
+        page.wait_for_timeout(500)
+        box = page.locator('#map').bounding_box()
+        pxT = page.evaluate("""id => { const p = window.planner, c = p.shapes()[id][0].features[0].coords; const tf = (x) => x;
+            const mid = [(c[0][0] + c[2][0]) / 2, (c[0][1] + c[2][1]) / 2]; return p.mapview.map.getPixelFromCoordinate(mid); }""", fidT)
+        n0 = page.evaluate("id => window.planner.shapes()[id][0].features.length", fidT)
+        page.evaluate("id => window.planner.selectFeature({ fieldId: id, layer: 0, index: 0 })", fidT)       # as a tap on it does
+        page.wait_for_function("window.planner.mapview.debug().picked === 1")
+        if True:
+            page.keyboard.press('Control+c')
+            page.keyboard.press('Control+v')
+            page.wait_for_function("([id, n]) => window.planner.shapes()[id][0].features.length === n + 1", arg=[fidT, n0])
+            page.keyboard.press('Control+z')
+            page.wait_for_function("([id, n]) => window.planner.shapes()[id][0].features.length === n", arg=[fidT, n0])
+            pass
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+
         # tools: measure a distance and an area, read coordinates, go to typed coordinates
         page.click('#btn-plan')       # planning and checking has its own button; the ruler only measures
         keys = page.eval_on_selector_all('.choice', 'els => els.map(e => e.dataset.key)')

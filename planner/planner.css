@@ -427,3 +427,25 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 .ctxitem .cicon svg { width: 17px; height: 17px; }
 .ctxitem.danger .cicon { color: var(--bad); }
 .measurechip { position: fixed; left: 50%; transform: translateX(-50%); bottom: 64px; z-index: 6; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; box-shadow: 0 4px 16px var(--shade); font-size: .9em; }
+
+/* undo, redo and the timeline, under the map buttons */
+.undobar { position: absolute; left: var(--gap); top: calc(var(--gap) + var(--ctl) * 5 + 40px); z-index: 2; display: flex; flex-direction: column; gap: 4px; }
+.undobar .btn { width: var(--ctl); padding: 0; box-shadow: 0 2px 10px var(--shade); }
+.undobar svg { width: 1.3em; height: 1.3em; }
+.undobar .btn:disabled { opacity: .45; }
+.tltable tr { cursor: pointer; }
+.tltable td { padding: 6px; border-top: 1px solid var(--line); vertical-align: top; }
+.tltable tr.here td { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 700; }
+.tltable tr.off td { color: var(--muted); }
+.tltable tr.ahead td { font-style: italic; }
+.tltable td.num { white-space: nowrap; color: var(--muted); }
+.tlbranch { display: inline-block; min-width: 1.6em; text-align: center; border-radius: 6px; font-size: .78em; padding: 1px 4px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.keys td { padding: 3px 6px; }
+.keys kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; font-size: .85em; }
+.tltable, .histtable { width: 100%; table-layout: fixed; }
+.tltable td, .histtable td { white-space: normal; overflow-wrap: anywhere; }
+.tltable td.num { width: 6.5em; white-space: nowrap; }
+.tltable td:nth-child(2) { width: 2.2em; }
+.histtable td.num { width: 8.5em; }
+.histtable td:nth-child(2) { width: 7em; }
+.keys { width: 100%; } .keys td { white-space: normal; } .keys td:first-child { width: 45%; }
