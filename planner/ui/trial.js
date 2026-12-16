@@ -7,7 +7,7 @@ import { timeStamp } from '../../mgis2x/exporter.js';
 import { TrialError, machineWidthMismatch, parseDesigns, serializeDesigns, valuesToText } from '../trial/design.js';
 import { designFromForm, formFromDesign } from '../trial/form.js';
 import { trialSummary, trialSvg } from '../trial/preview.js';
-import { CORNERS, EDGES, alignToLine, alignToTwoLines, corners } from '../trial/place.js';
+import { CORNERS, EDGES, alignToLine, alignToTwoLines, axesOf, corners, turnPoint } from '../trial/place.js';
 import { MAX_PLOTS, designProblems, effectivePattern, makeRecord, normalizeDesign, recordAtCorner, trialFromRecord } from '../trial/record.js';
 import { STARTER_DESIGNS } from '../trial/starter.js';
 import { LAYOUTS, OWN_DEFAULT, readPlotData, sizesText } from '../trial/import.js';
@@ -39,13 +39,34 @@ const SIZE_HELP = 'One number for all, or a sequence that repeats: "8 4" alterna
  */
 export function setupTrials(app) {
   const { S, store, setWs, mapview, toast, ask, confirmSheet, nameSheet } = app;
-  let saved = [];   // the user's own designs: [{category, description, pattern, rows_per_block, block_gap, numbering}]
-
+  // the saved designs live in the workspace (ws.designs), so everyone who shares it has them; a deleted one goes to ws.designBin
+  // [{category, description, pattern, rows_per_block, block_gap, numbering}]
+  let legacy = [];       // designs an older version kept in this browser only; they move into the workspace once
   async function load() {
-    try { saved = (await app.dbGet('kv', 'designs'))?.value || []; } catch { saved = []; }
+    try { const kv = await app.dbGet('kv', 'designs'); legacy = kv?.moved ? [] : kv?.value || []; } catch { legacy = []; }
   }
-  const persistDesigns = () => app.dbPut('kv', { id: 'designs', value: saved }).catch(() => toast('Could not save the design in this browser.', 'bad'));
-  const allDesigns = () => [...STARTER_DESIGNS.map((d) => ({ ...d, builtin: true })), ...saved];
+  /** At the start: designs kept in this browser by an older version join the workspace's. */
+  function withLegacy(ws) {
+    if (!legacy.length) return ws;
+    const have = new Set((ws.designs || []).map((d) => d.pattern.name));
+    const add = legacy.filter((d) => !have.has(d.pattern.name));
+    app.dbPut('kv', { id: 'designs', value: legacy, moved: true }).catch(() => {});
+    legacy = [];
+    return add.length ? { ...ws, designs: [...(ws.designs || []), ...add] } : ws;
+  }
+  const mine = () => S().ws.designs || [];
+  const setMine = (list, extra = {}) => setWs({ ...S().ws, designs: list, ...extra });
+  /** Delete one of the saved designs: it goes to the bin of designs, from where it can come back. */
+  function deleteDesign(d) {
+    setMine(mine().filter((x) => x.pattern.name !== d.pattern.name), { designBin: [{ ...d, deleted: new Date().toISOString() }, ...(S().ws.designBin || []).filter((x) => x.pattern.name !== d.pattern.name)].slice(0, 200) });
+  }
+  function restoreDesign(name) {
+    const d = (S().ws.designBin || []).find((x) => x.pattern.name === name);
+    if (!d) return;
+    const { deleted, ...back } = d;
+    setMine([...mine().filter((x) => x.pattern.name !== name), back], { designBin: S().ws.designBin.filter((x) => x !== d) });
+  }
+  const allDesigns = () => [...STARTER_DESIGNS.map((d) => ({ ...d, builtin: true })), ...mine()];
 
   /** Put a changed workspace and a trial's new shapes on the map. */
   function commit(ws, fieldId, shapes) {
@@ -269,8 +290,8 @@ export function setupTrials(app) {
           h('button', { class: 'tb-pick', 'data-design': d.pattern.name, onclick: () => setForm({ ...formFromDesign(d), name: editing ? form.name : d.pattern.name }, d.pattern.name) },
             h('div', { class: 'pname' }, d.pattern.name), h('div', { class: 'psub' }, d.description || `${d.pattern.rows} x ${d.pattern.cols} plots`)),
           d.builtin ? null : h('button', { class: 'iconbtn', 'aria-label': `Delete the design ${d.pattern.name}`, onclick: async () => {
-            if (!(await confirmSheet('Delete this design?', `"${d.pattern.name}" leaves your designs. Trials already placed keep theirs.`, 'Delete'))) return;
-            saved = saved.filter((x) => x !== d); persistDesigns(); drawGallery();
+            if (!(await confirmSheet('Delete this design?', `"${d.pattern.name}" goes to the deleted designs, from where it can come back under Design files. Trials already placed keep theirs.`, 'Delete'))) return;
+            deleteDesign(d); drawGallery();
           } }, '✕')))]));
     }
 
@@ -310,7 +331,7 @@ export function setupTrials(app) {
       if (!design) return;
       const name = await nameSheet('Save this design as', form.name || design.pattern.name);
       if (!name) return;
-      const cats = [...new Set(saved.map((d) => d.category || MY_DESIGNS))];
+      const cats = [...new Set(mine().map((d) => d.category || MY_DESIGNS))];
       let category = MY_DESIGNS;
       if (cats.length) {
         const key = await ask('Category', [...new Set([MY_DESIGNS, ...cats])].map((c) => ({ key: c, label: c })).concat([{ key: '+new', label: 'New category…' }]));
@@ -320,8 +341,7 @@ export function setupTrials(app) {
         category = (await nameSheet('Category', MY_DESIGNS)) || MY_DESIGNS;
       }
       const entry = { ...design, sizes: null, pattern: { ...design.pattern, name }, category, description: '' };
-      saved = [...saved.filter((d) => d.pattern.name !== name), entry];
-      persistDesigns();
+      setMine([...mine().filter((d) => d.pattern.name !== name), entry]);
       current = name;
       drawGallery();
       toast(`Saved the design "${name}".`);
@@ -359,8 +379,8 @@ export function setupTrials(app) {
       if (!file) return;
       try {
         const got = parseDesigns(await file.text());
-        saved = [...saved.filter((d) => !got.some((x) => x.pattern.name === d.pattern.name)), ...got.map((d) => ({ ...normalizeDesign(d), category: d.category || MY_DESIGNS, description: d.description }))];
-        persistDesigns(); drawGallery();
+        setMine([...mine().filter((d) => !got.some((x) => x.pattern.name === d.pattern.name)), ...got.map((d) => ({ ...normalizeDesign(d), category: d.category || MY_DESIGNS, description: d.description }))]);
+        drawGallery();
         toast(`${got.length} design${got.length === 1 ? '' : 's'} read from ${file.name}.`);
       } catch (ex) { toast(`${file.name}: ${ex.message}`, 'bad'); }
     } });
@@ -370,9 +390,14 @@ export function setupTrials(app) {
     const saveBtn = h('button', { class: 'btn', id: 'tb-save', onclick: saveDesign }, 'Save design…');
     const moreBtn = h('button', { class: 'btn', id: 'tb-more', onclick: async () => {
       const key = await ask('Design files', [{ key: 'open', label: 'Read designs from a file…', sub: 'A trial design file from this app or from MGIS2X Manager' },
-        ...(saved.length ? [{ key: 'save', label: 'Save my designs as a file', sub: `${saved.length} design${saved.length === 1 ? '' : 's'}` }] : [])]);
+        ...(mine().length ? [{ key: 'save', label: 'Save the designs as a file', sub: `${mine().length} design${mine().length === 1 ? '' : 's'}` }] : []),
+        ...(S().ws.designBin?.length ? [{ key: 'bin', label: `Deleted designs (${S().ws.designBin.length})…`, sub: 'Bring a deleted design back' }] : [])]);
       if (key === 'open') fileIn.click();
-      else if (key === 'save') download(`trial-designs_${timeStamp(new Date())}.json`, serializeDesigns(saved), 'application/json');
+      else if (key === 'save') download(`trial-designs_${timeStamp(new Date())}.json`, serializeDesigns(mine()), 'application/json');
+      else if (key === 'bin') {
+        const name = await ask('Deleted designs', S().ws.designBin.map((d) => ({ key: d.pattern.name, label: d.pattern.name, sub: `Deleted ${d.deleted ? d.deleted.slice(0, 16).replace('T', ' ') : ''}. ${d.category || MY_DESIGNS}` })));
+        if (name) { restoreDesign(name); drawGallery(); toast(`"${name}" is back among the designs.`); }
+      }
     } }, 'Design files…');
     const pickBtn = h('button', { class: 'btn tb-pickbtn', id: 'tb-pick', onclick: () => chooseFrom({ title: 'Designs', options: allDesigns().map((d) => ({ key: d.pattern.name, label: d.pattern.name, sub: `${d.category || MY_DESIGNS}. ${d.description || ''}` })), value: current,
       onPick: (key) => { const d = allDesigns().find((x) => x.pattern.name === key); if (d) setForm({ ...formFromDesign(d), name: editing ? form.name : d.pattern.name }, key); } }) }, 'Start from a design…');
@@ -414,6 +439,90 @@ export function setupTrials(app) {
       const st = state();
       if (st) apply({ bearing_udeg: (((st.rec.bearing_udeg + Math.round(by * 1e6)) % 360000000) + 360000000) % 360000000 }, what, merge);
     };
+    // ---- move along the trial's own sides, turn around a corner, its middle or a tapped point ----
+    let step = 1, turnStep = 1, around = 'corner';     // around: 'corner' | 'centre' | [e, n] tapped on the map
+    const axes = () => { const st = state(); return st ? axesOf(corners(trialFromRecord(st.tr.design, st.rec, { lines: false }))) : null; };
+    const moveOwn = (along, across, merge = false) => {
+      const a = axes();
+      if (a) moveBy(a.along[0] * along + a.across[0] * across, a.along[1] * along + a.across[1] * across, `Moved ${along ? `${along} m along the rows` : ''}${along && across ? ', ' : ''}${across ? `${across} m across` : ''}`, merge);
+    };
+    /** Turn clockwise by degrees around the chosen point: the marked corner, the middle, or a point tapped on the map. */
+    const turnAround = (by, merge = false) => {
+      if (around === 'corner') { turnBy(by, undefined, merge); return; }
+      const st = state(), a = axes();
+      if (!st || !a) return;
+      const pv = around === 'centre' ? a.centre : around, now = [st.rec.origin_e_mm / 1000, st.rec.origin_n_mm / 1000], to = turnPoint(now, pv, by);
+      apply({ origin_e_mm: Math.round(to[0] * 1000), origin_n_mm: Math.round(to[1] * 1000), bearing_udeg: (((st.rec.bearing_udeg + Math.round(by * 1e6)) % 360000000) + 360000000) % 360000000 },
+        `Turned ${by > 0 ? '+' : ''}${Math.round(by * 1000) / 1000}° around ${around === 'centre' ? 'the middle' : 'a point on the map'}`, merge);
+    };
+    const number = (t) => { const v = Number(String(t).trim().replace(',', '.')); return String(t).trim() && Number.isFinite(v) ? v : null; };
+    function moveTurnBox(st) {
+      const off = st.final;
+      const chips = (id, label, list, cur, set, unit) => h('div', { class: 'mt-steps' }, h('span', { class: 'lab' }, label), h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label, id },
+        list.map((v) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(v === cur), 'data-key': String(v), onclick: () => { set(v); draw(); } }, `${v} ${unit}`))));
+      const arrow = (id, path, tip, along, across) => h('button', { class: 'btn mt-arrow', id, title: tip, 'aria-label': tip, disabled: off, onclick: () => moveOwn(along * step, across * step) },
+        h('span', { class: 'mt-ico', 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24"><path d="${path}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>` }));
+      const bearing = st.rec.bearing_udeg / 1e6;
+      // the dial: the line points the way the rows run; drag the knob round to turn, let go to place
+      const R = 52, C = 64, knob = (deg) => [C + R * Math.sin((deg * Math.PI) / 180), C - R * Math.cos((deg * Math.PI) / 180)];
+      const [kx, ky] = knob(bearing);
+      const ticks = Array.from({ length: 24 }, (_, i) => { const a = i * 15, [x1, y1] = [C + 46 * Math.sin((a * Math.PI) / 180), C - 46 * Math.cos((a * Math.PI) / 180)], [x2, y2] = [C + (i % 6 ? 50 : 42) * Math.sin((a * Math.PI) / 180), C - (i % 6 ? 50 : 42) * Math.cos((a * Math.PI) / 180)]; return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`; }).join('');
+      const dial = h('div', { class: 'mt-dial', id: 'mt-dial', role: 'slider', tabindex: off ? '-1' : '0', 'aria-label': 'Turn: drag the knob round', 'aria-valuemin': '0', 'aria-valuemax': '360', 'aria-valuenow': bearing.toFixed(1),
+        title: 'Drag the knob round to turn the trial; let go to place it. Arrow keys turn by the step.',
+        html: `<svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="${C}" cy="${C}" r="${R}" class="ring"/><g class="ticks">${ticks}</g><text x="${C}" y="14" class="north">N</text><line x1="${C}" y1="${C}" x2="${kx}" y2="${ky}" class="hand"/><circle cx="${kx}" cy="${ky}" r="9" class="knob"/><text x="${C}" y="${C + 28}" class="deg">${bearing.toFixed(1)}°</text></svg>` });
+      if (!off) {
+        let drag = null;
+        const angleAt = (e) => { const r = dial.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; return ((Math.atan2(x, -y) * 180) / Math.PI + 360) % 360; };
+        const shown = (deg) => { const svg = dial.querySelector('svg'), [x, y] = knob(deg); svg.querySelector('.hand').setAttribute('x2', x); svg.querySelector('.hand').setAttribute('y2', y); svg.querySelector('.knob').setAttribute('cx', x); svg.querySelector('.knob').setAttribute('cy', y); svg.querySelector('.deg').textContent = `${deg.toFixed(1)}°`; };
+        const snapTo = (deg) => (turnStep >= 1 ? Math.round(deg / turnStep) * turnStep : Math.round(deg * 10) / 10);
+        dial.addEventListener('pointerdown', (e) => { e.preventDefault(); dial.setPointerCapture(e.pointerId); drag = { from: bearing, start: angleAt(e), to: bearing }; });
+        dial.addEventListener('pointermove', (e) => { if (!drag) return; let d = angleAt(e) - drag.start; d = ((d + 540) % 360) - 180; drag.to = (drag.from + snapTo(d) + 360) % 360; shown(drag.to); live.hidden = false; live.textContent = `Turning ${Math.abs(snapTo(d)).toFixed(1)}° ${d < 0 ? 'anticlockwise' : 'clockwise'}; let go to place it`; });
+        const end = () => { if (!drag) return; const d = ((drag.to - drag.from + 540) % 360) - 180; drag = null; live.hidden = true; if (Math.abs(d) > 1e-6) turnAround(d); };
+        dial.addEventListener('pointerup', end);
+        dial.addEventListener('pointercancel', () => { drag = null; shown(bearing); live.hidden = true; });
+        dial.addEventListener('keydown', (e) => { const k = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (k) { e.preventDefault(); e.stopPropagation(); turnAround(k * turnStep); } });
+      }
+      const typedMove = { along: '', across: '' }, typedTurn = { by: '' };
+      const errMove = h('div', { class: 'tb-err', hidden: true, id: 'mt-move-err' }), errTurn = h('div', { class: 'tb-err', hidden: true, id: 'mt-turn-err' });
+      const inp = (id, label, obj, key) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', id, disabled: off, placeholder: '0', oninput: (e) => { obj[key] = e.target.value; } }));
+      const pivotChoices = [['corner', `The marked corner (${CORNER_NAMES[corner]})`], ['centre', 'The middle'], ['point', Array.isArray(around) ? 'The point you tapped' : 'A point on the map…']];
+      return h('div', { class: 'mt-box', id: 'mt-box' },
+        h('h3', {}, 'Move and turn'),
+        h('div', { class: 'mt-row' },
+          h('div', { class: 'mt-pad', role: 'group', 'aria-label': 'Move along the trial\'s own sides' },
+            h('span'), arrow('mt-up', 'M12 19V5M6 11l6-6 6 6', `Move ${step} m across the rows, away from row 1`, 0, 1), h('span'),
+            arrow('mt-left', 'M19 12H5M11 6l-6 6 6 6', `Move ${step} m along the rows, back towards column 1`, -1, 0), h('div', { class: 'mt-mid', 'aria-hidden': 'true' }, `${step} m`), arrow('mt-right', 'M5 12h14M13 6l6 6-6 6', `Move ${step} m along the rows, forward`, 1, 0),
+            h('span'), arrow('mt-down', 'M12 5v14M6 13l6 6 6-6', `Move ${step} m across the rows, towards row 1`, 0, -1), h('span')),
+          dial),
+        h('p', { class: 'muted mt-note' }, 'The arrows move the trial along its own rows and across them, whatever way it lies. The dial turns it.'),
+        chips('mt-step', 'Each arrow moves', [0.1, 0.5, 1, 5, 10], step, (v) => { step = v; }, 'm'),
+        chips('mt-turnstep', 'Each turn and the dial step', [0.1, 1, 5, 15, 90], turnStep, (v) => { turnStep = v; }, '°'),
+        h('div', { class: 'row mt-turns' },
+          h('button', { class: 'btn', id: 'mt-ccw', disabled: off, title: `Turn ${turnStep}° anticlockwise`, onclick: () => turnAround(-turnStep) }, `⟲ ${turnStep}°`),
+          h('button', { class: 'btn', id: 'mt-cw', disabled: off, title: `Turn ${turnStep}° clockwise`, onclick: () => turnAround(turnStep) }, `⟳ ${turnStep}°`)),
+        h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Turn around'), h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Turn around', id: 'mt-around' },
+          pivotChoices.map(([k, text]) => h('button', { class: 'chip', role: 'radio', 'data-key': k, 'aria-checked': String(k === 'point' ? Array.isArray(around) : around === k), disabled: off || (k === 'point' && st.rec.zone !== mapview.getZone()),
+            onclick: async () => {
+              if (k !== 'point') { around = k; draw(); return; }
+              const at = await (app.pickPoint ? app.pickPoint('Tap the point the trial should turn around.') : null);
+              if (at) around = at;
+              draw();
+            } }, text)))),
+        h('div', { class: 'tb-grid mt-typed' }, inp('mt-along', 'Along the rows (m)', typedMove, 'along'), inp('mt-across', 'Across the rows (m)', typedMove, 'across'),
+          h('button', { class: 'btn', id: 'mt-move', disabled: off, onclick: () => {
+            const a = number(typedMove.along || '0'), b = number(typedMove.across || '0');
+            errMove.hidden = a !== null && b !== null;
+            if (a === null || b === null) { errMove.textContent = 'Type numbers of metres, such as 2 or -0.5.'; return; }
+            if (a || b) moveOwn(a, b);
+          } }, 'Move'), errMove),
+        h('div', { class: 'tb-grid mt-typed' }, inp('mt-by', 'Turn by (°, + is clockwise)', typedTurn, 'by'),
+          h('button', { class: 'btn', id: 'mt-turn', disabled: off, onclick: () => {
+            const v = number(typedTurn.by);
+            errTurn.hidden = v !== null;
+            if (v === null) { errTurn.textContent = 'Type a number of degrees, such as 2.5 or -90.'; return; }
+            if (v) turnAround(v);
+          } }, 'Turn'), errTurn));
+    }
     const live = h('p', { class: 'note', id: 'pos-live', hidden: true });
     /** How much of the map this sheet hides: [top, right, bottom, left] in pixels. */
     function cover() {
@@ -486,7 +595,7 @@ export function setupTrials(app) {
     }
 
     const onKey = (e) => {
-      if (e.target.closest?.('input, textarea, select, [contenteditable]') || e.metaKey) return;
+      if (e.target.closest?.('input, textarea, select, [contenteditable], .mt-dial') || e.metaKey) return;
       if (e.key === 'Escape') { if (mapview.cancelDrag()) { e.preventDefault(); e.stopPropagation(); live.hidden = true; } return; }
       const st = state();
       if (!st || st.final || topSheet() !== sheet) return;
@@ -522,8 +631,10 @@ export function setupTrials(app) {
           : 'This trial is in another coordinate zone than the map, so it moves by typed numbers only.'),
         live,
         problemNote(fieldId, 'pos-problems'),
+        moveTurnBox(st),
+        h('h3', {}, 'Exact position'),
         h('div', { class: 'field' }, h('div', { class: 'lab' }, 'The numbers below are for this corner; turning pivots around it'),
-          h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Corner', id: 'pos-corner' }, CORNERS.map((c) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(c === corner), 'data-key': c, onclick: () => { corner = c; draw(); } }, CORNER_NAMES[c])))),
+          h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Corner', id: 'pos-corner' }, CORNERS.map((c) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(c === corner), 'data-key': c, onclick: () => { corner = c; if (around !== 'corner' && !Array.isArray(around)) around = 'corner'; draw(); } }, CORNER_NAMES[c])))),
         h('div', { class: 'tb-grid' },
           field('pos-e', 'East (m)', (rec.origin_e_mm / 1000).toFixed(3), (v) => ({ origin_e_mm: Math.round(v * 1000) }), 'Moved'),
           field('pos-n', 'North (m)', (rec.origin_n_mm / 1000).toFixed(3), (v) => ({ origin_n_mm: Math.round(v * 1000) }), 'Moved'),
@@ -942,5 +1053,5 @@ export function setupTrials(app) {
   /** The map reports what was done to the frame of the trial being moved. */
   const frame = { edit: (c) => active?.edit(c), pivot: (c) => active?.pivot(c), live: (c) => active?.live(c) };
 
-  return { stakeOut, stopStake, fitSheet, fillSheet, flightSheet, load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => saved, build };
+  return { stakeOut, stopStake, fitSheet, fillSheet, flightSheet, load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => mine(), withLegacy, build };
 }

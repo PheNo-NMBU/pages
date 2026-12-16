@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.45.0', date: '2026-12-16T11:00:00Z', items: [
+    { text: 'Move a trial with arrows along its own rows by a step or typed metres; turn it by dial or degrees around a corner, its middle or a point.', guide: 'place' },
+    { text: 'A history of who changed what (name under Settings); lock a season or a single layer, shown with a lock beside its name.', guide: 'tidy' },
+    { text: 'Save the workspace with its orthomosaics into a folder; their small levels go along, so another computer shows them at once.', guide: 'copy' },
+    { text: 'Measuring stays on: a right click ends one, and they stay on the map until cleared. Menus have pictures; colour by value is per field.', guide: 'place' },
+  ] },
   { version: '0.44.0', date: '2026-12-16T10:30:00Z', items: [
     { text: 'The ruler button only measures. Plots that fit, overlaps, go to coordinates, notes and printing have their own clipboard button.', guide: 'place' },
     { text: 'A right click on a row of the list opens a small menu right by it; hover a choice for what it does. The ⋯ keeps the full menu.', guide: 'tidy' },

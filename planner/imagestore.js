@@ -139,6 +139,44 @@ export const getImage = (id) => dbGet('images', id);
 /** Save a catalogue entry. What is only true while the page is open (status) is not saved. */
 export const saveImage = ({ status, ...rec }) => dbPut('images', rec);
 
+/**
+ * The small levels made for an image (meta.json and L<n>.bin), to carry to another computer with the picture.
+ * Empty when nothing was made: a file with its own small levels needs none.
+ * @returns {Promise<{name: string, file: File}[]>}
+ */
+export async function keptLevels(id) {
+  const out = [];
+  try {
+    const dir = await (await storeDir()).getDirectoryHandle(id);
+    for await (const [name, hd] of dir.entries()) if (hd.kind === 'file' && (name === 'meta.json' || /^L\d+\.bin$/.test(name))) out.push({ name, file: await hd.getFile() });
+  } catch { return []; }
+  return out.some((x) => x.name !== 'meta.json') ? out : [];
+}
+
+/**
+ * Take small levels made on another computer for this picture, so they need not be made again.
+ * @param files {{name: string, getFile: () => Promise<Blob>}[]} @param fits (meta) => true when they belong to this picture
+ * @returns the meta, or null when they do not fit or are incomplete (then nothing is kept)
+ */
+export async function importLevels(id, files, fits) {
+  const byName = new Map(files.map((f) => [f.name, f]));
+  let meta;
+  try { meta = JSON.parse(await (await byName.get('meta.json').getFile()).text()); } catch { return null; }
+  if (meta?.v !== 2 || !Array.isArray(meta.levels) || !fits(meta)) return null;
+  const need = meta.levels.filter((L) => L.from !== 'file').map((L) => `L${L.n}.bin`);
+  if (!need.length || need.some((n) => !byName.has(n))) return null;
+  const dir = await (await storeDir(true)).getDirectoryHandle(id, { create: true });
+  try {
+    for (const name of need) {
+      const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+      await (await byName.get(name).getFile()).stream().pipeTo(w);
+    }
+    const w = await (await dir.getFileHandle('meta.json', { create: true })).createWritable();
+    await w.write(JSON.stringify(meta)); await w.close();
+  } catch { try { await (await storeDir()).removeEntry(id, { recursive: true }); } catch { /* nothing to undo */ } return null; }
+  return meta;
+}
+
 /** Remove an image from the list and delete what was kept for it. The user's own file is not touched. */
 export async function removeImage(id) {
   try { await (await storeDir()).removeEntry(id, { recursive: true }); } catch { /* already gone */ }

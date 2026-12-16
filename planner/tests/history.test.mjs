@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { addToLog, describeChange, linesAbout, logCsv, SAME_WITHIN_MS } from '../history.js';
+
+const base = () => ({ groups: [{ id: 'g1', name: 'Season 2026', fields: ['a'] }], fields: { a: { id: 'a', name: 'Oats', visible: true, layers: [{ count: 4 }] } }, notes: [] });
+
+test('looks are not changes', () => {
+  const a = base(), b = { ...a, fields: { a: { ...a.fields.a, visible: false, style: { color: '#fff' } } } };
+  assert.deepEqual(describeChange(a, b), []);
+});
+
+test('names, moves, locks, shapes and removals are written down', () => {
+  const a = base();
+  const b = { ...a, groups: [{ ...a.groups[0], name: 'S 26', protected: true, fields: [] }, { id: 'g2', name: 'Old', fields: ['a'] }], fields: { a: { ...a.fields.a, name: 'Oats 2', layers: [{ count: 5 }] } } };
+  const lines = describeChange(a, b);
+  assert.ok(lines.includes('Renamed "Season 2026" to "S 26"'));
+  assert.ok(lines.includes('Locked "S 26" against changes'));
+  assert.ok(lines.includes('Made the season "Old"'));
+  assert.ok(lines.includes('Renamed "Oats" to "Oats 2"'));
+  assert.ok(lines.includes('Moved "Oats 2" from "Season 2026" to "Old"'));
+  const c = { ...a, fields: { a: { ...a.fields.a, layers: [{ count: 9 }] } } };
+  assert.deepEqual(describeChange(a, c), ['Changed "Oats"']);
+  const d = { ...a, groups: [{ ...a.groups[0], fields: [] }], fields: {} };
+  assert.deepEqual(describeChange(a, d), ['Removed "Oats"']);
+});
+
+test('the log keeps who and when, and one line for a quick repeat', () => {
+  const t0 = new Date('2026-12-16T10:00:00Z');
+  let ws = addToLog(base(), ['Changed "Oats"'], 'Kari', t0);
+  ws = addToLog(ws, ['Changed "Oats"'], 'Kari', new Date(t0.getTime() + 1000));
+  assert.equal(ws.log.length, 1);
+  ws = addToLog(ws, ['Changed "Oats"'], 'Per', new Date(t0.getTime() + 2000));
+  ws = addToLog(ws, ['Changed "Oats"'], 'Per', new Date(t0.getTime() + 2000 + SAME_WITHIN_MS + 1));
+  assert.equal(ws.log.length, 3);
+  assert.equal(addToLog(base(), ['x'], '').log[0].by, 'Someone');
+  assert.equal(linesAbout(ws, 'Oats')[0].by, 'Per');
+  assert.match(logCsv(ws), /^when,who,what\n2026-12-16 10:00,Kari,"Changed ""Oats"""/);
+});

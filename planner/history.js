@@ -1,0 +1,72 @@
+// Who changed what in a workspace: short lines kept in the workspace itself (ws.log), so they travel with
+// its file, its backup and the shared folder. Looking (showing, hiding, colours, the order) is not written down.
+// Pure: no DOM, no storage.
+
+export const LOG_MAX = 2000;
+export const SAME_WITHIN_MS = 2 * 60 * 1000;     // the same line by the same person this soon after is one change
+const NOBODY = 'Someone';
+
+const q = (name) => `"${name}"`;
+const strip = (f) => { if (!f) return ''; const { visible, off, style, category, edited, ...rest } = f; return JSON.stringify(rest); };
+
+/** What changed between two workspaces, as short lines ([] when only looks changed). */
+export function describeChange(prev, next) {
+  if (!prev || !next || prev === next) return [];
+  const out = [];
+  const pg = new Map(prev.groups.map((g) => [g.id, g])), ng = new Map(next.groups.map((g) => [g.id, g]));
+  const groupOf = (ws, id) => ws.groups.find((g) => g.fields.includes(id));
+  for (const g of next.groups) {
+    const was = pg.get(g.id);
+    if (!was) { out.push(`Made ${g.permanent ? 'the group' : 'the season'} ${q(g.name)}`); continue; }
+    if (was.name !== g.name) out.push(`Renamed ${q(was.name)} to ${q(g.name)}`);
+    if (!!was.protected !== !!g.protected) out.push(`${g.protected ? 'Locked' : 'Unlocked'} ${q(g.name)} against changes`);
+    if (!!was.locked !== !!g.locked) out.push(`${g.locked ? 'Fixed' : 'Freed'} the order of ${q(g.name)}`);
+  }
+  for (const g of prev.groups) if (!ng.has(g.id)) out.push(`Removed ${g.permanent ? 'the group' : 'the season'} ${q(g.name)}`);
+  for (const [id, f] of Object.entries(next.fields)) {
+    const was = prev.fields[id];
+    const g = groupOf(next, id);
+    if (!was) { out.push(`Added ${q(f.name)}${g ? ` to ${q(g.name)}` : ''}`); continue; }
+    if (was === f) continue;
+    if (was.name !== f.name) out.push(`Renamed ${q(was.name)} to ${q(f.name)}`);
+    if (!!was.protected !== !!f.protected) out.push(`${f.protected ? 'Locked' : 'Unlocked'} ${q(f.name)} against changes`);
+    const pgOf = groupOf(prev, id);
+    if (pgOf && g && pgOf.id !== g.id) out.push(`Moved ${q(f.name)} from ${q(pgOf.name)} to ${q(g.name)}`);
+    if (JSON.stringify(was.trial) !== JSON.stringify(f.trial)) out.push(`Changed the trial ${q(f.name)}`);
+    else if (was.name === f.name && !!was.protected === !!f.protected && strip(was) !== strip(f)) out.push(`Changed ${q(f.name)}`);
+    if (was.category !== f.category) out.push(`Gave ${q(f.name)} another category`);
+  }
+  for (const [id, f] of Object.entries(prev.fields)) if (!next.fields[id]) out.push(`Removed ${q(f.name)}`);
+  const pn = new Map((prev.notes || []).map((n) => [n.id, n])), nn = new Map((next.notes || []).map((n) => [n.id, n]));
+  for (const [id, n] of nn) { if (!pn.has(id)) out.push('Added a note'); else if (JSON.stringify(pn.get(id)) !== JSON.stringify(n)) out.push('Changed a note'); }
+  for (const id of pn.keys()) if (!nn.has(id)) out.push('Removed a note');
+  if (JSON.stringify((prev.guides || []).map((g) => g.coords || g)) !== JSON.stringify((next.guides || []).map((g) => g.coords || g))) out.push('Changed guide lines');
+  if (JSON.stringify(prev.designs || []) !== JSON.stringify(next.designs || [])) out.push('Changed the trial designs');
+  return [...new Set(out)];
+}
+
+/**
+ * The workspace with these lines written down.
+ * @param who the name of the person, or '' @param when Date
+ */
+export function addToLog(ws, lines, who, when = new Date()) {
+  if (!lines.length) return ws;
+  const by = String(who || '').trim() || NOBODY, at = when.toISOString();
+  let log = [...(ws.log || [])];
+  for (const what of lines) {
+    const last = log[log.length - 1];
+    if (last && last.by === by && last.what === what && when - new Date(last.at) < SAME_WITHIN_MS) { log[log.length - 1] = { ...last, at }; continue; }
+    log.push({ at, by, what });
+  }
+  if (log.length > LOG_MAX) log = log.slice(log.length - LOG_MAX);
+  return { ...ws, log };
+}
+
+/** Who last changed a layer, a season or anything whose name is in the line; newest first. */
+export const linesAbout = (ws, name) => (ws.log || []).filter((e) => e.what.includes(`"${name}"`)).reverse();
+
+/** The log as CSV: when, who, what. */
+export function logCsv(ws) {
+  const cell = (s) => (/[",\n]/.test(s) ? `"${String(s).replace(/"/g, '""')}"` : String(s));
+  return ['when,who,what', ...(ws.log || []).map((e) => [e.at.slice(0, 16).replace('T', ' '), e.by, e.what].map(cell).join(','))].join('\n');
+}

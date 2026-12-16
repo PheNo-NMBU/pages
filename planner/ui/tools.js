@@ -30,34 +30,60 @@ export function setupTools(app) {
     mapview.stopMode();
     mapview.setMarks([]);
     bar.hidden = true;
+    if (typeof keep === 'function') keep(measured);       // the measurements stay, with a way to clear them
   }
   const begin = (name) => { app.closeLayerSheet(); stop(); running = name; };
-  const gaveUp = () => { if (running) { running = ''; bar.hidden = true; mapview.setMarks([]); } };      // another tool or mode took the map
+  const gaveUp = () => { if (running) { running = ''; bar.hidden = true; mapview.setMarks([]); keep(measured); } };      // another tool or mode took the map
   // looked at before a sheet takes the key: Escape with a sheet open closes only the sheet
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !bar.hidden && !document.querySelector('.sheet')) stop(); }, true);
 
   const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch { toast('This browser did not allow copying. Select the text and copy it by hand.', 'warn'); } };
 
-  /** Measure along tapped points; with `area` the ground they enclose as well. */
+  // finished measurements: they stay on the map, also after Done and while other work goes on, until cleared
+  let measured = [];
+  const chip = h('div', { class: 'measurechip', id: 'measure-chip', hidden: true });
+  document.body.append(chip);
+  function keep(list) {
+    measured = list;
+    mapview.setKept(measured);
+    chip.hidden = !measured.length || running === 'measure';
+    chip.replaceChildren(h('span', {}, `${measured.length} measurement${measured.length === 1 ? '' : 's'} on the map`),
+      h('button', { class: 'btn small', id: 'measure-more', title: 'Measure more', onclick: () => measure(measured.at(-1)?.kind === 'area') }, 'More'),
+      h('button', { class: 'btn small', id: 'measure-clear', title: 'Take the measurements off the map', onclick: () => keep([]) }, 'Clear'));
+  }
+  const clearMeasured = () => keep([]);
+
+  /**
+   * Measure along tapped points; with `area` the ground they enclose as well. A right click (or Finish) ends one measurement
+   * at the last point; the tool stays on for the next, and every finished one stays on the map until cleared.
+   */
   function measure(area = false) {
     begin('measure');
+    chip.hidden = true;
+    let last = '';
+    const kindButtons = () => [
+      h('button', { class: `btn small${area ? '' : ' primary'}`, id: 'tool-line', 'aria-pressed': String(!area), onclick: () => { area = false; start(); } }, 'Distance'),
+      h('button', { class: `btn small${area ? ' primary' : ''}`, id: 'tool-area', 'aria-pressed': String(area), onclick: () => { area = true; start(); } }, 'Area')];
     const start = () => {
       mapview.setMarks([]);
       const tell = (n, kind) => {
         const pts = mapview.shapePoints(), caught = n && SNAP_NAMES[kind] ? `Caught: ${SNAP_NAMES[kind]}. ` : '';
-        show(n === 0 ? `Measure ${area ? 'an area: tap its corners' : 'a distance: tap its points'}. Points catch on corners, ends and lines.` : `${caught}${U.measureLine(pts, area)}${n === 1 ? ' Tap the next point.' : ''}`, [
+        show(n === 0 ? `${last ? `Measured: ${last}. ` : ''}Measure ${area ? 'an area: tap its corners' : 'a distance: tap its points'}; a right click ends it.` : `${caught}${U.measureLine(pts, area)}${n === 1 ? ' Tap the next point.' : ' Right click or Finish ends it.'}`, [
+          ...(n ? [] : kindButtons()),
           snapButton(),
           n ? h('button', { class: 'btn small', id: 'tool-undo', onclick: () => mapview.shapeUndo() }, 'Undo') : null,
-          n >= (area ? 3 : 2) ? h('button', { class: 'btn small primary', id: 'tool-finish', onclick: () => mapview.shapeFinish() }, 'Finish') : null]);
+          n >= (area ? 3 : 2) ? h('button', { class: 'btn small primary', id: 'tool-finish', onclick: () => mapview.shapeFinish() }, 'Finish') : null,
+          !n && last ? h('button', { class: 'btn small', id: 'tool-copy', onclick: () => copy(last) }, 'Copy') : null,
+          !n && measured.length ? h('button', { class: 'btn small', id: 'tool-clear', title: 'Take the measurements off the map', onclick: () => { keep([]); last = ''; tell(0, ''); } }, `Clear ${measured.length}`) : null]);
       };
       tell(0, '');
       mapview.startShape({ kind: area ? 'plots' : 'lines', onChange: (n, _s, kind) => tell(n, kind), onCancel: gaveUp,
         onDone: (pts) => {
           const m = U.measure(pts, area), text = area ? `${U.areaText(m.area)}, ${U.lengthText(m.around)} around` : U.lengthText(m.length);
-          mapview.setMarks([{ kind: area ? 'area' : 'line', coords: pts, text: area ? U.areaText(m.area).split(' (')[0] : text }]);
-          show(`Measured: ${text}${!area && pts.length === 2 ? `, direction ${Math.round(m.last.bearing)}° (${U.compass(m.last.bearing)})` : ''}.`, [
-            h('button', { class: 'btn small', id: 'tool-copy', onclick: () => copy(text) }, 'Copy'),
-            h('button', { class: 'btn small', id: 'tool-again', onclick: () => { running = 'measure'; start(); } }, 'Again')]);
+          last = `${text}${!area && pts.length === 2 ? `, direction ${Math.round(m.last.bearing)}° (${U.compass(m.last.bearing)})` : ''}`;
+          keep([...measured, { kind: area ? 'area' : 'line', coords: pts, text: area ? U.areaText(m.area).split(' (')[0] : text }]);
+          running = 'measure';
+          start();          // the tool stays on: the next tap starts the next measurement
         } });
     };
     start();
@@ -295,5 +321,5 @@ export function setupTools(app) {
     else if (key) app.runTool?.(key);
   }
 
-  return { menu, planMenu, measure, coordinates, goTo, shiftImage, unshiftImage, buffer, overlaps, budget, sown, stop, busy: () => !!running, show, begin, gaveUp, snapButton, done: () => { running = ''; bar.hidden = true; } };
+  return { clearMeasured, measured: () => measured.length, menu, planMenu, measure, coordinates, goTo, shiftImage, unshiftImage, buffer, overlaps, budget, sown, stop, busy: () => !!running, show, begin, gaveUp, snapButton, done: () => { running = ''; bar.hidden = true; } };
 }

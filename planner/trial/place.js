@@ -119,3 +119,18 @@ export function alignToTwoLines(t, line1, line2, toward = null) {
   const turn = norm(d2 - d1), angle = norm(d1), corner = turn >= 0 ? 'bl' : 'tl';
   return { trial: place(t, cross, angle, corner), corner, position: cross, angle, skew: Math.abs(Math.abs(turn) - 90) };
 }
+
+/**
+ * The trial's own directions from its corners: along the rows (row 1 from column 1 on), across them (from row 1 on),
+ * each a unit vector, and the middle of the plot grid. Lets the user move it "2 m along the rows" whatever its bearing.
+ */
+export function axesOf(c) {
+  const unit = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
+  return { along: unit(c.bl, c.br), across: unit(c.bl, c.tl), centre: [(c.bl[0] + c.tr[0]) / 2, (c.bl[1] + c.tr[1]) / 2] };
+}
+
+/** Where a point goes when it is turned clockwise (as seen on a map with north up) by `deg` around `pivot`. */
+export function turnPoint(p, pivotAt, deg) {
+  const r = (deg * Math.PI) / 180, cs = Math.cos(r), sn = Math.sin(r), dx = p[0] - pivotAt[0], dy = p[1] - pivotAt[1];
+  return [pivotAt[0] + dx * cs + dy * sn, pivotAt[1] - dx * sn + dy * cs];
+}

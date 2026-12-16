@@ -123,6 +123,33 @@ with server() as base, browser() as b:
         page.wait_for_function("([id, e]) => planner.store.get().ws.fields[id].trial.record.origin_e_mm === e", arg=[fid, r0['origin_e_mm']])
         versions = page.evaluate("id => planner.store.get().ws.fields[id].trial.versions.map(v => v.what)", fid)
         assert len(versions) == 5 and versions[-1] == 'Undo', versions
+        # move and turn: arrows along the trial's own sides by a step, turning around its middle, the dial
+        CENTRE = "id => { const fs = planner.shapes()[id][0].features.filter(f => !f.removed); let e = 0, n = 0, k = 0; for (const f of fs) for (const c of f.coords.slice(0, 4)) { e += c[0]; n += c[1]; k++; } return [e / k, n / k]; }"
+        page.click('#mt-step [data-key="5"]')
+        before, m0 = record(page, fid), page.evaluate(CENTRE, fid)
+        page.click('#mt-right')
+        page.wait_for_function("([id, e]) => planner.store.get().ws.fields[id].trial.record.origin_e_mm !== e", arg=[fid, before['origin_e_mm']])
+        page.wait_for_timeout(200)
+        after, m1 = record(page, fid), page.evaluate(CENTRE, fid)
+        moved = ((m1[0] - m0[0]) ** 2 + (m1[1] - m0[1]) ** 2) ** 0.5
+        assert abs(moved - 5) < 0.005 and after['bearing_udeg'] == before['bearing_udeg'], (m0, m1)
+        page.fill('#mt-along', '-5')
+        page.click('#mt-move')
+        page.wait_for_function(f"([id, m]) => {{ const c = ({CENTRE})(id); return Math.hypot(c[0] - m[0], c[1] - m[1]) < 0.005; }}", arg=[fid, m0])
+        page.click('#mt-around [data-key="centre"]')
+        MIDDLE = "() => { const c = planner.mapview.debug().frame.corners; return [(c.bl[0] + c.tr[0]) / 2, (c.bl[1] + c.tr[1]) / 2]; }"
+        c0 = page.evaluate(MIDDLE)
+        page.click('#mt-turnstep [data-key="15"]')
+        page.click('#mt-cw')
+        page.wait_for_function("([id, b]) => planner.store.get().ws.fields[id].trial.record.bearing_udeg === b", arg=[fid, (before['bearing_udeg'] + 15000000) % 360000000])
+        page.wait_for_timeout(200)
+        c1 = page.evaluate(MIDDLE)
+        assert abs(c0[0] - c1[0]) < 0.02 and abs(c0[1] - c1[1]) < 0.02, ('turning around the middle keeps the middle', c0, c1)
+        page.focus('#mt-dial')
+        page.keyboard.press('ArrowLeft')
+        page.wait_for_function("([id, b]) => planner.store.get().ws.fields[id].trial.record.bearing_udeg === b", arg=[fid, before['bearing_udeg']])
+        page.wait_for_timeout(300)
+        shot(page, f'trial-move-turn-{device}')
         page.click('.sheet [aria-label="Close"]')
 
         print('on the map: drag inside the frame to move, a corner to turn, keys to nudge', flush=True) if TRACE else None
@@ -628,6 +655,21 @@ with server() as base, browser() as b:
         page.wait_for_function("window.planner && planner.store.get().ready")
         page.wait_for_function("id => planner.mapview.debug().vectors.some(v => v.key === id + ':0' && v.n === 40)", arg=fid)
         assert page.evaluate("planner.trials.designs().length") == 1
+        assert page.evaluate("(planner.store.get().ws.designs || []).length") == 1, 'saved designs live in the workspace'
+        # a deleted design goes to the bin and comes back from there
+        page.evaluate("() => { planner.trials.openBuilder(); }")
+        page.wait_for_selector('#tb-more')
+        if page.is_visible('#tb-designs [aria-label^="Delete the design"]'):        # the gallery of cards is not shown on a phone
+            page.click('#tb-designs [aria-label^="Delete the design"]')
+            page.click('#confirm-yes')
+            page.wait_for_function("planner.trials.designs().length === 0 && planner.store.get().ws.designBin.length === 1")
+            page.click('#tb-more')
+            page.click('.choice[data-key="bin"]')
+            page.click('.choice >> nth=0')
+            page.wait_for_function("planner.trials.designs().length === 1 && planner.store.get().ws.designBin.length === 0")
+        while page.locator('.sheet').count():
+            page.keyboard.press('Escape')
+            page.wait_for_timeout(80)
 
         print('plot data: pasted cells set rows and columns; a seeder file brings its sizes', flush=True) if TRACE else None
         # plot data: pasted cells set rows and columns; a seeder file brings its sizes

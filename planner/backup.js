@@ -6,6 +6,7 @@ import { parseWorkspace, serializeWorkspace } from './model.js';
 export const BACKUP_SCHEMA = 'planner-backup';
 export const BACKUP_FILE = 'planner-backup.json';
 export const IMAGE_DIR = 'images';
+export const LEVELS_DIR = 'prepared';     // inside IMAGE_DIR: one folder per picture, named like it, with the small levels made for it
 
 /** A file name that is free in the folder: 'field.tif', 'field (2).tif'. */
 export function freeFileName(used, name) {

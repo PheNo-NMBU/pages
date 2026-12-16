@@ -138,19 +138,15 @@ with server() as url, browser() as b:
         assert page.evaluate("window.planner.store.get().ws.groups[0].style.mode") == 'one', 'the other season is untouched'
         # line types for outlines, lines and AB lines; AB lines get a colour apart from the plots, or a chosen one
         G1 = "window.planner.store.get().ws.groups[1].style"
-        assert page.inner_text('#ab-dash') == 'Dashed' and page.get_attribute('#ab-auto', 'aria-pressed') == 'true'
+        assert page.get_attribute('#ab-dash [aria-checked="true"]', 'data-key') == 'dashed' and page.locator('#ab-dash .lsample svg line').count() >= 7 and page.get_attribute('#ab-auto', 'aria-pressed') == 'true'
         ab_stroke = page.get_attribute('#style-preview-ab', 'stroke')
         assert ab_stroke.lower() != '#c2185b' and 'stroke-dasharray' in page.evaluate("document.querySelector('#style-preview-ab').outerHTML")
-        page.click('#polygon-dash')
-        assert page.locator('.choice').count() >= 7
-        page.click('.choice[data-key="dotted"]')
+        page.click('#polygon-dash [data-key="dotted"]')
         page.wait_for_function(f"{G1}.polygon.dash === 'dotted'")
         assert 'stroke-linecap="round"' in page.inner_html('#style-preview')
-        page.click('#line-dash')
-        page.click('.choice[data-key="dashdot"]')
+        page.click('#line-dash [data-key="dashdot"]')
         page.wait_for_function(f"{G1}.line.dash === 'dashdot'")
-        page.click('#ab-dash')
-        page.click('.choice[data-key="long"]')
+        page.click('#ab-dash [data-key="long"]')
         page.wait_for_function(f"{G1}.ab.dash === 'long'")
         page.click('#ab-auto')
         page.wait_for_selector('.sheet [aria-label="AB line colour"]')
@@ -179,8 +175,7 @@ with server() as url, browser() as b:
         page.click('.choice >> text=Dotted map')
         page.click('.choice[data-key="all"]')
         page.wait_for_function(f"{G1}.polygon.dash === 'dotted' && {G1}.mode === 'separate' && {G1}.ab.color === '#1565c0' && {G1}.label.source === 'attr:name' && {G1}.polygon.fill === false")
-        page.click('#style-presets')
-        page.click('.choice[data-key="use:builtin:outline"]')
+        page.click('#style-preset-row [data-preset="builtin:outline"]')      # the presets sit in plain sight at the top
         page.wait_for_function(f"{G1}.polygon.width === 3 && {G1}.polygon.fill === false && {G1}.polygon.dash === 'solid'")
         page.click('#style-presets')
         page.click('.choice >> text=Dotted map')
@@ -435,6 +430,25 @@ with server() as url, browser() as b:
             page.click('.choice[data-key="toggle"]')
             page.wait_for_function("id => !(window.planner.store.get().ws.fields[id].off || []).includes(1)", arg=multi)
             P = panel(page, device)
+            # a layer inside: one click flies to it, the next selects it; a double click opens its table, and a second table takes the place of the first
+            page.click(f'{P} .prow.sub2[data-field="{multi}"][data-layer="0"] [data-act="fl-table"]')
+            page.wait_for_timeout(600)
+            assert page.locator('#at-wrap').count() == 0 and page.evaluate("window.planner.mapview.debug().picked") == 0, 'the first click only flies there'
+            P = panel(page, device)
+            page.click(f'{P} .prow.sub2[data-field="{multi}"][data-layer="0"] [data-act="fl-table"]')
+            page.wait_for_function("window.planner.mapview.debug().picked > 0")
+            page.wait_for_timeout(500)
+            assert page.locator('#at-wrap').count() == 0, 'clicks open no table'
+            P = panel(page, device)
+            page.dblclick(f'{P} .prow.sub2[data-field="{multi}"][data-layer="0"] [data-act="fl-table"]')
+            page.wait_for_selector('#at-wrap')
+            if device != 'phone':
+                page.dblclick(f'{P} .prow.sub2[data-field="{multi}"][data-layer="1"] [data-act="fl-table"]')
+                page.wait_for_function("document.querySelector('.sheet .sheet-title, .sheet h2')?.textContent.length > 0")
+                page.wait_for_timeout(400)
+                assert page.locator('#at-wrap').count() == 1, 'one table at a time'
+            close_sheets(page)
+            P = panel(page, device)
         page.click(f'{P} .prow[data-field="{fid0}"] [data-act="f-menu"]')
         page.click('.choice[data-key="rename"]')
         old_name = page.input_value('#name-input')
@@ -642,7 +656,8 @@ with server() as url, browser() as b:
         page.click('.sheet .choice[data-key="protect"]')
         page.wait_for_function(f"window.planner.store.get().ws.groups.find(g => g.id === '{pg['id']}').protected === true")
         P = panel(page, device)
-        assert 'Protected' in page.inner_text(f'{P} .prow[data-group="{pg["id"]}"]')
+        assert page.locator(f'{P} .prow[data-group="{pg["id"]}"] .mark.lock').count() == 1, 'a lock beside the name'
+        assert 'Locked against changes' in page.get_attribute(f'{P} .prow[data-group="{pg["id"]}"] .mark.lock', 'title')
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
         old_name = page.evaluate(f"window.planner.store.get().ws.fields['{pg['f']}'].name")
         page.click(f'{P} [data-act="f-menu"][data-id="{pg["f"]}"]')
@@ -672,10 +687,17 @@ with server() as url, browser() as b:
 
         # the layers inside a field: opened in the list, one of them switched off on its own
         P = panel(page, device)
-        if page.evaluate("window.planner.store.get().ws.groups.some(g => window.planner.store.get().expanded.has(g.id))"):
-            page.click(f'{P} [data-act="expand-all"]')
-            page.wait_for_function("window.planner.store.get().expanded.size === 0")
-        page.click(f'{P} [data-act="expand-all"]')
+        # each section has icons to open and close all of its groups
+        for sec in ('seasons', 'permanent'):
+            if page.locator(f'{P} [data-act="sec-close"][data-id="{sec}"]:not([disabled])').count():
+                page.click(f'{P} [data-act="sec-close"][data-id="{sec}"]')
+                P = panel(page, device)
+        page.wait_for_function("window.planner.store.get().expanded.size === 0")
+        assert 'Open all seasons' in page.get_attribute(f'{P} [data-act="sec-open"][data-id="seasons"]', 'title')
+        for sec in ('seasons', 'permanent'):
+            if page.locator(f'{P} [data-act="sec-open"][data-id="{sec}"]').count():
+                page.click(f'{P} [data-act="sec-open"][data-id="{sec}"]')
+                P = panel(page, device)
         page.wait_for_function("window.planner.store.get().expanded.size === window.planner.store.get().ws.groups.length")
         P = panel(page, device)
         two = page.evaluate("Object.values(window.planner.store.get().ws.fields).find(f => !f.trial && f.layers.length > 1 && f.layers[1].kind === 'ab').id")
@@ -908,11 +930,20 @@ with server() as url, browser() as b:
         assert '90°' in t or '89°' in t or '91°' in t, t
         page.click('#tool-finish')
         page.wait_for_function("document.querySelector('#toolbar-text').textContent.startsWith('Measured')")
-        assert page.evaluate("window.planner.mapview.marks()") == 1
+        assert page.evaluate("window.planner.mapview.kept()") == 1
+        assert (page.evaluate(f"{DEBUG}.mode") or '').startswith('shape'), 'the tool stays on for the next measurement'
+        # the next one, ended by a right click at the last point
+        page.mouse.click(*at(0.4, 0.82))
+        page.wait_for_timeout(350)
+        page.mouse.click(*at(0.55, 0.82))
+        page.wait_for_timeout(350)
+        page.mouse.click(*at(0.55, 0.82), button='right')
+        page.wait_for_function("window.planner.mapview.kept() === 2")
         page.wait_for_timeout(200)
         shot(page, f'{device}-measure')
         page.click('#tool-done')
         assert page.is_hidden('#toolbar') and page.evaluate("window.planner.mapview.marks()") == 0 and page.evaluate(f"{DEBUG}.mode") is None
+        assert page.evaluate("window.planner.mapview.kept()") == 2 and page.is_visible('#measure-chip'), 'the measurements stay until cleared'
         page.evaluate("window.planner.tools.measure(true)")
         for fx, fy in [(0.4, 0.7), (0.6, 0.7), (0.6, 0.8)]:
             page.mouse.click(*at(fx, fy))
@@ -923,6 +954,8 @@ with server() as url, browser() as b:
         assert 'm²' in page.inner_text('#toolbar-text')
         page.keyboard.press('Escape')
         page.wait_for_function("document.querySelector('#toolbar').hidden")
+        page.click('#measure-clear')
+        assert page.evaluate("window.planner.mapview.kept()") == 0 and page.is_hidden('#measure-chip')
         page.evaluate("window.planner.tools.coordinates()")
         page.mouse.click(*at(0.5, 0.75))
         page.wait_for_selector('#tool-details')

@@ -17,9 +17,11 @@ export function setupTable(app) {
   const { S, toast, ask, nameSheet, confirmSheet, mapview } = app;
 
   /** @param {string} fieldId @param {number} n which layer of the field @param {{row?: number}} start a row to mark at once */
+  let current = null;        // one layer table at a time: a new one takes the place of the open one
   function open(fieldId, n = 0, start = {}) {
     const field0 = S().ws.fields[fieldId];
     if (!field0 || !field0.layers[n]) return null;
+    if (current && document.contains(current.el)) current.close();
     const trial = !!field0.trial;
     let filter = '', shown = PAGE, marked = start.row ?? null;
     const ticked = new Set();
@@ -36,6 +38,7 @@ export function setupTable(app) {
       h('div', { class: 'at-bar' }, search, ruleBtn, trial ? null : addBtn, showBtn, fillBtn, moveBtn, copyBtn, count),
       trial ? h('p', { class: 'muted' }, 'A trial\'s table is worked out from its design. Labels and plot data are changed under "Labels and kinds of plot" and "Change the design" in the trial\'s menu.') : null,
       wrap), onClose: () => mapview.setPicked(null) });
+    current = sheet;
     // docked along the bottom, so the map above stays in view and can be used while the table is open
     sheet.el.classList.add('dock');
     sheet.el.parentElement.classList.add('dockwrap');

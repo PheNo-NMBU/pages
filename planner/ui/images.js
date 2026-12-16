@@ -12,7 +12,7 @@ import { TiffError, openTiff } from '../tiff.js';
 import { fileReader } from '../blocks.js';
 import { planLevels } from '../pyramid.js';
 import { conversionName, datumOf, zoneFor, zoneName } from '../crs.js';
-import { canRemember, copyImage, findSource, fingerprint, keepStorage, keptCopy, keptVersion, listImages, openTiles, prepareImage, removeCopy,
+import { canRemember, copyImage, findSource, fingerprint, importLevels, keepStorage, keptCopy, keptLevels, keptVersion, listImages, openTiles, prepareImage, removeCopy,
   removeImage, saveImage, moved, sortedImages, storageEstimate, unlockSource } from '../imagestore.js';
 
 const BYTES_PER_PIXEL = 0.5;      // measured size of a kept small level, per pixel of it
@@ -80,6 +80,9 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     }
   }
   const addFiles = (files, forId = null) => add(files.map((file) => ({ file })), forId);
+  // small levels made on another computer, offered by a backup or a shared folder: 'name|size' -> files
+  const offered = new Map();
+  const offerLevels = (list) => { for (const x of list) offered.set(`${x.name.toLowerCase()}|${x.size}`, x.files); };
 
   function fromInput(e) {
     const files = [...e.target.files];
@@ -129,6 +132,15 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       return rec;
     };
 
+    const carried = toMake.length && offered.get(`${file.name.toLowerCase()}|${file.size}`);
+    if (carried) {     // made once on another computer and carried here with the picture: nothing to make again
+      const meta = await importLevels(id, carried, (m) => m.width === tiff.width && m.height === tiff.height && m.levels.length === plan.length);
+      if (meta) {
+        await finish({ width: tiff.width, height: tiff.height, geo: tiff.geo, bytes: meta.bytes || 0, inFile: plan.filter((L) => L.from === 'file').length - 1, made: toMake.length, ms: 0, notes: tiff.notes });
+        toast(`${file.name} is on the map: its small levels came along from the other computer, so nothing was made again.${laterHint(handle)}`);
+        return;
+      }
+    }
     if (!toMake.length) {       // the file carries its own small levels: nothing to make, nothing to wait for
       const done = await prepareImage(file, id).promise;
       await finish(done);
@@ -537,5 +549,5 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     await setOrder(list);
   }
 
-  return { tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
+  return { keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
 }

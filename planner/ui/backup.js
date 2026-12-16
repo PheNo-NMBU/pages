@@ -43,6 +43,21 @@ export function setupBackup(app) {
     return { name, copied, skipped };
   }
 
+  /** The small levels made for a picture go along into images/prepared/<file name>/, so another computer need not make them again. */
+  async function copyLevels(imgDir, target, rec, fresh) {
+    const files = await images.keptLevels(rec.id);
+    if (!files.length) return;
+    const dir = await (await imgDir.getDirectoryHandle(B.LEVELS_DIR, { create: true })).getDirectoryHandle(target, { create: true });
+    const meta = files.find((f) => f.name === 'meta.json');
+    if (fresh) {
+      try { if ((await (await dir.getFileHandle('meta.json')).getFile()).size === meta.file.size) return; } catch { /* not there yet */ }
+    }
+    try {
+      // meta.json last: a half-copied set is never taken for a whole one
+      for (const f of [...files.filter((x) => x !== meta), meta]) await f.file.stream().pipeTo(await (await dir.getFileHandle(f.name, { create: true })).createWritable());
+    } catch { /* the picture itself still goes; the other computer makes the levels then */ }
+  }
+
   /**
    * Copy the picture files as they are into `images/` of a folder.
    * @param fresh true: a file of the same name and size that lies there already is left as it is
@@ -55,8 +70,9 @@ export function setupBackup(app) {
     for (let i = 0; i < recs.length; i++) {
       const target = list[i].file.split('/').pop();
       if (fresh) {
-        try { if ((await (await imgDir.getFileHandle(target)).getFile()).size === recs[i].size) { same++; continue; } } catch { /* not there yet */ }
+        try { if ((await (await imgDir.getFileHandle(target)).getFile()).size === recs[i].size) { same++; await copyLevels(imgDir, target, recs[i], true); continue; } } catch { /* not there yet */ }
       }
+      await copyLevels(imgDir, target, recs[i], fresh);
       const file = await images.fileOf(recs[i].id);
       if (!file) { skipped.push(recs[i].name); continue; }
       const w = await (await imgDir.getFileHandle(target, { create: true })).createWritable();
@@ -165,6 +181,8 @@ export function setupBackup(app) {
     await app.restoreWorkspace(parsed);
     app.applyPrefs(parsed.prefs);
     const pictures = entries.filter((e) => e !== main && /\.tiff?$/i.test(e.name));
+    // small levels that came along: offered by the name and size of the picture they were made for
+    if (entries.levels?.length) images.offerLevels(entries.levels.flatMap((l) => pictures.filter((p) => p.name === l.name).map((p) => ({ name: p.name, size: p.size, files: l.files }))));
     const matched = B.matchImages(parsed.images, pictures), missing = matched.missing;
     const here = new Set(S().images.map((r) => `${String(r.name).toLowerCase()}|${r.size}`));
     const found = matched.found.filter((x) => !here.has(`${String(x.saved.name).toLowerCase()}|${x.saved.size}`));     // a picture that is listed here already is not added twice
@@ -198,10 +216,22 @@ export function setupBackup(app) {
       dir = inner.hd; items = await list(dir);
     }
     const out = [];
+    out.levels = [];
     const add = async (x) => { const f = await x.hd.getFile(); out.push({ name: x.name, size: f.size, getFile: async () => f, handle: x.hd }); };
     for (const x of items) {
       if (x.hd.kind === 'file') await add(x);
-      else if (x.name === B.IMAGE_DIR) for (const y of await list(x.hd)) if (y.hd.kind === 'file') await add(y);
+      else if (x.name === B.IMAGE_DIR) {
+        for (const y of await list(x.hd)) {
+          if (y.hd.kind === 'file') await add(y);
+          else if (y.name === B.LEVELS_DIR) {
+            for (const z of await list(y.hd)) {
+              if (z.hd.kind !== 'directory') continue;
+              const files = (await list(z.hd)).filter((q) => q.hd.kind === 'file').map((q) => ({ name: q.name, getFile: () => q.hd.getFile() }));
+              if (files.some((q) => q.name === 'meta.json')) out.levels.push({ name: z.name, files });
+            }
+          }
+        }
+      }
     }
     return out;
   }

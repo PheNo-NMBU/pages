@@ -39,6 +39,8 @@ import { setupNotes } from './notes.js';
 import { setupPrint } from './print.js';
 import { lastPressed, pickColour } from './swatches.js';
 import { popMenu } from './popmenu.js';
+import { iconFor } from './menuicons.js';
+import * as H from '../history.js';
 import { noteTitle } from '../notes.js';
 import { DRAWN_SOURCE } from '../drawing.js';
 import * as D from '../drawing.js';
@@ -80,11 +82,12 @@ function fmtBytes(n) {
   return `${Math.max(1, Math.round(n / 1e3))} kB`;
 }
 
-function toast(text, kind = '', stay = kind === 'bad') {
+/** A short message at the bottom. Every message goes by itself (a problem after 15 seconds), unless `stay`; ✕ takes it away at once. */
+function toast(text, kind = '', stay = false) {
   const el = h('div', { class: `toast ${kind}`, role: kind === 'bad' ? 'alert' : 'status' }, h('span', {}, text),
     h('button', { class: 'iconbtn', 'aria-label': 'Dismiss', onclick: () => el.remove() }, '✕'));
   $('#toasts').append(el);
-  if (!stay) setTimeout(() => el.remove(), kind === 'warn' ? 9000 : 4500);
+  if (!stay) setTimeout(() => el.remove(), kind === 'bad' ? 15000 : kind === 'warn' ? 9000 : 4500);
   return el;
 }
 
@@ -96,9 +99,9 @@ function ask(title, options, value = '') {
   return new Promise((resolve) => {
     let picked = null;
     const sheet = openSheet({ title, onClose: () => resolve(picked),
-      body: h('div', {}, options.map((o) => (o.head ? h('div', { class: 'choicehead', role: 'presentation' }, o.head) : h('button', { class: `choice${o.danger ? ' danger' : ''}`, 'data-key': o.key, role: 'menuitem',
+      body: h('div', { class: options.some((o) => iconFor(o)) ? 'choices iconic' : 'choices' }, options.map((o) => (o.head ? h('div', { class: 'choicehead', role: 'presentation' }, o.head) : h('button', { class: `choice${o.danger ? ' danger' : ''}`, 'data-key': o.key, role: 'menuitem',
         'aria-checked': value && o.key === value ? 'true' : null,
-        onclick: () => { picked = o.key; sheet.close(); } }, h('span', {}, h('div', {}, o.label), o.sub ? h('div', { class: 'sub' }, o.sub) : null))))) });
+        onclick: () => { picked = o.key; sheet.close(); } }, iconFor(o) ? h('span', { class: 'cicon', html: iconFor(o) }) : null, h('span', {}, h('div', {}, o.label), o.sub ? h('div', { class: 'sub' }, o.sub) : null))))) });
   });
 }
 
@@ -134,14 +137,22 @@ let protectedTold = 0;
 function tellProtected(name) {
   if (Date.now() - protectedTold < 1500) return;
   protectedTold = Date.now();
-  toast(`"${name}" is protected from changes. Open its menu and choose "Allow changes again" first.`, 'warn');
+  toast(`"${name}" is locked: protected from changes. Open its menu and choose "Allow changes again" first.`, 'warn');
 }
 /** The name of the protected season a field is in, or ''. */
-const protectedName = (fieldId) => { const g = M.groupOfField(S().ws, fieldId); return g?.protected ? g.name : ''; };
+const protectedName = (fieldId) => { const f = S().ws.fields[fieldId]; if (f?.protected) return f.name; const g = M.groupOfField(S().ws, fieldId); return g?.protected ? g.name : ''; };
 /** Put a changed workspace in place. Returns false, and says why, when the change would touch a protected season. */
+// the name changes are written down under (kept on this device only)
+const myName = () => String(loadPref('me', '') || '');
 function setWs(ws, { style = false, force = false } = {}) {
   const hit = force ? '' : M.protectedChange(S().ws, ws);
   if (hit) { tellProtected(hit); return false; }
+  if (!force && S().ready) {        // opening a file or a backup is not a change by this person
+    const lines = H.describeChange(S().ws, ws);
+    if (lines.length) {
+      ws = H.addToLog(ws, lines, myName());
+    }
+  }
   store.set({ ws, styleVersion: S().styleVersion + (style ? 1 : 0) });
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => dbPut('kv', { id: 'workspace', value: S().ws }).catch(() => toast('Could not save the workspace in this browser.', 'bad')), 400);
@@ -229,6 +240,7 @@ async function importLayerFiles(picked) {
         if (ext === 'shp') parsed = parseShapefile(file.set, base);
         else {
           const text = new TextDecoder().decode(file.bytes);
+          if (ext !== 'kml' && ext !== 'gpx' && text.includes('"planner-backup"')) { await backup.restore([{ name: file.name || name, size: file.bytes.length, getFile: async () => new File([file.bytes], name) }]); continue; }
           if (ext !== 'kml' && ext !== 'gpx' && text.includes(`"${M.WORKSPACE_SCHEMA}"`)) { await openWorkspaceText(text); continue; }
           const xml = () => new DOMParser().parseFromString(text, 'application/xml');
           parsed = ext === 'kml' ? parseKML(xml(), base) : ext === 'gpx' ? parseGPX(xml(), base) : parseGeoJSON(text, base);
@@ -299,14 +311,43 @@ async function applyWorkspace(parsed) {
   setTimeout(() => mapview.fit(mapview.allExtent()), 80);
 }
 
-function saveWorkspace() {
+async function saveWorkspace() {
+  const n = S().images.length;
+  if (n && typeof window.showDirectoryPicker === 'function') {
+    const key = await ask('Save the workspace', [
+      { key: 'all', label: `With the ${n} orthomosaic${n === 1 ? '' : 's'}, into a folder…`, sub: 'Seasons, layers and settings, a copy of every picture file, and the small levels made for them, so another computer shows them at once' },
+      { key: 'file', label: 'Seasons and layers only, one small file', sub: 'No pictures: add them again on the other device' },
+    ]);
+    if (!key) return;
+    if (key === 'all') {
+      const note = toast('Choose a folder: a new folder with everything is made inside it.', '', true);
+      try {
+        const r = await backup.saveToFolder((t) => { note.firstChild.textContent = t; });
+        note.remove();
+        if (r) toast(`Saved in the folder "${r.name}"${r.copied ? ` with ${r.copied} picture${r.copied === 1 ? '' : 's'}` : ''}. Open it on another computer with Add, Backup and restore, Restore from a folder.${r.skipped.length ? ` Not copied, because the file cannot be read now: ${r.skipped.join(', ')}.` : ''}`, r.skipped.length ? 'warn' : '');
+      } catch (ex) { note.remove(); toast(`That did not work: ${ex.message}`, 'bad'); }
+      return;
+    }
+  }
   const name = `planner-workspace_${timeStamp(new Date())}.json`;
   download(name, M.serializeWorkspace(S().ws, shapes), 'application/json');
-  toast(`Saved ${name} to your downloads. Images are not in the file; add them again on another device.`);
+  toast(`Saved ${name} to your downloads.${n ? ' Images are not in the file; add them again on another device.' : ''}`);
 }
 
 // ---- drawing the panel ------------------------------------------------------------------------------------
 
+// small marks beside a name; the words are the tip on hover and what a screen reader says
+const LOCK_ICON = (tip) => `<span class="mark lock" role="img" aria-label="${esc(tip)}" title="${esc(tip)}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></span>`;
+const PIN_ICON = (tip) => `<span class="mark pin" role="img" aria-label="${esc(tip)}" title="${esc(tip)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg></span>`;
+// the buttons beside a section title: icons, with the name and what it does as the tip
+const svgI = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON = {
+  openAll: svgI('M6 6l6 6 6-6M6 12l6 6 6-6'), closeAll: svgI('M6 12l6-6 6 6M6 18l6-6 6 6'), order: svgI('M4 6h10M4 12h7M4 18h4M17 5v14M14 16l3 3 3-3'),
+  trial: svgI('M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 14v6M13.5 17h6'), folderPlus: svgI('M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13h6'),
+  pencil: svgI('M4 20l1-5L16 4l4 4L9 19zM14 6l4 4'), eye: svgI('M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'),
+  eyeOff: svgI('M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C3.9 8.4 2 12 2 12s4 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2'),
+};
+const secBtn = (act, id, name, tip, icon, enabled = true, extra = '') => `<button class="iconbtn secbtn" data-act="${act}"${id ? ` data-id="${id}"` : ''} aria-label="${esc(name)}" title="${esc(`${name}: ${tip}`)}" ${enabled ? '' : 'disabled'} ${extra}>${icon}</button>`;
 const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 // the guide lines of the groups that are switched on; the same list for the same workspace, so the map redraws only on a change
 let shownFor = [null, null, []];
@@ -342,22 +383,25 @@ function panelHtml() {
     const allTicked = list.length > 0 && list.every((id) => s.picked.has(id));
     let o = `<div class="prow" data-group="${esc(g.id)}"><input type="checkbox" class="ptick" data-act="pick-group" data-id="${esc(g.id)}" ${allTicked ? 'checked' : ''} ${list.length ? '' : 'disabled'} aria-label="Tick every layer of ${esc(g.name)}" title="Tick every layer shown here">${sw(g.visible, 'g-toggle', g.id, `Show ${g.name}`)}
       <button class="swbtn" data-act="g-style" data-id="${esc(g.id)}" title="Colours and labels" aria-label="Colours and labels of ${esc(g.name)}"><i class="swatch" style="background:${esc(g.style.color)}"></i></button>
-      <button class="grow" data-act="g-zoom" data-id="${esc(g.id)}" title="Zoom to everything in it"><span><div class="pname">${esc(g.name)}${g.protected ? ' <span class="tag" title="Its layers cannot be changed until you allow it in its menu">Protected</span>' : ''}${g.locked ? ' <span class="tag" title="The order of this group and of its layers is locked">Locked</span>' : ''}</div><div class="psub">${filtering ? `${list.length} of ` : ''}${g.fields.length} field${g.fields.length === 1 ? '' : 's'}</div></span></button>
+      <button class="grow" data-act="g-zoom" data-id="${esc(g.id)}" title="Open and zoom to everything in it; once more to close the list"><span><div class="pname">${esc(g.name)}${g.protected ? ` ${LOCK_ICON('Locked against changes: its layers cannot be changed, moved or removed until you allow it in its menu')}` : ''}${g.locked ? ` ${PIN_ICON('The order of this group and of its layers is fixed')}` : ''}</div><div class="psub">${filtering ? `${list.length} of ` : ''}${g.fields.length} field${g.fields.length === 1 ? '' : 's'}</div></span></button>
       <button class="iconbtn" data-act="g-expand" data-id="${esc(g.id)}" aria-expanded="${open}" aria-label="Show the fields of ${esc(g.name)}" ${filtering ? 'disabled' : ''}>${CHEVRON}</button>
       <button class="iconbtn" data-act="g-menu" data-id="${esc(g.id)}" aria-label="More for ${esc(g.name)}">⋯</button></div>`;
     if (!open) return o;
-    if (!filtering) o += `<div class="ptypes" data-types="${esc(g.id)}">${M.TYPE_SWITCHES.map((t) => `<button class="chip" aria-pressed="${g.types[t.key]}" data-act="t-toggle" data-id="${esc(g.id)}" data-type="${t.key}">${t.label}</button>`).join('')}</div>`;
+    // a chip only for a kind the season holds; labels go with every kind (plot numbers, names of points and lines)
+    const held = new Set(g.fields.flatMap((k) => (ws.fields[k]?.layers || []).map((l) => M.switchFor(l))));
+    if (held.size) held.add('labels');
+    if (!filtering && held.size) o += `<div class="ptypes" data-types="${esc(g.id)}">${M.TYPE_SWITCHES.filter((t) => held.has(t.key)).map((t) => `<button class="chip" aria-pressed="${g.types[t.key]}" data-act="t-toggle" data-id="${esc(g.id)}" data-type="${t.key}">${t.label}</button>`).join('')}</div>`;
     for (const id of list) {
       const f = ws.fields[id];
       if (!f) continue;
       const cat = L.categoryOf(ws, f), other = cat.id !== L.DEFAULT_CATEGORY;
       o += `<div class="prow sub${s.selField === id ? ' sel' : ''}" data-field="${esc(id)}">${picking ? `<input type="checkbox" class="ptick" data-act="pick" data-id="${esc(id)}" ${s.picked.has(id) ? 'checked' : ''} aria-label="Tick ${esc(f.name)}">` : ''}${sw(f.visible, 'f-toggle', id, `Show ${f.name}`)}
-        <button class="grow" data-act="f-zoom" data-id="${esc(id)}" title="Zoom to this field">${other ? `<i class="swatch" style="background:${esc(cat.color)}"></i>` : ''}<span><div class="pname">${esc(f.name)}${f.trial ? ` <span class="tag">${f.trial.record.final ? 'Trial, final' : 'Trial'}</span>` : ''}</div><div class="psub">${other ? `${esc(cat.name)} · ` : ''}${esc(fieldSub(f))}</div></span></button>
+        <button class="grow" data-act="f-zoom" data-id="${esc(id)}" title="Select and zoom to it; double click for its table">${other ? `<i class="swatch" style="background:${esc(cat.color)}"></i>` : ''}<span><div class="pname">${esc(f.name)}${f.trial ? ` <span class="tag">${f.trial.record.final ? 'Trial, final' : 'Trial'}</span>` : ''}${f.protected ? ` ${LOCK_ICON('Locked against changes until you allow it in its menu')}` : ''}</div><div class="psub">${other ? `${esc(cat.name)} · ` : ''}${esc(fieldSub(f))}</div></span></button>
         ${f.layers.length > 1 ? `<button class="iconbtn" data-act="f-expand" data-id="${esc(id)}" aria-expanded="${s.openFields.has(id)}" aria-label="Show the layers inside ${esc(f.name)}" title="The layers inside it">${CHEVRON}</button>` : ''}
         <button class="iconbtn" data-act="f-menu" data-id="${esc(id)}" aria-label="More for ${esc(f.name)}">⋯</button></div>`;
       if (f.layers.length > 1 && s.openFields.has(id)) f.layers.forEach((l, n) => {
         o += `<div class="prow sub2" data-field="${esc(id)}" data-layer="${n}">${sw(!f.off?.includes(n), 'fl-toggle', `${id}|${n}`, `Show ${l.name} of ${f.name}`)}
-          <button class="grow" data-act="fl-table" data-id="${esc(id)}|${n}" title="Open its table"><span><div class="pname">${esc(l.name)}</div><div class="psub">${l.count} ${KIND_NOUN[l.kind]}${l.count === 1 ? '' : 's'}</div></span></button>
+          <button class="grow" data-act="fl-table" data-id="${esc(id)}|${n}" title="Click to fly to it, again to select it; double click for its table"><span><div class="pname">${esc(l.name)}</div><div class="psub">${l.count} ${KIND_NOUN[l.kind]}${l.count === 1 ? '' : 's'}</div></span></button>
           <button class="iconbtn" data-act="fl-menu" data-id="${esc(id)}|${n}" aria-label="More for ${esc(l.name)} of ${esc(f.name)}">⋯</button></div>`;
       });
     }
@@ -367,11 +411,13 @@ function panelHtml() {
   const seasons = ws.groups.filter((g) => !g.permanent), permanent = ws.groups.filter((g) => g.permanent);
   const sectionTick = (list, key, what) => { const ids = list.flatMap((g) => (filtering ? found.byGroup.get(g.id) || [] : g.fields)); return ids.length ? `<input type="checkbox" class="ptick" data-act="pick-section" data-id="${key}" ${ids.every((id) => s.picked.has(id)) ? 'checked' : ''} aria-label="Tick every layer of ${what}" title="Tick every layer of ${what}">` : ''; };
   const anyOpen = ws.groups.some((g) => s.expanded.has(g.id));
-  out += `<div class="psec">${sectionTick(seasons, 'seasons', 'all seasons')}<h3>Seasons</h3>${ws.groups.length > 1 ? `<button class="btn small" data-act="expand-all" title="Open or close every season and group in the list">${anyOpen ? 'Close all' : 'Open all'}</button>` : ''}<button class="btn small" data-act="order" data-id="seasons" title="Sort and lock the order">Order</button><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>`;
+  const secOpen = (list) => list.some((g) => s.expanded.has(g.id));
+  const openClose = (list, key, what) => (list.length ? `${secBtn('sec-open', key, `Open all ${what}`, `Opens every ${what.replace(/s$/, '')} in the list`, ICON.openAll, !list.every((g) => s.expanded.has(g.id)))}${secBtn('sec-close', key, `Close all ${what}`, `Closes every ${what.replace(/s$/, '')} in the list`, ICON.closeAll, secOpen(list))}` : '');
+  out += `<div class="psec">${sectionTick(seasons, 'seasons', 'all seasons')}<h3>Seasons</h3><span class="secbtns">${openClose(seasons, 'seasons', 'seasons')}${seasons.length > 1 ? secBtn('order', 'seasons', 'Order', 'Sort the seasons and fix their order', ICON.order) : ''}${secBtn('new-trial', '', 'New trial', 'Design a new trial and place it in a season', ICON.trial)}${secBtn('new-group', '', 'New season', 'Make an empty season, for example for next year', ICON.folderPlus)}</span></div>`;
   if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
   out += seasons.map(groupRows).join('');
   if (seasons.length) out += '<div class="pnote" id="menu-hint">Right click or long press a row for a small menu, ⋯ for the full one. A tap on a shape on the map selects it and its layer here; a double tap opens it.</div>';
-  out += `<div class="psec">${sectionTick(permanent, 'permanent', 'the groups not tied to a season')}<h3>Not tied to a season</h3>${permanent.length ? `<button class="btn small" data-act="perm-toggle" aria-pressed="${permanent.some((g) => g.visible)}" title="Show or hide every group here on the map">${permanent.some((g) => g.visible) ? 'Hide all' : 'Show all'}</button>` : ''}${permanent.length > 1 ? '<button class="btn small" data-act="order" data-id="permanent" title="Sort and lock the order">Order</button>' : ''}<button class="btn small" data-act="draw" id="p-draw" title="Draw an area, a line or a point by hand">Draw</button><button class="btn small" data-act="new-perm">New group</button></div>`;
+  out += `<div class="psec">${sectionTick(permanent, 'permanent', 'the groups not tied to a season')}<h3>Not tied to a season</h3><span class="secbtns">${permanent.length ? secBtn('perm-toggle', '', permanent.some((g) => g.visible) ? 'Hide all' : 'Show all', permanent.some((g) => g.visible) ? 'Hide every group here on the map' : 'Show every group here on the map', permanent.some((g) => g.visible) ? ICON.eye : ICON.eyeOff, true, `aria-pressed="${permanent.some((g) => g.visible)}"`) : ''}${openClose(permanent, 'permanent', 'groups')}${permanent.length > 1 ? secBtn('order', 'permanent', 'Order', 'Sort the groups and fix their order', ICON.order) : ''}${secBtn('draw', '', 'Draw', 'Draw an area, a line or a point by hand', ICON.pencil, true, 'id="p-draw"')}${secBtn('new-perm', '', 'New group', 'Make a group for what stays from year to year', ICON.folderPlus)}</span></div>`;
   if (!permanent.length) out += '<div class="pnote">For what stays from year to year: permanent sensors, reference features, larger boundaries. Move or copy fields here from a season.</div>';
   out += permanent.map(groupRows).join('');
   if (filtering && !found.ids.length) out += '<div class="pnote" id="p-nothing">No layer matches the search.</div>';
@@ -428,13 +474,20 @@ function drawLegend() {
   const ws = S().ws, blocks = [];
   for (const g of ws.groups) {
     if (!g.visible || !g.style.colorBy || !g.types.plots) continue;
-    const values = [];
-    for (const id of g.fields) (ws.fields[id]?.visible ? ws.fields[id].layers : []).forEach((l, n) => { if (l.kind === 'plots') for (const f of shapes[id]?.[n]?.features || []) if (!f.removed) values.push(valueOf(f, g.style.colorBy)); });
-    const scale = colourScale(values, g.style.colorBy);
-    if (scale.kind === 'none') continue;
-    blocks.push(h('div', { class: 'lgblock', 'data-group': g.id }, h('div', { class: 'lgtitle' }, `${g.name}: ${sourceName(g.style.colorBy)}`),
-      scale.legend.map((e) => h('div', { class: 'lgrow' }, h('i', { class: 'swatch', style: `background:${e.colour}` }), h('span', { class: 'grow' }, e.label), h('span', { class: 'muted' }, String(e.count))))));
+    // every field is coloured from its own values, so each has its own block
+    for (const id of g.fields) {
+      const f = ws.fields[id];
+      if (!f?.visible || f.style?.colorBy) continue;
+      const values = [];
+      f.layers.forEach((l, n) => { if (l.kind === 'plots' && !f.off?.includes(n)) for (const x of shapes[id]?.[n]?.features || []) if (!x.removed) values.push(valueOf(x, g.style.colorBy)); });
+      if (!values.length) continue;
+      const scale = colourScale(values, g.style.colorBy);
+      if (scale.kind === 'none') continue;
+      blocks.push(h('div', { class: 'lgblock', 'data-group': g.id, 'data-field': id }, h('div', { class: 'lgtitle' }, `${f.name}: ${sourceName(g.style.colorBy)}`),
+        scale.legend.map((e) => h('div', { class: 'lgrow' }, h('i', { class: 'swatch', style: `background:${e.colour}` }), h('span', { class: 'grow' }, e.label), h('span', { class: 'muted' }, String(e.count))))));
+    }
   }
+  if (blocks.length > 6) { const more = blocks.length - 6; blocks.splice(6, more, h('div', { class: 'lgblock muted', id: 'legend-more' }, `And ${more} more field${more === 1 ? '' : 's'}, each coloured from its own values.`)); }
   legendEl.hidden = !blocks.length;
   legendEl.replaceChildren(...blocks);
 }
@@ -463,11 +516,21 @@ async function panelAction(e) {
     for (const k of list) all ? p.delete(k) : p.add(k);
     store.set({ picked: p });
   }
-  else if (act === 'expand-all') store.set({ expanded: ws.groups.some((g) => s.expanded.has(g.id)) ? new Set() : new Set(ws.groups.map((g) => g.id)) });
+  else if (act === 'sec-open' || act === 'sec-close') {
+    const ids = ws.groups.filter((g) => !!g.permanent === (id === 'permanent')).map((g) => g.id), ex = new Set(s.expanded);
+    for (const g of ids) act === 'sec-open' ? ex.add(g) : ex.delete(g);
+    store.set({ expanded: ex });
+  }
+    else if (act === 'expand-all') store.set({ expanded: ws.groups.some((g) => s.expanded.has(g.id)) ? new Set() : new Set(ws.groups.map((g) => g.id)) });
   else if (act === 'f-expand') { const o = new Set(s.openFields); o.has(id) ? o.delete(id) : o.add(id); store.set({ openFields: o }); }
   else if (act === 'fl-toggle') { const [fid, n] = id.split('|'); setWs(M.toggleLayer(ws, fid, Number(n))); }
-  else if (act === 'fl-table') { const [fid, n] = id.split('|'); closeLayerSheet(); openTable(fid, Number(n)); }
-  else if (act === 'g-zoom') { zoomToGroup(id, false); store.set({ expanded: new Set([...S().expanded, id]) }); }
+  else if ((act === 'fl-table' || act === 'f-zoom') && panelDouble(act, id)) return;
+  else if (act === 'fl-table') { const [fid, n] = id.split('|'); layerClick(fid, Number(n)); }
+  else if (act === 'g-zoom') {       // a closed season opens and shows all of it; an open one closes, and the map stays
+    const ex = new Set(s.expanded);
+    if (ex.has(id)) { ex.delete(id); store.set({ expanded: ex }); }
+    else { zoomToGroup(id, false); ex.add(id); store.set({ expanded: ex }); }
+  }
   else if (act === 'perm-toggle') { const on = !ws.groups.some((g) => g.permanent && g.visible); let next = ws; for (const g of ws.groups) if (g.permanent) next = M.toggleGroup(next, g.id, on); setWs(next); }
   else if (act === 'order') orderSheet(id === 'permanent');
   else if (act === 'i-compact') store.set({ imagesCompact: !s.imagesCompact });
@@ -585,6 +648,39 @@ function straysSheet(fieldId) {
 }
 
 /** A right click (or a long press on a touch screen) on a row opens the menu its three dots open. */
+/** A layer inside a package: the first click flies to it, the next one selects it (a double click opens its table, see panelDouble). */
+let layerZoomed = '', layerTimer = 0;
+function layerClick(fieldId, n) {
+  const key = `${fieldId}|${n}`;
+  clearTimeout(layerTimer);
+  // waits a moment: when a second click follows at once it is a double click, which opens the table instead
+  layerTimer = setTimeout(() => {
+    if (layerZoomed === key) { layerZoomed = ''; selectField(fieldId, { layer: n }); return; }
+    layerZoomed = key;
+    const list = pickedList(fieldId, { layer: n });
+    if (!list.length) return;
+    clearSelection();
+    closeLayerSheet();
+    mapview.setPicked(list, true);       // fits the view to it; nothing stays marked until the next click
+    mapview.setPicked(null);
+  }, 460);
+}
+
+/** A double click on a layer in the list opens its table (for a package of several, the one to open is asked). */
+// (counted by hand: the list is drawn again after the first click, so the browser's own double click may not come)
+let lastRowClick = { key: '', at: 0 };
+function panelDouble(act, id) {
+  const key = `${act}|${id}`, twice = lastRowClick.key === key && Date.now() - lastRowClick.at < 450;
+  lastRowClick = twice ? { key: '', at: 0 } : { key, at: Date.now() };
+  if (!twice) return false;
+  clearTimeout(layerTimer);
+  const [fid, n] = id.split('|');
+  closeLayerSheet();
+  if (S().ws.fields[fid]?.trial && n === undefined) { openTable(fid, 0); return true; }
+  openTable(fid, n === undefined ? null : Number(n));
+  return true;
+}
+
 function panelContext(e) {
   const row = e.target.closest('.prow');
   const btn = row?.querySelector('[data-act$="-menu"]');
@@ -633,8 +729,9 @@ async function groupMenu(id) {
     ...(g.fields.length > 1 && !g.locked ? [{ key: 'sortaz', label: 'Sort its layers by name' }] : []),
     ...(g.fields.length ? [{ key: 'names', label: 'Layer names to a CSV file', sub: 'Fill the column new_name in a spreadsheet, then read the file back' }, { key: 'names-in', label: 'Update layer names from a CSV file…' }] : []),
     { head: 'Keep safe' },
-    { key: 'protect', label: g.protected ? 'Allow changes again' : 'Protect from changes', sub: g.protected ? 'Its layers can be changed, moved and removed again' : 'For a season that is over: its layers cannot be changed, renamed, moved or removed by accident. Looking, colours and export stay.' },
-    { key: 'lock', label: g.locked ? 'Unlock the order' : 'Lock the order', sub: g.locked ? 'It and its layers can be moved and sorted again' : 'It keeps its place, and its layers keep theirs' },
+    { key: 'history', label: 'History…', sub: 'Who changed what in it' },
+    { key: 'protect', label: g.protected ? 'Allow changes again' : 'Lock against changes', sub: g.protected ? 'Its layers can be changed, moved and removed again' : 'For a season that is over: its layers cannot be changed, renamed, moved or removed by accident. Looking, colours and export stay.' },
+    { key: 'lock', label: g.locked ? 'Free the order' : 'Fix the order', sub: g.locked ? 'It and its layers can be moved and sorted again' : 'It keeps its place, and its layers keep theirs' },
     { key: 'remove', label: 'Remove…', danger: true },
   ]);
   if (key === 'trial') { draw.noteAction('new-trial'); closeLayerSheet(); trials.openBuilder(null, { groupId: id }); return; }
@@ -644,6 +741,7 @@ async function groupMenu(id) {
   if (key === 'copy') { await copyFieldsAsk([...g.fields], `Copy the fields of "${g.name}" to`, g); return; }
   if (key === 'clearstyle') { setWs(L.clearLayerStyles(S().ws, id), { style: true }); return; }
   if (key === 'sortaz') { setWs(M.sortFields(S().ws, id)); return; }
+  if (key === 'history') { historySheet([g.name, ...g.fields.map((k) => S().ws.fields[k]?.name).filter(Boolean)], `History of "${g.name}"`); return; }
   if (key === 'protect') { setWs(M.protectGroup(S().ws, id)); toast(g.protected ? `"${g.name}" can be changed again.` : `"${g.name}" is protected: its layers cannot be changed until you allow it here.`); return; }
   if (key === 'lock') { setWs(M.lockGroup(S().ws, id)); return; }
   if (key === 'names') { const name = `layer-names_${safeName(g.name)}_${timeStamp(new Date())}.csv`; download(name, L.namesCsv(S().ws, id), 'text/csv'); toast(`Saved ${name}. Fill the column new_name and read the file back from this menu.`); return; }
@@ -998,7 +1096,8 @@ async function fieldMenu(id) {
     { head: 'View' },
     { key: 'zoom', label: 'Zoom to' },
     { key: 'table', label: 'Table…', sub: 'Every shape with its label and columns; type in the cells, add columns, find a shape on the map' },
-    { key: 'details', label: 'Details', sub: 'Season, file, coordinate system and what it holds' },
+    { key: 'details', label: 'Details', sub: 'Season, file, coordinate system, what it holds and who changed it last' },
+    { key: 'history', label: 'History…', sub: 'Who changed what in it' },
     { head: 'Look' },
     { key: 'colour', label: 'Colour…', sub: f.style?.color ? `Its own: ${f.style.color}` : 'Now the colour of its group or category' },
     { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` },
@@ -1012,10 +1111,14 @@ async function fieldMenu(id) {
     ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' },
     { head: 'Export' },
     { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile, or a package for a tractor or seeder' },
+    { head: 'Keep safe' },
+    { key: 'protect', label: f.protected ? 'Allow changes again' : 'Lock against changes', sub: f.protected ? 'It can be changed, moved and removed again' : 'Its shapes, name and place cannot be changed, moved or removed by accident. Looking, colours and export stay.' },
     { key: 'remove', label: 'Remove…', danger: true }]);
+  if (key === 'history') { historySheet([f.name], `History of "${f.name}"`); return; }
+  if (key === 'protect') { if (setWs(M.protectField(S().ws, id)) !== false) toast(f.protected ? `"${f.name}" can be changed again.` : `"${f.name}" is locked against changes.`); return; }
   if (key === 'copy') { await copyFieldsAsk([id], `Copy "${f.name}" to`, g); return; }
   if (key === 'zone') { closeLayerSheet(); zoneAroundField(id); return; }
-  if (key && g.protected && !['zoom', 'export', 'table', 'colour', 'copy', 'details', 'category', 'strays'].includes(key)) { tellProtected(g.name); return; }
+  if (key && (g.protected || f.protected) && !['zoom', 'export', 'table', 'colour', 'copy', 'details', 'category', 'strays', 'history', 'protect'].includes(key)) { tellProtected(f.protected ? f.name : g.name); return; }
   if (key === 'draw') { draw.editLayer(id); return; }
   if (key && !['zoom', 'colour', 'details', 'category', 'rename', 'up', 'down'].includes(key) && !(key === 'table' && draw.editing()?.fieldId === id)) draw.noteAction(key === 'table' ? 'table-other' : key);
   if (key === 'table') { closeLayerSheet(); openTable(id); return; }
@@ -1032,7 +1135,7 @@ async function fieldMenu(id) {
     if (c) setWs(L.setFieldCategory(S().ws, [id], c), { style: true });
   } else if (key === 'details') {
     openSheet({ title: f.name, body: [h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, [
-      ['Season', g.name], ['From file', f.source || '-'], ['Coordinate system', `${zoneName(f.epsg)} (EPSG ${f.epsg})`], ['Conversion to the map', conversionName(f.epsg, S().ws.zone)],
+      ['Season', g.name], ['Last changed', (() => { const e = H.linesAbout(S().ws, f.name)[0]; return e ? `${releaseTime(e.at)} by ${e.by}: ${e.what}` : 'Nothing written down yet'; })()], ['From file', f.source || '-'], ['Coordinate system', `${zoneName(f.epsg)} (EPSG ${f.epsg})`], ['Conversion to the map', conversionName(f.epsg, S().ws.zone)],
       ...f.layers.map((l) => [l.name, `${l.count} ${KIND_NOUN[l.kind]}${l.count === 1 ? '' : 's'}`]),
     ].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v))))))] });
   } else if (key === 'remove') {
@@ -1118,11 +1221,20 @@ function styleSheet(groupId) {
     const e = M.effectiveStyle(g, 'plots'), el = M.effectiveStyle(g, 'lines'), ea = M.effectiveStyle(g, 'ab'), ep = M.effectiveStyle(g, 'points');
     const dashAttr = (x) => (x.dash ? `stroke-dasharray="${x.dash.join(' ')}" stroke-linecap="${x.cap}"` : '');
     const ab = { ...M.defaultStyle(st.color).ab, ...st.ab };
+    // line types as small buttons that each show the line
     const typePick = (label, value, onPick, id) => {
       const cur = M.LINE_TYPES.find((t) => t.key === value) || M.LINE_TYPES[0];
-      return h('div', { class: 'field' }, h('div', { class: 'lab' }, label),
-        h('button', { class: 'btn pick', id, onclick: () => chooseFrom({ title: label, options: M.LINE_TYPES.map((t) => ({ key: t.key, label: t.label })), value: cur.key, onPick }) }, cur.label));
+      return h('div', { class: 'field' }, h('div', { class: 'lab' }, `${label}: ${cur.label.toLowerCase()}`),
+        h('div', { class: 'seg lsamples', role: 'radiogroup', 'aria-label': label, id }, M.LINE_TYPES.map((t) => {
+          const d = M.dashOf(t.key, 2.5);
+          return h('button', { class: 'lsample', role: 'radio', 'aria-checked': String(t.key === cur.key), 'data-key': t.key, title: t.label, 'aria-label': t.label, onclick: () => onPick(t.key),
+            html: `<svg viewBox="0 0 48 12" aria-hidden="true"><line x1="4" y1="6" x2="44" y2="6" stroke="currentColor" stroke-width="2.5"${d.dash ? ` stroke-dasharray="${d.dash.join(' ')}"` : ''} stroke-linecap="${d.cap}"/></svg>` });
+        })));
     };
+    const SHAPE_SVG = { circle: '<circle cx="12" cy="12" r="7"/>', square: '<rect x="5" y="5" width="14" height="14"/>', triangle: '<path d="M12 4l8 15H4z"/>' };
+    const shapePick = (value, onPick) => h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Point shape'),
+      h('div', { class: 'seg lsamples', role: 'radiogroup', 'aria-label': 'Point shape', id: 'point-shape' }, M.POINT_SHAPES.map((k) => h('button', { class: 'lsample shape', role: 'radio', 'aria-checked': String(k === value), 'data-key': k, title: k[0].toUpperCase() + k.slice(1), 'aria-label': k[0].toUpperCase() + k.slice(1), onclick: () => onPick(k),
+        html: `<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">${SHAPE_SVG[k]}</svg>` }))));
     const presets = async () => {
       const saved = S().ws.stylePresets || [];
       const key = await ask('Presets', [
@@ -1164,8 +1276,14 @@ function styleSheet(groupId) {
     const sep = st.mode === 'separate';
     const body = [
       h('div', { html: prev }),
+      // presets in plain sight: one tap puts a look on this season
+      h('div', { class: 'field', id: 'style-preset-row' }, h('div', { class: 'lab' }, 'Presets: one tap gives this season that look'),
+        h('div', { class: 'seg' },
+          ...(S().ws.stylePresets || []).map((p) => h('button', { class: 'chip', 'data-preset': p.id, title: `Your saved preset "${p.name}": its line types, widths, fill, points and text (the colours stay)`, onclick: () => { if (setWs(M.applyStylePreset(S().ws, groupId, p.id, false), { style: true }) !== false) toast(`"${p.name}" applied. The colours stayed; for its colours too, use More presets.`); } }, p.name)),
+          ...M.BUILT_IN_PRESETS.map((p) => h('button', { class: 'chip', 'data-preset': p.id, title: p.sub || p.name, onclick: () => { if (setWs(M.applyStylePreset(S().ws, groupId, p.id, false), { style: true }) !== false) toast(`"${p.name}" applied.`); } }, p.name)),
+          h('button', { class: 'chip', id: 'style-preset-save', title: 'Save this look under a name; it is kept in the workspace for everyone who opens it', onclick: async () => { const name = await nameSheet('Name of the preset', g.name, 'Save preset'); if (name) { setWs(M.saveStylePreset(S().ws, groupId, name)); toast(`Saved the preset "${name.trim()}". It travels with the workspace.`); draw(); } } }, '+ Save this look'))),
       h('div', { class: 'row', id: 'style-tools' },
-        h('button', { class: 'btn small', id: 'style-presets', onclick: presets }, 'Presets…'),
+        h('button', { class: 'btn small', id: 'style-presets', onclick: presets }, 'More presets…'),
         h('button', { class: 'btn small', id: 'style-reset', title: 'Everything as a new season has it; the colour stays', onclick: () => { if (setWs(M.resetStyle(S().ws, groupId), { style: true }) !== false) toast('Back to the default look. The colour stays.'); draw(); } }, 'Reset to default')),
       seg('Colours', [{ key: 'one', label: 'One colour for everything' }, { key: 'separate', label: 'Separate for plots, lines, points' }], st.mode, (mode) => set({ mode })),
       sep ? null : colours('Colour', st.color, (color) => set({ color }), 'all'),
@@ -1181,7 +1299,7 @@ function styleSheet(groupId) {
         const cur = options.find((o) => o.key === (st.colorBy || '')) || options[0];
         return h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Colour plots by a value'),
           h('button', { class: 'btn pick', id: 'colour-by', onclick: () => chooseFrom({ title: 'Colour plots by', options, value: cur.key, onPick: (colorBy) => set({ colorBy }) }) }, cur.label),
-          st.colorBy ? h('p', { class: 'muted' }, 'A legend on the map names the colours. Up to eight values get a colour of their own; a column of many numbers is shown in five steps. Set the text on each plot to the same column to read the values without colour.') : null);
+          st.colorBy ? h('p', { class: 'muted' }, 'Each field is coloured from its own values, and the legend on the map has a block for each. Up to eight values get a colour of their own; a column of many numbers is shown in five steps. Set the text on each plot to the same column to read the values without colour.') : null);
       })(),
       h('h3', { class: 'lab' }, 'Lines'),
       sep ? colours('Line colour', st.line.color, (color) => set({ line: { color } }), 'line') : null,
@@ -1196,7 +1314,7 @@ function styleSheet(groupId) {
       h('h3', { class: 'lab' }, 'Points'),
       sep ? colours('Point colour', st.point.color, (color) => set({ point: { color } }), 'point') : null,
       range('Point size', st.point.size, 4, 16, 1, '', (size) => set({ point: { size } }), 'point-size'),
-      seg('Point shape', M.POINT_SHAPES.map((k) => ({ key: k, label: k[0].toUpperCase() + k.slice(1) })), st.point.shape, (shape) => set({ point: { shape } })),
+      shapePick(st.point.shape, (shape) => set({ point: { shape } })),
       h('h3', { class: 'lab' }, 'Labels'),
       h('button', { class: 'btn pick', id: 'label-source', onclick: () => chooseFrom({ title: 'Text on each plot', options: labelOptions, value: curLabel.key, onPick: (source) => set({ label: { source } }) }) }, curLabel.label),
       range('Text size', st.label.size, 9, 20, 1, ' px', (size) => set({ label: { size } }), 'label-size'),
@@ -1357,8 +1475,8 @@ function addSheet() {
     h('button', { class: 'choice', id: 'add-images', onclick: act(() => images.pick()) }, h('span', {}, h('div', {}, 'Orthomosaics…'), h('div', { class: 'sub' }, 'GeoTIFF, 8-bit colour. Shown at full resolution from your file'))),
     h('button', { class: 'choice', id: 'add-sample', onclick: act(addSample) }, h('span', {}, h('div', {}, 'Try the sample'), h('div', { class: 'sub' }, 'Invented: four fields from a MiniGIS project, a field boundary, a guide line and a placed trial with varieties'))),
     h('div', { class: 'choicehead' }, 'Save and restore'),
-    h('button', { class: 'choice', id: 'add-workspace', onclick: act(() => $('#file-workspace').click()) }, h('span', {}, h('div', {}, 'Open a workspace file…'), h('div', { class: 'sub' }, 'Seasons, fields and styles saved from this app'))),
-    S().ws.groups.length ? h('button', { class: 'choice', id: 'save-workspace', onclick: act(saveWorkspace) }, h('span', {}, h('div', {}, 'Save a workspace file'), h('div', { class: 'sub' }, 'To keep a copy, or to move to another device'))) : null,
+    h('button', { class: 'choice', id: 'add-workspace', onclick: act(() => $('#file-workspace').click()) }, h('span', {}, h('div', {}, 'Open a workspace file…'), h('div', { class: 'sub' }, 'Seasons, fields and styles saved from this app; a backup file opens too, with its pictures if you choose them along'))),
+    S().ws.groups.length ? h('button', { class: 'choice', id: 'save-workspace', onclick: act(saveWorkspace) }, h('span', {}, h('div', {}, 'Save a workspace file'), h('div', { class: 'sub' }, 'To keep a copy, or to move to another device; with the orthomosaics if you like'))) : null,
     h('button', { class: 'choice', id: 'add-backup', onclick: act(() => backup.open()) }, h('span', {}, h('div', {}, 'Backup and restore…'), h('div', { class: 'sub' }, 'Everything with the orthomosaics, into a folder for another computer or one shared with colleagues; and back again')))) });
 }
 
@@ -1458,6 +1576,24 @@ function greetAfterUpdate(hasData) {
   if (news.length) whatsNewSheet(news, seen ? `New since you were last here (${seen})` : 'What is new');
 }
 
+/** Who changed what, newest first; `about` narrows it to the lines naming one of these. */
+function historySheet(about = null, title = 'History of changes') {
+  const all = [...(S().ws.log || [])].reverse();
+  const rows = about ? all.filter((e) => about.some((n) => e.what.includes(`"${n}"`))) : all;
+  const list = h('div', { id: 'history-list' });
+  const fill = (q = '') => {
+    const t = q.trim().toLowerCase(), shown = rows.filter((e) => !t || `${e.by} ${e.what}`.toLowerCase().includes(t)).slice(0, 400);
+    list.replaceChildren(shown.length ? h('table', { class: 'histtable' }, h('tbody', {}, shown.map((e) => h('tr', {},
+      h('td', { class: 'num' }, releaseTime(e.at)), h('td', {}, h('b', {}, e.by)), h('td', {}, e.what)))))
+      : h('p', { class: 'muted' }, rows.length ? 'Nothing matches.' : 'Nothing written down yet. Changes from now on are listed here, with the name set under Settings.'));
+  };
+  fill();
+  openSheet({ title, body: [
+    rows.length > 8 ? h('input', { class: 'textfield', id: 'history-find', type: 'search', placeholder: 'Find a name or a layer', oninput: (e) => fill(e.target.value) }) : null,
+    h('div', { class: 'tablewrap', 'data-own-touch': true }, list)].filter(Boolean),
+  foot: rows.length ? [h('button', { class: 'btn', id: 'history-csv', onclick: () => download(`planner-history_${timeStamp(new Date())}.csv`, H.logCsv({ log: [...rows].reverse() }), 'text/csv') }, 'Save as CSV')] : null });
+}
+
 function settingsSheet() {
   let sheet = null;
   const draw = async () => {
@@ -1467,6 +1603,11 @@ function settingsSheet() {
       seg('Theme', [{ key: 'device', label: 'As the device' }, { key: 'day', label: 'Day' }, { key: 'night', label: 'Night' }], s.theme, set('theme')),
       seg('Size', [{ key: 'auto', label: 'Auto' }, { key: 'compact', label: 'Compact' }, { key: 'comfort', label: 'Comfort' }, { key: 'large', label: 'Large' }], s.size, set('size')),
       seg('Movement', [{ key: 'full', label: 'Full' }, { key: 'device', label: 'As the device says' }, { key: 'off', label: 'Off' }], s.motion, set('motion')),
+      h('div', { class: 'field' }, h('label', { for: 'set-me' }, 'Your name, for the history of changes'),
+        h('input', { class: 'textfield', id: 'set-me', type: 'text', maxlength: '40', value: myName(), placeholder: 'For example Kari or "Field team"',
+          onchange: (e) => savePref('me', e.target.value.trim()) }),
+        h('p', { class: 'muted' }, 'Kept on this device. Every change to seasons, layers, trials and notes is written down with it; the history travels with the workspace, the backup and the shared folder.')),
+      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-history', onclick: () => { sheet.close(); historySheet(); } }, 'History of changes…')),
       satelliteSettings(draw),
       h('p', { class: 'note', id: 'storage-note' }, `What is kept for your images takes ${fmtBytes(images.keptBytes())}.` + (space.quota ? ` This browser allows about ${fmtBytes(space.quota)} for all PheNo tools; ${fmtBytes(space.used)} is used.` : '')),
       h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the list of images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
@@ -1517,8 +1658,15 @@ $('#btn-fit').addEventListener('click', () => { mapview.fit(mapview.allExtent())
 $('#file-layers').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; importLayerFiles(f); });
 $('#file-tractor').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; importTractorFiles(f); });
 $('#file-workspace').addEventListener('change', async (e) => {
-  const f = e.target.files[0]; e.target.value = '';
-  if (f) { try { await openWorkspaceText(await f.text()); } catch (ex) { toast(`${f.name}: ${ex.message}`, 'bad'); } }
+  const files = [...e.target.files]; e.target.value = '';
+  const f = files.find((x) => /\.(json|planner)$/i.test(x.name)) || files.find((x) => !/\.tiff?$/i.test(x.name));
+  if (!f) { if (files.length) toast('Choose the workspace or backup file (.json), with its pictures if you like.', 'warn'); return; }
+  try {
+    const text = await f.text();
+    // a backup (with its pictures, when they were chosen too) is restored like from Backup and restore
+    if (text.includes('"planner-backup"')) { await backup.restore(files.map((x) => ({ name: x.name, size: x.size, getFile: async () => x }))); return; }
+    await openWorkspaceText(text);
+  } catch (ex) { toast(`${f.name}: ${ex.message}`, 'bad'); }
 });
 $('#file-images').addEventListener('change', (e) => images.fromInput(e));
 
@@ -1552,6 +1700,7 @@ async function start() {
   backgrounds = withSatellite(backgrounds, { ...EMPTY_SATELLITE, ...loadPref('satellite', EMPTY_SATELLITE) });
   if (!backgrounds.some((b) => b.id === ws.background)) ws.background = backgrounds.length && ws.background !== 'none' ? backgrounds[0].id : 'none';
   const loaded = await images.load();
+  ws = trials.withLegacy(ws);
   store.set({ ws, images: loaded, backgrounds, ready: true });
   if (ws.groups.length || loaded.length) setTimeout(() => mapview.fit(mapview.allExtent(), false), 80);
   await takeHandedOver();
@@ -1591,7 +1740,7 @@ const backup = setupBackup({ S, toast, confirmSheet, shapes: () => shapes, image
     for (const k of ['theme', 'size', 'motion']) if (typeof p?.[k] === 'string') { store.set({ [k]: p[k] }); savePref(k, p[k]); }
     if (p?.satellite && !loadPref('satellite', null)) savePref('satellite', { ...p.satellite, key: '' });
   } });
-const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text) });
+const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text), pickPoint: (text) => guides.pickPoint(text) });
 store.subscribe(render);
 render();
 const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => whatsNewSheet(RELEASES, 'What is new, release by release'),

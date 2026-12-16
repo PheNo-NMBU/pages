@@ -3,6 +3,7 @@
 // Resolves with the chosen key, or null when closed.
 
 import { h } from '../../mgis2x/ui/dom.js';
+import { iconFor } from './menuicons.js';
 
 let openOne = null;
 
@@ -26,7 +27,7 @@ export function popMenu(o) {
       h('div', { class: 'ctxtitle', title: o.title }, o.title),
       o.options.map((x) => (x.head ? h('div', { class: 'ctxhead', role: 'presentation' }, x.head)
         : h('button', { class: `ctxitem${x.danger ? ' danger' : ''}`, type: 'button', role: 'menuitem', 'data-key': x.key, title: x.sub || '',
-          'aria-checked': o.value && x.key === o.value ? 'true' : null, onclick: () => finish(x.key) }, x.label))));
+          'aria-checked': o.value && x.key === o.value ? 'true' : null, onclick: () => finish(x.key) }, h('span', { class: 'cicon', html: iconFor(x) }), h('span', {}, x.label)))));
     document.body.append(menu);
     const items = () => [...menu.querySelectorAll('.ctxitem')];
     const mw = menu.offsetWidth, mh = menu.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;

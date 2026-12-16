@@ -495,7 +495,7 @@ with server() as url, browser() as b:
             page.evaluate("window.planner.backup.open()")
             page.click('#bk-folder')
             page.wait_for_function("document.querySelector('#bk-status')?.textContent.startsWith('Done')", timeout=120000)
-            copies = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('bk-test'); for await (const [n, hd] of d.entries()) { const out = {}; const im = await hd.getDirectoryHandle('images'); for await (const [m, fh] of im.entries()) out[m] = (await fh.getFile()).size; return out; } })()")
+            copies = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('bk-test'); for await (const [n, hd] of d.entries()) { const out = {}; const im = await hd.getDirectoryHandle('images'); for await (const [m, fh] of im.entries()) if (fh.kind === 'file') out[m] = (await fh.getFile()).size; return out; } })()")
             assert copies.get(pick['name']) == pick['size'], (pick, copies)
             close_sheets(page)
             P = panel(page, device)
@@ -522,7 +522,7 @@ with server() as url, browser() as b:
             page.wait_for_function("document.querySelector('#bk-status')?.textContent.startsWith('Shared')", timeout=120000)
             first = page.evaluate("document.querySelector('#bk-status').textContent")
             assert 'pictures copied' in first and 'there already' not in first, first
-            lying = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const out = {}; const im = await d.getDirectoryHandle('images'); for await (const [m, fh] of im.entries()) out[m] = (await fh.getFile()).size; return out; })()")
+            lying = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const out = {}; const im = await d.getDirectoryHandle('images'); for await (const [m, fh] of im.entries()) if (fh.kind === 'file') out[m] = (await fh.getFile()).size; return out; })()")
             assert lying.get(pick['name']) == pick['size'], (pick, lying)
             page.click('#bk-share-again')
             page.wait_for_function("document.querySelector('#bk-status')?.textContent.includes('there already')", timeout=120000)

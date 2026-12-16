@@ -69,6 +69,8 @@ export function createMapView(target, cb = {}) {
   });
   // a right click asks for the menu of what lies under it
   map.getViewport().addEventListener('contextmenu', (e) => {
+    // while a shape is being measured or drawn, a right click ends it at the last point tapped
+    if (mode?.kind === 'shape') { e.preventDefault(); shapeFinish(); return; }
     if (!cb.onMenu) return;
     e.preventDefault();
     if (mode) return;
@@ -353,25 +355,29 @@ export function createMapView(target, cb = {}) {
   function stopMode() { const m = mode; mode = null; modeSource.clear(); map.getTargetElement().style.cursor = ''; m?.onCancel?.(); }
 
   // marks a tool leaves on the map: a measured line or area, a place that was looked up, what a check found
-  const markSource = new ol.source.Vector();
-  map.addLayer(new ol.layer.Vector({ source: markSource, zIndex: 9400, updateWhileInteracting: true, style: (f) => {
+  const markSource = new ol.source.Vector(), keptSource = new ol.source.Vector();
+  const markStyle = (f) => {
     const c = f.get('color') || '#db2777', t = f.get('text');
     const text = t ? new ol.style.Text({ text: t, font: '600 13px system-ui, sans-serif', overflow: true, offsetY: f.getGeometry().getType() === 'Point' ? -20 : 0, fill: new ol.style.Fill({ color: '#111820' }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 4 }) }) : undefined;
     if (f.getGeometry().getType() === 'Point') return new ol.style.Style({ text, image: new ol.style.Circle({ radius: 7, fill: new ol.style.Fill({ color: c }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 2.5 }) }) });
     return new ol.style.Style({ text, stroke: new ol.style.Stroke({ color: c, width: 3, lineDash: f.get('dash') ? [8, 6] : undefined }), fill: new ol.style.Fill({ color: rgba(c, 18) }) });
-  } }));
+  };
+  map.addLayer(new ol.layer.Vector({ source: markSource, zIndex: 9400, updateWhileInteracting: true, style: markStyle }));
+  // measurements that stay on the map while other work goes on, until they are cleared
+  map.addLayer(new ol.layer.Vector({ source: keptSource, zIndex: 9390, updateWhileInteracting: true, style: markStyle }));
   /** Show marks: [{kind: 'point'|'line'|'area', coords, text?, color?, dash?}] in the map's zone; an empty list takes them away. */
-  function setMarks(list) {
-    markSource.clear();
+  function setMarks(list, source = markSource) {
+    source.clear();
     for (const m of list || []) {
       const geom = m.kind === 'point' ? new ol.geom.Point(m.coords) : m.kind === 'area' ? new ol.geom.Polygon([[...m.coords, m.coords[0]]]) : new ol.geom.LineString(m.coords);
       const f = new ol.Feature(geom);
       if (m.text) f.set('text', m.text, true);
       if (m.color) f.set('color', m.color, true);
       if (m.dash) f.set('dash', true, true);
-      markSource.addFeature(f);
+      source.addFeature(f);
     }
   }
+  const setKept = (list) => setMarks(list, keptSource);
 
   // where the GPS says the user stands, and the point being walked to
   const hereSource = new ol.source.Vector();
@@ -524,26 +530,16 @@ export function createMapView(target, cb = {}) {
   // ---- plots coloured by a value, kinds of plot, and places without a plot ----
   let shapesRef = {}, labelField = null;
   const scaleCache = new Map(), fillCache = new Map(), hatchCache = new Map();
-  /** The colour scale of a season (see colorby.js), from the plots that are in it now. */
-  function scaleOf(g) {
-    let sc = scaleCache.get(g.id);
-    if (sc) return sc;
-    const values = [];
-    for (const id of g.fields) (ws.fields[id]?.layers || []).forEach((l, n) => {
-      if (l.kind !== 'plots') return;
-      for (const f of shapesRef[id]?.[n]?.features || []) if (!f.removed) values.push(valueOf(f, g.style.colorBy));
-    });
-    sc = colourScale(values, g.style.colorBy);
-    scaleCache.set(g.id, sc);
-    return sc;
-  }
-  /** The colour scale of one layer that is coloured by a column of its own. */
-  function scaleOfField(fieldId, by) {
-    const key = `f:${fieldId}:${by}`;
+  /**
+   * The colour scale of one field: its own values decide the colours, also when the season says what to colour by
+   * (a field's numbers are not stretched over the range of every field in the season). `plotsOnly` for the season's setting.
+   */
+  function scaleOfField(fieldId, by, plotsOnly = false) {
+    const key = `f:${fieldId}:${by}:${plotsOnly}`;
     let sc = scaleCache.get(key);
     if (sc) return sc;
     const values = [];
-    for (const layer of shapesRef[fieldId] || []) for (const f of layer.features || []) if (!f.removed) values.push(valueOf(f, by));
+    (shapesRef[fieldId] || []).forEach((layer, n) => { if (plotsOnly && ws.fields[fieldId]?.layers[n]?.kind !== 'plots') return; for (const f of layer.features || []) if (!f.removed) values.push(valueOf(f, by)); });
     sc = colourScale(values, by);
     scaleCache.set(key, sc);
     return sc;
@@ -672,7 +668,7 @@ export function createMapView(target, cb = {}) {
               if (feat.color) cc = feat.color;      // one shape given a colour of its own
               if (l.kind === 'plots' && feat.removed) return labelField === fieldId ? removedStyle : null;
               if (shapeOn && l.kind === 'plots') {
-                const by = fst.colorBy ? '' : g.style.colorBy, colour = by ? scaleOf(g).colourOf(valueOf(feat, by)) : null;
+                const by = fst.colorBy ? '' : g.style.colorBy, colour = by ? scaleOfField(fieldId, by, true).colourOf(valueOf(feat, by)) : null;
                 out.push(colour ? fillStyle(g, colour) : styleFor(g, l.kind, version, cc));
                 if (feat.category && feat.category !== 'research' && by !== 'category') out.push(hatchStyle(effectiveStyle(g, 'plots', cc).stroke));
               } else if (shapeOn) { const s = styleFor(g, l.kind, version, cc); if (s) out.push(s); }
@@ -786,7 +782,7 @@ export function createMapView(target, cb = {}) {
         map.renderSync();
       });
     },
-    setMarks, marks: () => markSource.getFeatures().length, syncNotes, notes: () => noteSource.getFeatures().length,
+    setMarks: (list) => setMarks(list), setKept, kept: () => keptSource.getFeatures().length, marks: () => markSource.getFeatures().length, syncNotes, notes: () => noteSource.getFeatures().length,
     /** The points of the shape being drawn, in the map's zone. */
     shapePoints: () => (mode?.kind === 'shape' ? mode.pts.map((p) => p.slice()) : []),
     /** Move the view so this place is in the middle, close enough to see plots. */

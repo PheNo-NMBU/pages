@@ -273,12 +273,29 @@ export function switchFor(layer) {
 export function protectGroup(ws, id, on = null) {
   return { ...ws, groups: ws.groups.map((g) => { if (g.id !== id) return g; const want = on === null ? !g.protected : on; const { protected: _, ...rest } = g; return want ? { ...rest, protected: true } : rest; }) };
 }
+/** Lock one layer against changes, or allow them again. */
+export function protectField(ws, id, on = null) {
+  const f = ws.fields[id];
+  if (!f) return ws;
+  const want = on === null ? !f.protected : on, { protected: _, ...rest } = f;
+  return { ...ws, fields: { ...ws.fields, [id]: want ? { ...rest, protected: true } : rest } };
+}
 /**
- * Would this change touch the layers of a protected season? Returns that season's name, or ''.
+ * Would this change touch the layers of a protected season, or a locked layer? Returns that season's name, or ''.
  * Looking is free: switching layers on and off, colours and labels, and the order are not changes to the layers.
  */
 export function protectedChange(prev, next) {
-  const core = (f) => { if (!f) return ''; const { visible, off, style, category, ...rest } = f; return rest; };
+  const core = (f) => { if (!f) return ''; const { visible, off, style, category, protected: _, ...rest } = f; return rest; };
+  for (const [id, a] of Object.entries(prev.fields)) {
+    if (!a.protected) continue;
+    const b = next.fields[id];
+    if (!b) return a.name;
+    if (!b.protected || a === b) continue;          // opened in this very step, or untouched
+    const ca = core(a), cb = core(b);
+    for (const k of new Set([...Object.keys(ca), ...Object.keys(cb)])) if (ca[k] !== cb[k] && JSON.stringify(ca[k]) !== JSON.stringify(cb[k])) return a.name;
+    const ga = prev.groups.find((g) => g.fields.includes(id))?.id, gb = next.groups.find((g) => g.fields.includes(id))?.id;
+    if (ga !== gb) return a.name;
+  }
   for (const pg of prev.groups) {
     if (!pg.protected) continue;
     const g = next.groups.find((x) => x.id === pg.id);
