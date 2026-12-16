@@ -399,7 +399,16 @@ with server() as url, browser() as b:
         page.wait_for_function("id => window.planner.store.get().expanded.has(id)", arg=gid)
         P = panel(page, device)
         page.click(f'{P} .prow[data-group="{gid}"]', button='right', position={'x': 150, 'y': 12})
-        page.click('.choice[data-key="hideall"]')
+        page.wait_for_selector('#ctx-menu')      # a right click opens a small menu by the row; ⋯ keeps the full sheet
+        assert page.locator('.sheet').count() == (1 if device == 'phone' else 0), 'no big sheet for a right click'
+        row = page.locator(f'{P} .prow[data-group="{gid}"]').bounding_box()
+        pop = page.locator('#ctx-menu').bounding_box()
+        # right under or over the row; a menu taller than the room left beside it still covers the row's place
+        assert abs(pop['y'] - (row['y'] + row['height'])) < 6 or abs(pop['y'] + pop['height'] - row['y']) < 6 or pop['y'] <= row['y'] + row['height'] <= pop['y'] + pop['height'], (pop, row)
+        assert page.locator('#ctx-menu .ctxhead').count() >= 3 and 'Switches each layer off' in page.get_attribute('#ctx-menu [data-key="hideall"]', 'title')
+        shot(page, f'{device}-right-click')
+        page.click('#ctx-menu [data-key="hideall"]')
+        assert page.locator('#ctx-menu').count() == 0
         page.wait_for_function("id => { const ws = window.planner.store.get().ws, g = ws.groups.find(x => x.id === id); return g.visible && g.fields.every(f => !ws.fields[f].visible); }", arg=gid)
         page.click(f'{P} .prow[data-group="{gid}"] [data-act="g-menu"]')
         page.click('.choice[data-key="showall"]')
@@ -407,11 +416,25 @@ with server() as url, browser() as b:
         # export sits in every layer's menu, and a layer can be renamed there
         fid0 = page.evaluate("id => window.planner.store.get().ws.groups.find(g => g.id === id).fields[0]", gid)
         page.click(f'{P} .prow[data-field="{fid0}"]', button='right', position={'x': 150, 'y': 12})
-        page.click('.choice[data-key="export"]')
+        page.click('#ctx-menu [data-key="export"]')
         page.wait_for_selector('#xp-fields')
         assert page.locator('#xp-fields input:checked').count() == 1
         page.click('.sheet [aria-label="Close"]')
         P = panel(page, device)
+        # one layer inside a package has a menu of its own, by right click or by its ⋯
+        multi = page.evaluate("id => window.planner.store.get().ws.groups.find(g => g.id === id).fields.find(f => window.planner.store.get().ws.fields[f].layers.length > 1)", gid)
+        if multi:
+            page.click(f'{P} .prow[data-field="{multi}"] [data-act="f-expand"]')
+            page.click(f'{P} .prow.sub2[data-field="{multi}"][data-layer="1"]', button='right', position={'x': 150, 'y': 12})
+            keys = page.eval_on_selector_all('#ctx-menu .ctxitem', 'els => els.map(e => e.dataset.key)')
+            assert keys == ['zoom', 'table', 'toggle', 'field'], keys
+            page.click('#ctx-menu [data-key="toggle"]')
+            page.wait_for_function("id => (window.planner.store.get().ws.fields[id].off || []).includes(1)", arg=multi)
+            P = panel(page, device)
+            page.click(f'{P} .prow.sub2[data-field="{multi}"][data-layer="1"] [data-act="fl-menu"]')
+            page.click('.choice[data-key="toggle"]')
+            page.wait_for_function("id => !(window.planner.store.get().ws.fields[id].off || []).includes(1)", arg=multi)
+            P = panel(page, device)
         page.click(f'{P} .prow[data-field="{fid0}"] [data-act="f-menu"]')
         page.click('.choice[data-key="rename"]')
         old_name = page.input_value('#name-input')
@@ -860,8 +883,16 @@ with server() as url, browser() as b:
         page.evaluate(f"window.planner.updateLayer('{drawn['id']}', 0, {{ features: {FEATS}.slice(0, {n0}) }})")      # as it was for the checks below
 
         # tools: measure a distance and an area, read coordinates, go to typed coordinates
+        page.click('#btn-plan')       # planning and checking has its own button; the ruler only measures
+        keys = page.eval_on_selector_all('.choice', 'els => els.map(e => e.dataset.key)')
+        assert {'budget', 'overlaps', 'sown', 'goto', 'note-add', 'print'} <= set(keys), keys
+        page.wait_for_timeout(500)
+        shot(page, f'{device}-plan')
+        close_sheets(page)
         page.click('#btn-tools')
-        assert page.locator('.choice').count() >= 4
+        keys = page.eval_on_selector_all('.choice', 'els => els.map(e => e.dataset.key)')
+        assert keys == ['distance', 'area', 'coordinates'], keys
+        page.wait_for_timeout(500)
         shot(page, f'{device}-tools')
         page.click('.choice[data-key="distance"]')
         page.wait_for_selector('#toolbar:not([hidden])')
@@ -902,7 +933,7 @@ with server() as url, browser() as b:
         ll = page.inner_text('#co-degrees')
         close_sheets(page)
         page.click('#tool-done')
-        page.click('#btn-tools')
+        page.click('#btn-plan')
         page.click('.choice[data-key="goto"]')
         page.fill('#goto-input', 'somewhere')
         page.click('#goto-go')
@@ -924,7 +955,7 @@ with server() as url, browser() as b:
         page.wait_for_timeout(400)
         # notes: add one at a place, read it from its pin, mark it done, list, hide, delete
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
-        page.click('#btn-tools')
+        page.click('#btn-plan')
         page.click('.choice[data-key="note-add"]')
         page.wait_for_selector('#toolbar:not([hidden])')
         page.mouse.click(*at(0.5, 0.62))
@@ -959,7 +990,7 @@ with server() as url, browser() as b:
         page.evaluate(f"window.planner.mapview.fit(window.planner.mapview.fieldExtent('{drawn['id']}'))")
         page.wait_for_timeout(500)
         page.evaluate("window.print = () => { window.__printed = (window.__printed || 0) + 1; }")
-        page.click('#btn-tools')
+        page.click('#btn-plan')
         page.click('.choice[data-key="print"]')
         page.wait_for_selector('#print-form')
         assert page.evaluate("window.planner.mapview.marks()") == 1, 'the frame of the page is on the map'

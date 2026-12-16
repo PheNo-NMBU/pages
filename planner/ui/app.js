@@ -38,6 +38,7 @@ import { setupShapeTools } from './shapetools.js';
 import { setupNotes } from './notes.js';
 import { setupPrint } from './print.js';
 import { lastPressed, pickColour } from './swatches.js';
+import { popMenu } from './popmenu.js';
 import { noteTitle } from '../notes.js';
 import { DRAWN_SOURCE } from '../drawing.js';
 import * as D from '../drawing.js';
@@ -87,8 +88,11 @@ function toast(text, kind = '', stay = kind === 'bad') {
   return el;
 }
 
-/** A list of choices in a sheet; resolves with the chosen key, or null when closed. */
+// set by a right click on a row: the menu it opens is the small one by that row, not the sheet
+let menuAt = null;
+/** A list of choices in a sheet (or, from a right click, a small menu by the row); resolves with the chosen key, or null when closed. */
 function ask(title, options, value = '') {
+  if (menuAt) { const at = menuAt; menuAt = null; return popMenu({ title, options, value, at }); }
   return new Promise((resolve) => {
     let picked = null;
     const sheet = openSheet({ title, onClose: () => resolve(picked),
@@ -353,7 +357,8 @@ function panelHtml() {
         <button class="iconbtn" data-act="f-menu" data-id="${esc(id)}" aria-label="More for ${esc(f.name)}">⋯</button></div>`;
       if (f.layers.length > 1 && s.openFields.has(id)) f.layers.forEach((l, n) => {
         o += `<div class="prow sub2" data-field="${esc(id)}" data-layer="${n}">${sw(!f.off?.includes(n), 'fl-toggle', `${id}|${n}`, `Show ${l.name} of ${f.name}`)}
-          <button class="grow" data-act="fl-table" data-id="${esc(id)}|${n}" title="Open its table"><span><div class="pname">${esc(l.name)}</div><div class="psub">${l.count} ${KIND_NOUN[l.kind]}${l.count === 1 ? '' : 's'}</div></span></button></div>`;
+          <button class="grow" data-act="fl-table" data-id="${esc(id)}|${n}" title="Open its table"><span><div class="pname">${esc(l.name)}</div><div class="psub">${l.count} ${KIND_NOUN[l.kind]}${l.count === 1 ? '' : 's'}</div></span></button>
+          <button class="iconbtn" data-act="fl-menu" data-id="${esc(id)}|${n}" aria-label="More for ${esc(l.name)} of ${esc(f.name)}">⋯</button></div>`;
       });
     }
     if (!g.fields.length) o += '<div class="pnote">Nothing in here yet.</div>';
@@ -365,7 +370,7 @@ function panelHtml() {
   out += `<div class="psec">${sectionTick(seasons, 'seasons', 'all seasons')}<h3>Seasons</h3>${ws.groups.length > 1 ? `<button class="btn small" data-act="expand-all" title="Open or close every season and group in the list">${anyOpen ? 'Close all' : 'Open all'}</button>` : ''}<button class="btn small" data-act="order" data-id="seasons" title="Sort and lock the order">Order</button><button class="btn small" data-act="new-trial">New trial</button><button class="btn small" data-act="new-group">New season</button></div>`;
   if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
   out += seasons.map(groupRows).join('');
-  if (seasons.length) out += '<div class="pnote" id="menu-hint">Right click or long press a row for its menu. A tap on a shape on the map selects it and its layer here; a double tap opens it.</div>';
+  if (seasons.length) out += '<div class="pnote" id="menu-hint">Right click or long press a row for a small menu, ⋯ for the full one. A tap on a shape on the map selects it and its layer here; a double tap opens it.</div>';
   out += `<div class="psec">${sectionTick(permanent, 'permanent', 'the groups not tied to a season')}<h3>Not tied to a season</h3>${permanent.length ? `<button class="btn small" data-act="perm-toggle" aria-pressed="${permanent.some((g) => g.visible)}" title="Show or hide every group here on the map">${permanent.some((g) => g.visible) ? 'Hide all' : 'Show all'}</button>` : ''}${permanent.length > 1 ? '<button class="btn small" data-act="order" data-id="permanent" title="Sort and lock the order">Order</button>' : ''}<button class="btn small" data-act="draw" id="p-draw" title="Draw an area, a line or a point by hand">Draw</button><button class="btn small" data-act="new-perm">New group</button></div>`;
   if (!permanent.length) out += '<div class="pnote">For what stays from year to year: permanent sensors, reference features, larger boundaries. Move or copy fields here from a season.</div>';
   out += permanent.map(groupRows).join('');
@@ -481,6 +486,7 @@ async function panelAction(e) {
   else if (act === 'bin') trials.binSheet();
   else if (act === 'new-guide') guides.draw();
   else if (act === 'draw') draw.start();
+  else if (act === 'fl-menu') { const [fid, n] = id.split('|'); layerMenu(fid, Number(n)); }
   else if (act === 'l-menu') guides.guideSheet(id);
   else if (act === 'lg-menu') guides.groupSheet(id);
   else if (act === 'lg-toggle') setWs(toggleGuideGroup(ws, id));
@@ -584,25 +590,51 @@ function panelContext(e) {
   const btn = row?.querySelector('[data-act$="-menu"]');
   if (!btn) return;
   e.preventDefault();
-  btn.click();
+  menuAt = { x: e.clientX, y: e.clientY, row: row.getBoundingClientRect() };
+  try { btn.click(); } finally { menuAt = null; }      // the menus ask straight away; anything later gets the full sheet
+}
+
+/** The menu of one layer inside a field package (its plots, its AB lines, ...). */
+async function layerMenu(fieldId, n) {
+  const f = S().ws.fields[fieldId], l = f?.layers[n];
+  if (!l) return;
+  const on = !f.off?.includes(n);
+  const key = await ask(`${l.name} of ${f.name}`, [
+    { head: 'View' },
+    { key: 'zoom', label: 'Zoom to', sub: `Selects its ${l.count} ${KIND_NOUN[l.kind]}${l.count === 1 ? '' : 's'} and shows them` },
+    { key: 'table', label: 'Table…', sub: 'Its shapes with their labels and columns' },
+    { key: 'toggle', label: on ? 'Hide' : 'Show', sub: on ? 'The rest of the package stays as it is' : '' },
+    { head: 'The whole package' },
+    { key: 'field', label: `${f.name}…`, sub: 'Rename, colour, move, copy, export or remove the package with all its layers' },
+  ]);
+  if (key === 'zoom') { selectField(fieldId, { layer: n }); const list = pickedList(fieldId, { layer: n }); if (list.length) { closeLayerSheet(); mapview.setPicked(list, true); } }
+  else if (key === 'table') { closeLayerSheet(); openTable(fieldId, n); }
+  else if (key === 'toggle') setWs(M.toggleLayer(S().ws, fieldId, n));
+  else if (key === 'field') (f.trial ? trials.trialMenu(fieldId) : fieldMenu(fieldId));
 }
 
 async function groupMenu(id) {
   const g = S().ws.groups.find((x) => x.id === id), i = S().ws.groups.indexOf(g), n = S().ws.groups.length;
   const key = await ask(g.name, [
-    { key: 'style', label: 'Colours and labels…' }, { key: 'rename', label: 'Rename…' }, { key: 'zoom', label: 'Zoom to' },
+    { head: 'View' },
+    { key: 'zoom', label: 'Zoom to' },
     ...(g.fields.length ? [{ key: 'showall', label: 'Show every layer', sub: 'Switches each of its layers on, one by one' }, { key: 'hideall', label: 'Hide every layer', sub: 'Switches each layer off; the season itself stays on' }] : []),
+    { key: 'style', label: 'Colours and labels…' },
+    ...(g.fields.some((k) => S().ws.fields[k]?.style) ? [{ key: 'clearstyle', label: "Use the group's colours and text for every layer", sub: 'Takes away what single layers were given of their own' }] : []),
+    { head: 'Add' },
     ...(g.permanent ? [] : [{ key: 'trial', label: 'New trial here…', sub: 'Design a trial that goes to this season' }]),
     { key: 'draw', label: 'Draw a new layer here…', sub: 'An area, a line or a point, drawn by hand' },
-    ...(g.fields.length ? [{ key: 'export', label: 'Export…', sub: 'Files or a package for a machine, for all or some of its fields, with boundaries if you like' }] : []),
-    ...(g.fields.length ? [{ key: 'copy', label: 'Copy the season…', sub: 'All its fields and trials, into a new season or another one' }] : []),
+    ...(g.fields.length ? [{ head: 'Copy and export' }, { key: 'export', label: 'Export…', sub: 'Files or a package for a machine, for all or some of its fields, with boundaries if you like' },
+      { key: 'copy', label: 'Copy the season…', sub: 'All its fields and trials, into a new season or another one' }] : []),
+    { head: 'Name and order' },
+    { key: 'rename', label: 'Rename…' },
     ...(i > 0 && !g.locked ? [{ key: 'up', label: 'Move up', sub: 'Groups higher in the list are drawn on top' }] : []),
     ...(i < n - 1 && !g.locked ? [{ key: 'down', label: 'Move down' }] : []),
     ...(g.fields.length > 1 && !g.locked ? [{ key: 'sortaz', label: 'Sort its layers by name' }] : []),
-    ...(g.fields.some((k) => S().ws.fields[k]?.style) ? [{ key: 'clearstyle', label: "Use the group's colours and text for every layer", sub: 'Takes away what single layers were given of their own' }] : []),
+    ...(g.fields.length ? [{ key: 'names', label: 'Layer names to a CSV file', sub: 'Fill the column new_name in a spreadsheet, then read the file back' }, { key: 'names-in', label: 'Update layer names from a CSV file…' }] : []),
+    { head: 'Keep safe' },
     { key: 'protect', label: g.protected ? 'Allow changes again' : 'Protect from changes', sub: g.protected ? 'Its layers can be changed, moved and removed again' : 'For a season that is over: its layers cannot be changed, renamed, moved or removed by accident. Looking, colours and export stay.' },
     { key: 'lock', label: g.locked ? 'Unlock the order' : 'Lock the order', sub: g.locked ? 'It and its layers can be moved and sorted again' : 'It keeps its place, and its layers keep theirs' },
-    ...(g.fields.length ? [{ key: 'names', label: 'Layer names to a CSV file', sub: 'Fill the column new_name in a spreadsheet, then read the file back' }, { key: 'names-in', label: 'Update layer names from a CSV file…' }] : []),
     { key: 'remove', label: 'Remove…', danger: true },
   ]);
   if (key === 'trial') { draw.noteAction('new-trial'); closeLayerSheet(); trials.openBuilder(null, { groupId: id }); return; }
@@ -962,14 +994,25 @@ async function copyFieldsAsk(ids, title, fromGroup) {
 async function fieldMenu(id) {
   const f = S().ws.fields[id], g = M.groupOfField(S().ws, id);
   const others = S().ws.groups.filter((x) => x.id !== g.id);
-  const key = await ask(f.name, [{ key: 'zoom', label: 'Zoom to' }, { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile, or a package for a tractor or seeder' }, { key: 'rename', label: 'Rename…' },
+  const key = await ask(f.name, [
+    { head: 'View' },
+    { key: 'zoom', label: 'Zoom to' },
     { key: 'table', label: 'Table…', sub: 'Every shape with its label and columns; type in the cells, add columns, find a shape on the map' },
+    { key: 'details', label: 'Details', sub: 'Season, file, coordinate system and what it holds' },
+    { head: 'Look' },
+    { key: 'colour', label: 'Colour…', sub: f.style?.color ? `Its own: ${f.style.color}` : 'Now the colour of its group or category' },
+    { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` },
+    { key: 'rename', label: 'Rename…' },
+    { head: 'Shapes' },
     ...(f.layers.some((l) => ['plots', 'lines', 'points'].includes(l.kind)) ? [{ key: 'draw', label: 'Add shapes by hand…', sub: 'Draw more of what this layer holds; they are added to it until you press Done' }] : []),
     ...(straysOf(id).length ? [{ key: 'strays', label: 'Misplaced shapes…', sub: straysOf(id).map((x) => Y.straysText(x.found, x.total)).join(' ') }] : []),
-    { key: 'colour', label: 'Colour…', sub: f.style?.color ? `Its own: ${f.style.color}` : 'Now the colour of its group or category' },
     { key: 'zone', label: 'Zone around it…', sub: 'A zone of a set width around all its shapes, and what else comes into it' },
+    { head: 'Place in the list' },
     ...(g.fields.indexOf(id) > 0 && !g.locked ? [{ key: 'up', label: 'Move up', sub: 'Of two layers of a kind, the higher one is drawn on top' }] : []), ...(g.fields.indexOf(id) < g.fields.length - 1 && !g.locked ? [{ key: 'down', label: 'Move down' }] : []),
-    ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' }, { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` }, { key: 'details', label: 'Details' }, { key: 'remove', label: 'Remove…', danger: true }]);
+    ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' },
+    { head: 'Export' },
+    { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile, or a package for a tractor or seeder' },
+    { key: 'remove', label: 'Remove…', danger: true }]);
   if (key === 'copy') { await copyFieldsAsk([id], `Copy "${f.name}" to`, g); return; }
   if (key === 'zone') { closeLayerSheet(); zoneAroundField(id); return; }
   if (key && g.protected && !['zoom', 'export', 'table', 'colour', 'copy', 'details', 'category', 'strays'].includes(key)) { tellProtected(g.name); return; }
@@ -1186,14 +1229,19 @@ function selectField(fieldId, only = null) {
   const own = M.groupOfField(S().ws, fieldId), f = S().ws.fields[fieldId];
   if (!f) return;
   store.set({ selField: fieldId, expanded: new Set([...S().expanded, ...(own ? [own.id] : [])]) });
-  const list = [];
-  (shapes[fieldId] || []).forEach((layer, n) => {
-    const l = f.layers[n];
-    if (!l || l.kind === 'labels' || (only && only.layer !== n)) return;
-    layer.features.forEach((ft, i) => { if ((!only || only.index === i) && !ft.removed && ft.coords?.length && list.length < 3000) list.push({ kind: l.kind, coords: ft.coords, epsg: f.epsg }); });
-  });
+  const list = pickedList(fieldId, only);
   mapview.setPicked(list.length ? list : null);
   setTimeout(scrollToSelected, 30);
+}
+/** The shapes of a field to mark on the map: all, one layer ({layer}) or one shape ({layer, index}). */
+function pickedList(fieldId, only = null) {
+  const f = S().ws.fields[fieldId], list = [];
+  (shapes[fieldId] || []).forEach((layer, n) => {
+    const l = f?.layers[n];
+    if (!l || l.kind === 'labels' || (only && only.layer !== n)) return;
+    layer.features.forEach((ft, i) => { if ((only?.index == null || only.index === i) && !ft.removed && ft.coords?.length && list.length < 3000) list.push({ kind: l.kind, coords: ft.coords, epsg: f.epsg }); });
+  });
+  return list;
 }
 const selectFeature = (hit) => selectField(hit.fieldId, hit);
 function clearSelection() {
@@ -1532,6 +1580,7 @@ const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet,
 const mapTools = setupTools({ S, store, mapview, toast, ask, closeLayerSheet, snapSheet, patchImage: (id, patch) => images.patch(id, patch), zoneShapes, outlineRing, keepArea, moreTools: () => [...notes.menuItems(), { head: 'Paper' }, { key: 'print', label: 'Print a map…', sub: 'A4 or A3 at a fixed scale such as 1:500, with scale bar, north arrow and legend; or save as PDF' }],
   runTool: (key) => (key === 'print' ? printer.open() : notes.run(key)) });
 $('#btn-tools').addEventListener('click', () => mapTools.menu());
+$('#btn-plan').addEventListener('click', () => mapTools.planMenu());
 const printer = setupPrint({ S, mapview, toast });
 const notes = setupNotes({ S, setWs, mapview, toast, ask, confirmSheet, tools: mapTools, latestSeasonId: () => M.latestSeason(S().ws)?.id });
 const shapeTools = setupShapeTools({ S, mapview, toast, ask, confirmSheet, tools: mapTools, shapes: () => shapes, updateLayer, toZone, fromZone });

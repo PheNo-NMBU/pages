@@ -82,7 +82,7 @@ export function setupNotes(app) {
     const sheet = openSheet({ title: `Notes (${notes.length})`, body: [
       notes.length ? h('div', { id: 'notes-list' }, notes.map((n) => h('button', { class: 'choice', 'data-id': n.id, onclick: () => go(n) },
         h('span', {}, h('div', {}, `${n.done ? '✓ ' : ''}${N.noteTitle(n.text, 70)}`), h('div', { class: 'sub' }, `${n.date}${n.groupId ? ` · ${seasonName(n.groupId)}` : ''}`)))))
-        : h('p', {}, 'No notes yet. Tools, "Add a note here", then tap a place.'),
+        : h('p', {}, 'No notes yet. The clipboard button, "Add a note here", then tap a place.'),
       h('div', { class: 'row' },
         h('button', { class: 'btn small', id: 'notes-toggle', onclick: () => { setWs({ ...S().ws, notesOff: !S().ws.notesOff }); sheet.close(); } }, ws.notesOff ? 'Show notes on the map' : 'Hide notes on the map'),
         notes.length ? h('button', { class: 'btn small', id: 'notes-csv', onclick: () => app.download(new Blob(['﻿', N.notesCsv(notes, seasonName)], { type: 'text/csv' }), 'notes.csv') }, 'Save as CSV') : null)] });

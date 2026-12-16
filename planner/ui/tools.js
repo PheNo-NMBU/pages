@@ -261,31 +261,39 @@ export function setupTools(app) {
   }
 
   /** The list of tools, from the button on the map. */
+  /** The ruler button: only what measures. */
   async function menu() {
-    const key = await ask('Tools', [
-      { head: 'Measure' },
+    const key = await ask('Measure', [
+      { head: 'Length and area' },
       { key: 'distance', label: 'Measure a distance', sub: 'Tap two or more points: length, the last piece and its direction' },
       { key: 'area', label: 'Measure an area', sub: 'Tap the corners: square metres, decares and the length around' },
-      { head: 'Coordinates' },
+      { head: 'Position' },
       { key: 'coordinates', label: 'Coordinates of a point', sub: 'Tap a point: degrees, and metres in the map\'s system' },
-      { key: 'goto', label: 'Go to coordinates…', sub: 'Type or paste a place and see it on the map' },
+    ]);
+    if (key === 'distance') measure(false);
+    else if (key === 'area') measure(true);
+    else if (key === 'coordinates') coordinates();
+  }
+
+  /** The plan button: planning and checking, finding a place, notes and paper. */
+  async function planMenu() {
+    const key = await ask('Plan and check', [
       { head: 'Plan and check' },
       { key: 'budget', label: 'How many plots fit…', sub: 'Plots of a size in the field outline or an area you draw' },
       { key: 'overlaps', label: 'Check overlaps…', sub: 'Plots of a season over each other or over the field outline' },
       { key: 'sown', label: 'Ground under plots', sub: 'Plots and area per season' },
       { key: 'buffer-hint', label: 'Zone around a shape or a layer…', sub: 'In the sheet of a shape, or the menu of a layer: Zone around it' },
+      { head: 'Find a place' },
+      { key: 'goto', label: 'Go to coordinates…', sub: 'Type or paste a place and see it on the map' },
       ...(app.moreTools ? app.moreTools() : []),
     ]);
-    if (key === 'budget') { budget(); return; }
-    if (key === 'overlaps') { overlaps(); return; }
-    if (key === 'sown') { sown(); return; }
-    if (key === 'buffer-hint') { toast('Double tap a shape on the map and choose "Zone around it", or open a layer\'s menu and choose "Zone around it…".'); return; }
-    if (key === 'distance') measure(false);
-    else if (key === 'area') measure(true);
-    else if (key === 'coordinates') coordinates();
+    if (key === 'budget') budget();
+    else if (key === 'overlaps') overlaps();
+    else if (key === 'sown') sown();
+    else if (key === 'buffer-hint') toast('Double tap a shape on the map and choose "Zone around it", or open a layer\'s menu and choose "Zone around it…".');
     else if (key === 'goto') goTo();
     else if (key) app.runTool?.(key);
   }
 
-  return { menu, measure, coordinates, goTo, shiftImage, unshiftImage, buffer, overlaps, budget, sown, stop, busy: () => !!running, show, begin, gaveUp, snapButton, done: () => { running = ''; bar.hidden = true; } };
+  return { menu, planMenu, measure, coordinates, goTo, shiftImage, unshiftImage, buffer, overlaps, budget, sown, stop, busy: () => !!running, show, begin, gaveUp, snapButton, done: () => { running = ''; bar.hidden = true; } };
 }

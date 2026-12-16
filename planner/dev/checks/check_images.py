@@ -57,7 +57,10 @@ def pixel(page, e, n):
     """Colour drawn on the map at a ground position."""
     box = page.locator('#map').bounding_box()
     px = page.evaluate(f"window.planner.mapview.map.getPixelFromCoordinate([{e}, {n}])")
+    # the map buttons float over the map; they are hidden for the picture, not for the user
+    page.evaluate("document.querySelectorAll('.mapbtn').forEach(b => { b.style.visibility = 'hidden'; })")
     im = Image.open(io.BytesIO(page.screenshot()))
+    page.evaluate("document.querySelectorAll('.mapbtn').forEach(b => { b.style.visibility = ''; })")
     return im.convert('RGB').getpixel((int(box['x'] + px[0]), int(box['y'] + px[1])))
 
 

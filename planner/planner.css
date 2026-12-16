@@ -321,6 +321,7 @@ a.btn.help { text-decoration: none; font-weight: 700; }
 .help-text > div { max-width: 100%; overflow-x: auto; }
 body.bars-away .modebar { visibility: hidden; }
 .mapbtn.second { top: calc(var(--gap) + var(--ctl) * 3 + 22px); }
+.mapbtn.third { top: calc(var(--gap) + var(--ctl) * 4 + 30px); }
 .warnline { color: var(--warn, #b45309); }
 .rulerow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .rulerow .textfield { flex: 1 1 8em; min-width: 0; width: auto; }
@@ -363,3 +364,17 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 .swdot.custom input { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .swused { color: #fff; font-size: 18px; line-height: 1; text-shadow: 0 0 2px #000; }
 .swnote { font-size: .8em; color: var(--muted, #6b7280); margin-top: 8px; }
+
+/* section titles in menus: a clear line and a heading in the text colour */
+.choicehead { margin-top: 8px; padding: 12px 4px 6px; border-top: 2px solid var(--line); color: var(--fg); font-size: .78em; font-weight: 700; }
+.choicehead:first-child { margin-top: 0; border-top: 0; }
+.choice.danger { border-top: 2px solid var(--line); margin-top: 8px; }
+
+/* the compact menu of a right click, by its row */
+.ctxmenu { position: fixed; z-index: 60; min-width: 200px; max-width: min(280px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px var(--shade); padding: 4px 0; font-size: .9em; }
+.ctxtitle { padding: 6px 12px 4px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctxhead { margin-top: 4px; padding: 6px 12px 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: .76em; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.ctxitem { display: flex; width: 100%; padding: 5px 12px; min-height: 30px; align-items: center; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ctxitem:hover, .ctxitem:focus-visible { background: color-mix(in srgb, var(--accent) 14%, transparent); outline: 0; }
+.ctxitem.danger { color: var(--bad); border-top: 1px solid var(--line); margin-top: 4px; }
+.ctxitem[aria-checked="true"]::after { content: "✓"; color: var(--accent); font-weight: 700; margin-left: auto; }
