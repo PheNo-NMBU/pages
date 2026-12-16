@@ -58,3 +58,13 @@ test('dated copies: the newest stay, and one of each day for the days kept', asy
   assert.equal(stay.length, 5 + 9);      // the 5 newest (2 days), and the last of each of the other days since 10 Dec
   assert.ok(stay.includes('planner-backup_20261210_120000.json') && !stay.includes('planner-backup_20261210_110000.json') && !stay.includes('planner-backup_20261209_120000.json'));
 });
+
+test('search: every layer, only those shown, or one season', async () => {
+  const { findFields } = await import('../layers.js');
+  const ws = { groups: [{ id: 'g1', name: '2025', visible: true, fields: ['a', 'b'] }, { id: 'g2', name: '2026', visible: false, fields: ['c'] }],
+    fields: { a: { name: 'Oats', layers: [] }, b: { name: 'Oats wet', visible: false, layers: [] }, c: { name: 'Oats 26', layers: [] } }, categories: [] };
+  assert.deepEqual(findFields(ws, 'oats').ids, ['a', 'b', 'c']);
+  assert.deepEqual(findFields(ws, 'oats', [], 'shown').ids, ['a']);
+  assert.deepEqual(findFields(ws, 'oats', [], 'g2').ids, ['c']);
+  assert.equal(findFields(ws, '', [], 'shown').active, true);
+});

@@ -55,7 +55,7 @@ export { APP_VERSION };   // the version lives in releases.js, with what changed
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
-  ws: M.emptyWorkspace(), images: [], expanded: new Set(), openFields: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, imagesCompact: loadPref('imagesCompact', true), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
+  ws: M.emptyWorkspace(), images: [], expanded: new Set(), openFields: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, searchScope: 'all', imagesCompact: loadPref('imagesCompact', true), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
   theme: loadPref('theme', 'device'), size: loadPref('size', 'auto'), motion: loadPref('motion', 'full'),
 });
 const S = () => store.get();
@@ -293,7 +293,7 @@ async function withoutDoubles(items) {
   if (!hits.length) return items;
   const one = hits.length === 1, first = hits[0];
   const title = one ? `"${first.name}" is here already` : `${hits.length} of ${items.length} layers are here already`;
-  const where = one ? `The same shapes as "${first.twin.name}" in "${first.twin.group}"` : `Such as "${first.name}": the same shapes as "${first.twin.name}" in "${first.twin.group}"`;
+  const where = one ? `Exactly the same as "${first.twin.name}" in "${first.twin.group}": name, shapes, labels and values` : `Such as "${first.name}": exactly the same as "${first.twin.name}" in "${first.twin.group}"`;
   const rest = items.length - hits.length;
   const key = await ask(title, [{ key: 'skip', label: one && !rest ? 'Do not add it again' : rest ? `Add only the ${rest} new one${rest === 1 ? '' : 's'}` : 'Do not add them again', sub: where }, { key: 'all', label: one ? 'Add it anyway' : 'Add all anyway', sub: 'For a copy you mean to change' }]);
   if (!key) return null;
@@ -496,9 +496,16 @@ function panelHtml() {
   const s = S(), ws = s.ws;
   let out = `<div class="psum" id="psum">${esc(M.summary(ws, s.images))}</div>`;
   // search, categories and ticking: the list shows what the search leaves, and the ticked fields take one action together
-  const found = L.findFields(ws, s.query, s.catFilter), filtering = found.active, picking = true;
+  const scope = s.searchScope === 'shown' || ws.groups.some((g) => g.id === s.searchScope) ? s.searchScope : 'all';
+  const found = L.findFields(ws, s.query, s.catFilter, scope), filtering = found.active, picking = true;
   const ticked = [...s.picked].filter((id) => ws.fields[id]);
   out += `<div class="psearch"><input type="search" id="p-search" class="textfield" placeholder="Search layers; -word leaves out" value="${esc(s.query)}" data-act="search" aria-label="Search layers" autocomplete="off"></div>`;
+  // where to search: every layer, only those shown, or one season
+  {
+    const sc = (key, label, tip) => `<button class="chip" data-act="search-scope" data-id="${key}" aria-pressed="${scope === key}" title="${esc(tip)}">${label}</button>`;
+    const seasonsAll = ws.groups.filter((g) => !g.permanent);
+    out += `<div class="pscope" role="group" aria-label="Where to search">${sc('all', 'All', 'Search every layer')}${sc('shown', 'Shown', 'Only layers that are switched on')}${seasonsAll.length ? `<select id="p-search-season" class="chipselect${scope !== 'all' && scope !== 'shown' ? ' on' : ''}" data-act="search-season" aria-label="Search one season only"><option value="">One season…</option>${seasonsAll.map((g) => `<option value="${esc(g.id)}" ${scope === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>` : ''}</div>`;
+  }
   const counts = L.categoryCounts(ws);
   if (counts.length > 1 || s.catFilter.size || counts.some((c) => c.category.id !== L.DEFAULT_CATEGORY)) {
     out += '<div class="pcats" role="group" aria-label="Categories">';
@@ -647,7 +654,7 @@ async function panelAction(e) {
   const t = e.target.closest('[data-act]');
   if (!t || (e.type === 'click' && t.dataset.act === 'i-opacity')) return;
   const { act, id } = t.dataset, s = S(), ws = s.ws;
-  if (act === 'search') return;
+  if (act === 'search' || act === 'search-season') return;
   draw.noteAction(act);
   if (act === 'pick') { const p = new Set(s.picked); p.has(id) ? p.delete(id) : p.add(id); store.set({ picked: p }); }
   else if (act === 'pick-mode') store.set({ picking: !s.picking, picked: s.picking ? new Set() : s.picked });
@@ -690,6 +697,7 @@ async function panelAction(e) {
   else if (act === 'g-toggle') setWs(M.toggleGroup(ws, id));
   else if (act === 'f-toggle') setWs(M.toggleField(ws, id));
   else if (act === 't-toggle') setWs(M.toggleType(ws, id, t.dataset.type));
+  else if (act === 'search-scope') store.set({ searchScope: id });
   else if (act === 'st-toggle') { const on = t.getAttribute('aria-pressed') !== 'true'; setWs(ws.groups.filter((g) => !g.permanent).reduce((w, g) => M.toggleType(w, g.id, t.dataset.type, on), ws)); }
   else if (act === 'g-expand') { const ex = new Set(s.expanded); ex.has(id) ? ex.delete(id) : ex.add(id); store.set({ expanded: ex }); }
   else if (act === 'g-style') styleSheet(id);
@@ -713,6 +721,7 @@ async function panelAction(e) {
 }
 function panelInput(e) {
   if (e.target.dataset?.act === 'search') { store.set({ query: e.target.value }); return; }
+  if (e.target.dataset?.act === 'search-season') { store.set({ searchScope: e.target.value || 'all' }); return; }
   const t = e.target.closest('[data-act="i-opacity"]');
   if (t) images.setOpacity(t.dataset.id, Number(t.value));
 }
@@ -876,7 +885,7 @@ async function groupMenu(id) {
     { key: 'rename', label: 'Rename…' },
     ...(i > 0 && !g.locked ? [{ key: 'up', label: 'Move up', sub: 'Groups higher in the list are drawn on top' }] : []),
     ...(i < n - 1 && !g.locked ? [{ key: 'down', label: 'Move down' }] : []),
-    ...(g.fields.length > 1 && !g.locked ? [{ key: 'sortaz', label: 'Sort its layers by name' }] : []),
+    ...(g.fields.length > 1 && !g.locked ? [{ key: 'sortaz', icon: 'order', label: 'Sort its layers…', sub: 'By name A to Z or Z to A, trials first, or most shapes first' }] : []),
     ...(g.fields.length ? [{ key: 'names', label: 'Layer names to a CSV file', sub: 'Fill the column new_name in a spreadsheet, then read the file back' }, { key: 'names-in', label: 'Update layer names from a CSV file…' }] : []),
     { head: 'Keep safe' },
     { key: 'history', label: 'History…', sub: 'Who changed what in it' },
@@ -890,7 +899,11 @@ async function groupMenu(id) {
   if (key === 'export') { closeLayerSheet(); exporter.open(id); return; }
   if (key === 'copy') { await copyFieldsAsk([...g.fields], `Copy the fields of "${g.name}" to`, g); return; }
   if (key === 'clearstyle') { setWs(L.clearLayerStyles(S().ws, id), { style: true }); return; }
-  if (key === 'sortaz') { setWs(M.sortFields(S().ws, id)); return; }
+  if (key === 'sortaz') {
+    const by = await ask(`Sort the layers of "${g.name}"`, [{ key: 'az', label: 'Name, A to Z', sub: 'Numbers in the names in order: 2 before 10' }, { key: 'za', label: 'Name, Z to A' }, { key: 'trials', label: 'Trials first', sub: 'Then by name' }, { key: 'size', label: 'Most shapes first' }]);
+    if (by) setWs(M.sortFields(S().ws, id, by === 'za', by === 'az' || by === 'za' ? 'name' : by));
+    return;
+  }
   if (key === 'history') { historySheet([g.name, ...g.fields.map((k) => S().ws.fields[k]?.name).filter(Boolean)], `History of "${g.name}"`); return; }
   if (key === 'protect') { setWs(M.protectGroup(S().ws, id)); toast(g.protected ? `"${g.name}" can be changed again.` : `"${g.name}" is protected: its layers cannot be changed until you allow it here.`); return; }
   if (key === 'lock') { setWs(M.lockGroup(S().ws, id)); return; }
@@ -1228,6 +1241,33 @@ async function copyFields(ids, to, newName = '') {
   const g = await addFieldsToGroup(items, '', false, to);
   toast(`Copied ${items.length} field${items.length === 1 ? '' : 's'} to "${g.name}".`);
   return g;
+}
+
+/**
+ * Fields from another workspace (a colleague's copy) into this one: each goes into the season of the same name,
+ * made when there is none. @returns how many were added
+ */
+async function takeFields(parsed, ids) {
+  const when = new Date(), from = parsed.workspace, byGroup = new Map();
+  for (const id of ids) {
+    const f = from.fields[id], g = from.groups.find((x) => x.fields.includes(id));
+    if (!f || !g) continue;
+    if (!byGroup.has(g.name)) byGroup.set(g.name, { permanent: !!g.permanent, list: [] });
+    byGroup.get(g.name).list.push(f);
+  }
+  let n = 0;
+  for (const [name, { permanent, list }] of byGroup) {
+    let ws = S().ws, target = ws.groups.find((g) => g.name === name && !!g.permanent === permanent);
+    if (!target) { ws = M.addGroup(ws, name, undefined, permanent); setWs(ws); target = S().ws.groups.at(-1); }
+    const items = [];
+    for (const f of list) {
+      const nm = M.freeFieldName(S().ws, target.id, f.name);
+      try { items.push(f.trial ? T.copyTrialField(f, nm, when) : { field: M.copyField(f, nm), shapes: structuredClone(parsed.shapes[f.id] || []) }); } catch (e) { toast(`${f.name}: ${e.message}`, 'bad'); }
+    }
+    const usable = items.filter((it) => it.field.trial || it.shapes?.length);
+    if (usable.length && await addFieldsToGroup(usable, name, false, target.id)) n += usable.length;
+  }
+  return n;
 }
 
 /** Ask where a copy should go, then copy. */
@@ -1861,6 +1901,8 @@ async function start() {
   await takeHandedOver();
   greetAfterUpdate(ws.groups.length > 0 || loaded.length > 0);
   backup.checkShared();
+  backup.checkReconnect();
+  backup.paintWhere();
 }
 
 // A project sent from MGIS2X Manager with its "On map" button is added as a season.
@@ -1913,14 +1955,14 @@ const printer = setupPrint({ S, mapview, toast });
 const notes = setupNotes({ S, setWs, mapview, toast, ask, confirmSheet, tools: mapTools, latestSeasonId: () => M.latestSeason(S().ws)?.id });
 const shapeTools = setupShapeTools({ S, mapview, toast, ask, confirmSheet, tools: mapTools, shapes: () => shapes, updateLayer, toZone, fromZone });
 images.bind($('#panel'));
-const backup = setupBackup({ S, toast, confirmSheet, myName, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
+const backup = setupBackup({ S, toast, confirmSheet, myName, ask, takeFields, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
   prefs: () => { const sat = loadPref('satellite', null); return { theme: S().theme, size: S().size, motion: S().motion, ...(sat ? { satellite: { ...sat, key: '' } } : {}) }; },
   applyPrefs: (p) => {
     for (const k of ['theme', 'size', 'motion']) if (typeof p?.[k] === 'string') { store.set({ [k]: p[k] }); savePref(k, p[k]); }
     if (p?.satellite && !loadPref('satellite', null)) savePref('satellite', { ...p.satellite, key: '' });
   } });
 onSharedChange = () => backup.changed();
-{ let shownImages = null; store.subscribe(() => { const im = S().images; if (S().ready && shownImages && im !== shownImages && im.length !== shownImages.length) backup.changed(); shownImages = im; }); }
+{ let shownImages = null; store.subscribe(() => { const im = S().images; if (S().ready && shownImages && im !== shownImages && im.length !== shownImages.length) backup.changed(true); shownImages = im; }); }
 const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text), pickPoint: (text) => guides.pickPoint(text) });
 store.subscribe(render);
 render();

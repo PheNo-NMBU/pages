@@ -199,26 +199,209 @@ export function setupBackup(app) {
     const r = await copyPictures(dir, data.images, recs, say, true);
     await writeText(dir, B.BACKUP_FILE, content);
     await snapshot(dir, content, '', true);
-    await remember({ handle: dir, name: dir.name, role: 'publish', saved: data.saved });
+    await remember({ handle: dir, name: dir.name, role: 'publish', saved: data.saved, view: 'master' });
+    localStorage.setItem(MODE_KEY, 'edit');      // who shares the folder keeps the master; others view it until they choose to edit
+    paintWhere();
     paintStatus(`Saved to the shared folder "${dir.name}" at ${new Date(data.saved).toLocaleTimeString()}.`, 'ok');
     return { name: dir.name, ...r };
   }
 
   /** Take what lies in the shared folder. @param dir a folder handle, or null to ask for one */
-  async function openShared(say, dir = null) {
+  async function openShared(say, dir = null, { confirmed = false, main = null, view = 'master' } = {}) {
     if (!dir) {
       // read and write: every change made here is saved back into the folder (see the auto-save below)
       try { dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'planner-shared' }); } catch (ex) { if (ex.name !== 'AbortError') toast(`The folder could not be opened: ${ex.message}`, 'bad'); return false; }
     } else if (!(await unlock(dir, 'read'))) { toast('The browser did not let the app read the folder.', 'bad'); return false; }
     const entries = await entriesOf(dir);
     if (!entries.length) { toast(`This folder holds nothing shared yet: the file ${B.BACKUP_FILE} is missing. Is the folder synced to this computer?`, 'bad'); return false; }
+    if (main) {      // a personal copy instead of the master: the pictures still come from the folder
+      const i = entries.findIndex((e) => e.name === B.BACKUP_FILE);
+      if (i >= 0) entries.splice(i, 1);
+      entries.push({ name: B.BACKUP_FILE, size: main.size, getFile: async () => main });
+    }
+    entries.confirmed = confirmed;
     restoring = true;
     let saved;
     try { saved = await restore(entries, say); } finally { setTimeout(() => { restoring = false; }, 1500); }
     if (saved === false) return false;
-    await remember({ handle: dir, name: dir.name, role: 'open', saved });
-    paintStatus(`Shared folder "${dir.name}": up to date`);
+    const prev = await shared();
+    // the master's time is what a later save compares with; a copy keeps its own time
+    await remember({ handle: dir, name: dir.name, role: 'open', saved: main ? (prev?.saved || '') : saved, view, ...(main ? { copySaved: saved } : {}) });
+    paintStatus(main ? `Your own copy in "${dir.name}" is open.` : `Shared folder "${dir.name}": up to date`);
+    paintWhere();
     return true;
+  }
+
+  // ---- view and editor modes: the master in the shared folder is what all see; a viewer's changes go to a copy of their own ----
+  const MODE_KEY = 'planner-mode', USERS_DIR = 'users';
+  const mode = () => (localStorage.getItem(MODE_KEY) === 'edit' ? 'edit' : 'view');
+  const meName = () => String(app.myName?.() || '').trim();
+  const copyName = () => `${(meName() || 'me').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60)}.json`;
+  async function copyFile(dir) {
+    try { return await (await (await dir.getDirectoryHandle(USERS_DIR)).getFileHandle(copyName())).getFile(); } catch { return null; }
+  }
+  /** A viewer's change: everything is written to users/<name>.json; the master is not touched. */
+  async function saveCopy(sh) {
+    if (writing) return;
+    writing = true;
+    try {
+      paintStatus(`Saving to your own copy in "${sh.name}"…`);
+      const content = await text(() => {}), data = JSON.parse(content);
+      await copyPictures(sh.handle, data.images, sorted(), () => {}, true);      // a picture added by a viewer lies by the others
+      await writeText(await sh.handle.getDirectoryHandle(USERS_DIR, { create: true }), copyName(), content);
+      await remember({ ...sh, view: 'copy', copySaved: data.saved });
+      paintStatus(`Saved to your own copy (${USERS_DIR}/${copyName()}) at ${new Date(data.saved).toLocaleTimeString()}. The master is unchanged.`, 'ok');
+      paintWhere();
+    } catch (ex) {
+      paintStatus(`Could not save your copy: ${ex.message}`, 'bad', [h('button', { class: 'btn small', id: 'shared-retry', onclick: () => syncNow(true) }, 'Try again')]);
+    } finally { writing = false; }
+  }
+  /** Show the master; a copy of your own stays where it is, to come back to. */
+  async function viewMaster() {
+    const sh = await shared();
+    if (!sh?.handle) return false;
+    clearTimeout(timer);
+    if (mode() === 'view' && sh.view === 'copy') await saveCopy(sh);
+    return openShared(() => {}, sh.handle, { confirmed: true });
+  }
+  async function openMyCopy() {
+    const sh = await shared();
+    if (!sh?.handle || !(await unlock(sh.handle, 'read'))) return false;
+    const f = await copyFile(sh.handle);
+    if (!f) { toast('You have no copy of your own yet: it starts with your first change while viewing.', 'warn'); return false; }
+    return openShared(() => {}, sh.handle, { confirmed: true, main: f, view: 'copy' });
+  }
+  async function setMode(next) {
+    const sh = await shared();
+    if (next === mode()) return;
+    if (next === 'edit') {
+      if (!(await confirmSheet('Edit the master?', `Every change is then saved into the master in "${sh?.name || 'the shared folder'}" that everyone sees. ${sh?.view === 'copy' ? 'Your own copy stays as it is; the master is shown now. Take layers from your copy with Copies of colleagues.' : ''}`, 'Edit the master'))) return;
+      clearTimeout(timer);
+      if (sh?.view === 'copy') await saveCopy(sh);
+      localStorage.setItem(MODE_KEY, 'edit');
+      if (sh?.handle) await openShared(() => {}, sh.handle, { confirmed: true });
+    } else {
+      localStorage.setItem(MODE_KEY, 'view');
+    }
+    paintWhere();
+    toast(next === 'edit' ? 'Editor mode: changes go into the master.' : 'View mode: changes go into your own copy; the master stays as it is.');
+  }
+  /** The copies colleagues keep in users/: a field or layer from one can be taken into the master. */
+  async function copiesSheet() {
+    const sh = await shared();
+    if (!sh?.handle || !(await unlock(sh.handle, 'read'))) return;
+    const list = [];
+    try {
+      for await (const [n, x] of (await sh.handle.getDirectoryHandle(USERS_DIR)).entries()) {
+        if (x.kind !== 'file' || !/\.json$/i.test(n)) continue;
+        try { const f = await x.getFile(); list.push({ name: n.replace(/\.json$/i, ''), parsed: B.parseBackup(await f.text()), mine: n === copyName() }); } catch { /* not a copy */ }
+      }
+    } catch { /* no copies yet */ }
+    const when = (t) => (t ? new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
+    const sheet = openSheet({ title: 'Copies of colleagues', body: [
+      h('p', { class: 'muted' }, list.length ? `Each person who changes something while viewing has a copy in ${USERS_DIR}/. Open one to take fields from it into the master${mode() === 'edit' ? '' : ' (in editor mode)'}.` : 'Nobody has a copy of their own yet.'),
+      ...list.map((c) => h('button', { class: 'choice', 'data-copy': c.name, onclick: () => { sheet.close(); takeSheet(c); } },
+        h('span', {}, h('div', {}, `${c.name}${c.mine ? ' (you)' : ''}`), h('div', { class: 'sub' }, `Saved ${when(c.parsed.saved)} · ${Object.keys(c.parsed.workspace.fields).length} layers`))))] });
+  }
+  function takeSheet(c) {
+    const ws = c.parsed.workspace, boxes = [];
+    const body = [h('p', { class: 'muted' }, 'Tick the layers to add to the master. Each goes into the season of the same name (made when the master has none); the copy is not changed.')];
+    for (const g of ws.groups) {
+      if (!g.fields.length) continue;
+      body.push(h('h3', {}, g.name));
+      for (const id of g.fields) {
+        const f = ws.fields[id];
+        if (!f) continue;
+        const box = h('input', { type: 'checkbox', 'data-field': id });
+        boxes.push(box);
+        body.push(h('label', { class: 'checkrow' }, box, ` ${f.name}`));
+      }
+    }
+    const go = h('button', { class: 'btn primary', id: 'take-go', onclick: async () => {
+      const ids = boxes.filter((b) => b.checked).map((b) => b.dataset.field);
+      if (!ids.length) return;
+      if (mode() !== 'edit') { await setMode('edit'); if (mode() !== 'edit') return; }
+      sheet.close();
+      const n = await app.takeFields(c.parsed, ids);
+      toast(`${n} layer${n === 1 ? '' : 's'} from the copy of ${c.name} added to the master.`);
+    } }, 'Add to the master');
+    const sheet = openSheet({ title: `The copy of ${c.name}`, body, foot: [go] });
+  }
+  /** Always at the top: where the work is saved now, and whether it is the master or a copy. */
+  const whereBtn = h('button', { class: 'wherepill', id: 'where-pill', onclick: () => whereMenu() });
+  document.querySelector('header.top .title')?.after(whereBtn);
+  async function paintWhere() {
+    const sh = await shared(), m = mode();
+    const [label, tip, kind] = !sh?.handle ? ['This browser', 'Saved in this browser only. Share to a folder under Backup and restore to work with colleagues.', 'local']
+      : m === 'edit' ? ['Editing master', `Editor mode: every change is saved into the master in "${sh.name}", for everyone.`, 'edit']
+        : sh.view === 'copy' ? ['My copy', `View mode: your changes are saved in "${sh.name}/${USERS_DIR}/${copyName()}". The master is unchanged.`, 'copy']
+          : ['Master (view)', `Viewing the master in "${sh.name}". A change starts a copy of your own; the master is not changed.`, 'view'];
+    whereBtn.textContent = label;
+    whereBtn.title = tip;
+    whereBtn.setAttribute('aria-label', tip);
+    whereBtn.dataset.kind = kind;
+  }
+  async function whereMenu() {
+    const sh = await shared(), m = mode();
+    if (!sh?.handle) { open(); return; }
+    const has = !!(await copyFile(sh.handle).catch(() => null));
+    const key = await app.ask(`Shared folder "${sh.name}"`, [
+      { head: m === 'edit' ? 'Editor mode: changes go into the master' : sh.view === 'copy' ? 'View mode: you see your own copy' : 'View mode: you see the master' },
+      ...(m === 'view' && sh.view === 'copy' ? [{ key: 'master', icon: 'open', label: 'View the master', sub: 'Your copy is kept; come back to it with Open my copy' }] : []),
+      ...(m === 'view' && sh.view !== 'copy' && has ? [{ key: 'mine', icon: 'open', label: 'Open my copy', sub: `${USERS_DIR}/${copyName()}` }] : []),
+      m === 'edit' ? { key: 'view', label: 'Back to view mode', sub: 'Changes then go into a copy of your own' } : { key: 'edit', icon: 'pencil', label: 'Edit the master…', sub: 'Changes are saved into the master that everyone sees' },
+      { key: 'copies', label: 'Copies of colleagues…', sub: 'Take fields from a copy into the master' },
+      { key: 'versions', label: 'Earlier versions…', sub: 'Dated copies of the master' },
+      { key: 'backup', label: 'Backup and restore…' },
+    ]);
+    if (key === 'master') viewMaster();
+    else if (key === 'mine') openMyCopy();
+    else if (key === 'edit' || key === 'view') setMode(key);
+    else if (key === 'copies') copiesSheet();
+    else if (key === 'versions') versionsSheet();
+    else if (key === 'backup') open();
+  }
+
+  // ---- after a reload: the browser wants leave again to read files; one leave for the folder reconnects them all ----------
+  const LASTDIR_KEY = 'backup-lastdir';
+  const needing = () => S().images.filter((r) => (r.status === 'missing' || r.status === 'locked') && !r.preview && !r.light);
+  async function foldersToTry() {
+    const out = [], sh = await shared(), last = (await dbGet('kv', LASTDIR_KEY).catch(() => null))?.value;
+    if (sh?.handle) out.push(sh.handle);
+    if (last && !(sh?.handle && (await sh.handle.isSameEntry?.(last).catch(() => false)))) out.push(last);
+    return out;
+  }
+  /** Find the pictures that wait for their file in the folders the app knows. `fromTap`: may ask for leave. @returns how many came back */
+  async function reconnect(fromTap = false) {
+    let n = 0;
+    for (const dir of await foldersToTry()) {
+      if (!needing().length) break;
+      let ok = false;
+      try { ok = (await dir.queryPermission({ mode: 'read' })) === 'granted' || (fromTap && (await dir.requestPermission({ mode: 'read' })) === 'granted'); } catch { ok = false; }
+      if (!ok) continue;
+      let entries = [];
+      try { entries = await entriesOf(dir); } catch { continue; }
+      const base = (p) => String(p || '').split('/').pop().toLowerCase();
+      const add = [];
+      for (const r of needing()) {
+        const e = entries.find((x) => x.size === r.size && (x.name.toLowerCase() === r.name.toLowerCase() || x.name.toLowerCase() === base(r.where)));
+        if (e) add.push({ file: await e.getFile(), handle: e.handle || null, where: `${dir.name}/${B.IMAGE_DIR}/${e.name}` });
+      }
+      if (add.length) { await images.add(add, null, { quiet: true }); n += add.length; }
+    }
+    return n;
+  }
+  /** At the start: reconnect what can be without asking; for the rest, one button asks for leave to read the folder. */
+  async function checkReconnect() {
+    if (!canFolder() || !needing().length) return;
+    const got = await reconnect(false);
+    const left = needing().length, dirs = await foldersToTry();
+    if (!left || !dirs.length) { if (got) paintStatus(`${got} orthomosaic${got === 1 ? '' : 's'} read again from the folder.`, 'ok'); return; }
+    paintStatus(`${left} orthomosaic${left === 1 ? ' is' : 's are'} read from the folder "${dirs[0].name}". After a reload the browser asks once more.`, 'warn', [
+      h('button', { class: 'btn small primary', id: 'reconnect-folder', onclick: async () => {
+        const n = await reconnect(true), still = needing().length;
+        paintStatus(still ? `${n} read again; ${still} not found in the folder: choose those files in their menu.` : `All ${n} orthomosaic${n === 1 ? '' : 's'} read again from the folder.`, still ? 'warn' : 'ok');
+      } }, 'Allow the folder')]);
   }
 
   // ---- full or light pictures on this computer ----------------------------------------------------------------------
@@ -312,8 +495,9 @@ export function setupBackup(app) {
     if (kind === 'ok' && !buttons.length) paintStatus.t = setTimeout(() => { status.hidden = true; }, 6000);       // a quiet "saved" goes by itself
   }
   /** Something changed here: save it into the shared folder soon. */
-  function changed() {
-    if (restoring || !canFolder()) return;
+  function changed(byPictures = false) {
+    // pictures listed by a restore are not a change; a change by the person always counts, even just after one
+    if ((byPictures && restoring) || !canFolder()) return;
     clearTimeout(timer);
     timer = setTimeout(() => { syncNow(false); }, 4000);
   }
@@ -327,6 +511,7 @@ export function setupBackup(app) {
       paintStatus(`Changes are not yet saved to the shared folder "${sh.name}".`, 'warn', [h('button', { class: 'btn small', id: 'shared-allow', onclick: () => syncNow(true) }, 'Save them now')]);
       return;
     }
+    if (mode() === 'view') { await saveCopy(sh); return; }
     writing = true;
     try {
       const there = await savedIn(sh.handle);
@@ -359,6 +544,11 @@ export function setupBackup(app) {
     try {
       if ((await sh.handle.queryPermission({ mode: 'read' })) !== 'granted') return;
       const there = await savedIn(sh.handle);
+      if (there && B.newerThan(there, sh.saved) && mode() === 'view' && sh.view !== 'copy') { await openShared(() => {}, sh.handle, { confirmed: true }); paintStatus(`The master in "${sh.name}" was updated: shown now.`, 'ok'); return; }
+      if (there && B.newerThan(there, sh.saved) && mode() === 'view') {
+        paintStatus(`The master in "${sh.name}" has a newer version (${new Date(there).toLocaleTimeString()}). Your copy is kept.`, 'warn', [h('button', { class: 'btn small', id: 'shared-view-master', onclick: () => viewMaster() }, 'View the master')]);
+        return;
+      }
       if (there && B.newerThan(there, sh.saved)) {
         paintStatus(`A colleague saved a newer version in "${sh.name}" at ${new Date(there).toLocaleTimeString()}.`, 'warn', [
           h('button', { class: 'btn small', id: 'shared-take', onclick: async () => { if (await openShared(() => {}, sh.handle)) paintStatus(`Shared folder "${sh.name}": up to date`); } }, 'Take it')]);
@@ -528,7 +718,7 @@ export function setupBackup(app) {
     step('Light previews of what is not here', 0.93);
     const shown = await images.addPreviews(lacking);
     if (shown) await images.restoreSettings(parsed.images);
-    if (entries.dir) await waitFor(entries.dir, wanted, light);
+    if (entries.dir) { await waitFor(entries.dir, wanted, light); await dbPut('kv', { id: LASTDIR_KEY, value: entries.dir }).catch(() => {}); }
     const still = lacking.filter((m) => !PV.canPreview(m));
     const parts = [`Restored: ${n} season${n === 1 ? '' : 's'}`, parsed.images.length ? `${found.length + lightN + known} of ${parsed.images.length} pictures${lightN ? `, ${lightN === found.length + lightN + known ? 'all' : lightN} light (half resolution, the .tif files not opened)` : ''}${known ? ` (${known} listed here already)` : ''}` : ''].filter(Boolean).join(', ');
     const fromZip = entries.fromZip && found.length ? ` The pictures are read from ${entries.fromZip}: after closing this page open it again, or choose "Keep a copy in this browser" in a picture's menu.` : '';
@@ -590,7 +780,7 @@ export function setupBackup(app) {
       kids.push(choice('bk-share', sh?.role === 'publish' ? 'Share to another folder…' : 'Share to a folder…', 'Everything, written straight into the folder you choose. Choose a folder inside your synced OneDrive or Teams files.', run(async () => { const r = await publish(say); if (r) { say(done(r)); fillShared(); } })));
       kids.push(choice('bk-open-shared', sh?.role === 'open' ? 'Open another shared folder…' : 'Open a shared folder…', 'Choose the folder a colleague shared, in your synced OneDrive or Teams files. The pictures are read from where they lie.', run(async () => { if (await openShared(say)) sheet.close(); })));
       if (sh) kids.push(choice('bk-versions', 'Earlier versions…', 'Dated copies kept in the shared folder (one every 10 minutes of work, the last 100), and copies OneDrive made when two saves met. Put one back.', run(async () => { sheet.close(); await versionsSheet(); })));
-      if (sh) kids.push(h('button', { class: 'btn', id: 'bk-forget', onclick: async () => { await forget(); fillShared(); } }, `Forget the folder "${sh.name}"`));
+      if (sh) kids.push(h('button', { class: 'btn', id: 'bk-forget', onclick: async () => { await forget(); fillShared(); paintWhere(); } }, `Forget the folder "${sh.name}"`));
       kids.push(h('h3', {}, 'A backup of your own'));
       sharedBox.replaceChildren(...kids);
     }
@@ -656,5 +846,5 @@ export function setupBackup(app) {
     return sheet;
   }
 
-  return { versionsSheet, lookForPictures, changed, syncNow, open, restore, restoreChosen, saveZip, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
+  return { paintWhere, setMode, mode, viewMaster, openMyCopy, copiesSheet, reconnect, checkReconnect, versionsSheet, lookForPictures, changed, syncNow, open, restore, restoreChosen, saveZip, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
 }

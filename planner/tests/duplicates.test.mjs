@@ -37,11 +37,15 @@ test('doubles are found: same shapes under other names, and one name twice in a 
   assert.equal(two.length, 1); assert.equal(two[0].kind, 'same'); assert.equal(two[0].sameName, true);
 });
 
-test('layers about to be added that are here already', () => {
+test('layers about to be added that are here already: only an exact match counts', () => {
   const ws = { groups: [{ id: 'g1', name: '2025', fields: ['a'] }], fields: { a: field('a', 'North') } };
-  const items = [{ field: field('x', 'Anything'), shapes: plots(100) }, { field: field('y', 'New'), shapes: plots(900) }];
+  const moved = plots(100).map((l) => ({ ...l, features: l.features.map((f, i) => (i ? f : { ...f, coords: f.coords.map((p) => [p[0] + 0.001, p[1]]) })) }));
+  const relabelled = plots(100).map((l) => ({ ...l, features: l.features.map((f, i) => (i ? f : { ...f, label: 'other' })) }));
+  const valued = plots(100).map((l) => ({ ...l, features: l.features.map((f, i) => (i ? f : { ...f, attrs: { ...f.attrs, TRT: '2' } })) }));
+  const items = [{ field: field('x', 'North'), shapes: plots(100) }, { field: field('y', 'Anything'), shapes: plots(100) }, { field: field('z', 'North'), shapes: moved },
+    { field: field('w', 'North'), shapes: relabelled }, { field: field('v', 'North'), shapes: valued }, { field: field('u', 'New'), shapes: plots(900) }];
   const hit = U.alreadyHere(ws, { a: plots(100) }, items);
-  assert.deepEqual(hit, [{ index: 0, name: 'Anything', twin: { id: 'a', name: 'North', group: '2025' } }]);
+  assert.deepEqual(hit, [{ index: 0, name: 'North', twin: { id: 'a', name: 'North', group: '2025' } }]);
 });
 
 test('a backup carries the workspace, the image list and the settings, and reads back', () => {

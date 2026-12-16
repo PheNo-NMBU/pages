@@ -228,8 +228,13 @@ export function stepField(ws, fieldId, step) {
 }
 
 /** The layers of a group in order of their names. */
-export function sortFields(ws, groupId, descending = false) {
-  return mapGroup(ws, groupId, (g) => (g.locked ? g : { ...g, fields: g.fields.slice().sort((a, b) => (ws.fields[a]?.name || '').localeCompare(ws.fields[b]?.name || '', undefined, { numeric: true, sensitivity: 'base' }) * (descending ? -1 : 1)) }));
+export function sortFields(ws, groupId, descending = false, by = 'name') {
+  const name = (k) => ws.fields[k]?.name || '', cmp = (a, b) => name(a).localeCompare(name(b), undefined, { numeric: true, sensitivity: 'base' });
+  const shapes = (k) => (ws.fields[k]?.layers || []).reduce((n, l) => n + (l.count || 0), 0);
+  const order = by === 'trials' ? (a, b) => (!!ws.fields[b]?.trial - !!ws.fields[a]?.trial) || cmp(a, b)
+    : by === 'size' ? (a, b) => shapes(b) - shapes(a) || cmp(a, b)
+      : (a, b) => cmp(a, b) * (descending ? -1 : 1);
+  return mapGroup(ws, groupId, (g) => (g.locked ? g : { ...g, fields: g.fields.slice().sort(order) }));
 }
 
 export function moveField(ws, fieldId, toGroupId) {

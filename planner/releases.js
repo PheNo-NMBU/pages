@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.52.0', date: '2026-12-16T15:30:00Z', items: [
+    { text: 'A label at the top says where your work is saved: this browser, your own copy, or the master that everyone sees.', guide: '' },
+    { text: 'View mode keeps the master safe: your changes go to a copy of your own. Editor mode changes the master; editors take layers from copies.', guide: '' },
+    { text: 'After a reload one tap reconnects every orthomosaic from the folder. Search everything, only shown layers, or one season.', guide: '' },
+    { text: 'On import only an exact copy is called a duplicate. Sort a season\'s layers from its menu, also on a right click.', guide: '' },
+  ] },
   { version: '0.51.0', date: '2026-12-16T15:00:00Z', items: [
     { text: 'The list of orthomosaics is compact: one line each. Opacity and details are in the menu, or under More.', guide: '' },
     { text: 'Group the orthomosaics by Year, by Area (the ground they cover, named after the field), or as one list.', guide: '' },

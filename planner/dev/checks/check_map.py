@@ -88,6 +88,14 @@ with server() as url, browser() as b:
         page.click('#name-save')
         page.wait_for_function("window.planner.store.get().ws.groups.length === 2")
         close_sheets(page)
+        # search: everywhere, only what is shown, or one season
+        P = panel(page, device)
+        page.click(f'{P} [data-act="search-scope"][data-id="shown"]')
+        page.wait_for_selector(f'{P} [data-act="search-scope"][data-id="shown"][aria-pressed="true"]')
+        page.select_option(f'{P} #p-search-season', index=1)
+        page.wait_for_function("window.planner.store.get().searchScope !== 'all' && window.planner.store.get().searchScope !== 'shown'")
+        page.click(f'{P} [data-act="search-scope"][data-id="all"]')
+        page.wait_for_function("window.planner.store.get().searchScope === 'all'")
         # the layer types are one row for every season together, not a row in each season
         P = panel(page, device)
         assert page.locator(f'{P} #season-types').count() == 1 and page.locator(f'{P} [data-act="t-toggle"]').count() == 0
@@ -406,7 +414,7 @@ with server() as url, browser() as b:
         row = page.locator(f'{P} .prow[data-group="{gid}"]').bounding_box()
         pop = page.locator('#ctx-menu').bounding_box()
         # right under or over the row; a menu taller than the room left beside it still covers the row's place
-        assert abs(pop['y'] - (row['y'] + row['height'])) < 6 or abs(pop['y'] + pop['height'] - row['y']) < 6 or pop['y'] <= row['y'] + row['height'] <= pop['y'] + pop['height'], (pop, row)
+        assert abs(pop['y'] - (row['y'] + row['height'])) < 6 or abs(pop['y'] + pop['height'] - row['y']) < 6 or (pop['y'] <= row['y'] + row['height'] and pop['y'] + pop['height'] >= row['y']), (pop, row)
         assert page.locator('#ctx-menu .ctxhead').count() >= 3 and 'Switches each layer off' in page.get_attribute('#ctx-menu [data-key="hideall"]', 'title')
         shot(page, f'{device}-right-click')
         page.click('#ctx-menu [data-key="hideall"]')
@@ -473,6 +481,12 @@ with server() as url, browser() as b:
         page.wait_for_function("([id, a]) => window.planner.store.get().ws.groups.find(g => g.id === id).fields[1] === a", arg=[gid, o0[0]])
         page.click(f'{P} .prow[data-group="{gid}"] [data-act="g-menu"]')
         page.click('.choice[data-key="sortaz"]')
+        page.click('.choice[data-key="za"]')
+        page.wait_for_function("id => { const ws = window.planner.store.get().ws, n = ws.groups.find(g => g.id === id).fields.map(f => ws.fields[f].name); return n.join() === n.slice().sort((a, b) => b.localeCompare(a, undefined, { numeric: true, sensitivity: 'base' })).join(); }", arg=gid)
+        # the same from the small menu of a right click on the season
+        page.click(f'{P} .prow[data-group="{gid}"] .pname', button='right')
+        page.click('#ctx-menu [data-key="sortaz"]')
+        page.click('[data-key="az"]')
         page.wait_for_function("id => { const ws = window.planner.store.get().ws, n = ws.groups.find(g => g.id === id).fields.map(f => ws.fields[f].name); return n.join() === n.slice().sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).join(); }", arg=gid)
         page.click(f'{P} .prow[data-group="{gid}"] [data-act="g-menu"]')
         page.click('.choice[data-key="lock"]')
@@ -1210,19 +1224,21 @@ with server() as url, browser() as b:
         assert len(fields) == before + 2, fields
         assert ['Old plots', [['plots', 3]]] in fields and ['Survey', [['lines', 1], ['points', 1]]] in fields, fields[-2:]
 
-        # the same file again: it is here already, and is not added twice unless asked for
+        # the same shapes with another name, order and values: not the same layer, so it is added without asking
         nf = len(fields)
-        again = "window.__imp = (async () => { const { writeShapefile } = await import('./trial/export.js'); const sq = (x, y) => [[x, y], [x + 2, y], [x + 2, y + 8], [x, y + 8]]; const s = writeShapefile('polygon', [sq(600003, 6620000), sq(600000, 6620000), sq(600006, 6620000)], [{ name: 'name', type: 'C', width: 8 }], [['B1'], ['B2'], ['B3']]); const prj = new TextEncoder().encode('PROJCS[\"ETRS_1989_UTM_Zone_32N\",GEOGCS[\"GCS_ETRS_1989\"],PROJECTION[\"Transverse_Mercator\"]]'); return planner.importLayerFiles([new File([s.shp], 'Other name.shp'), new File([s.shx], 'Other name.shx'), new File([s.dbf], 'Other name.dbf'), new File([prj], 'Other name.prj')]); })(); 0"
+        other = "window.__imp = (async () => { const { writeShapefile } = await import('./trial/export.js'); const sq = (x, y) => [[x, y], [x + 2, y], [x + 2, y + 8], [x, y + 8]]; const s = writeShapefile('polygon', [sq(600003, 6620000), sq(600000, 6620000), sq(600006, 6620000)], [{ name: 'name', type: 'C', width: 8 }], [['B1'], ['B2'], ['B3']]); const prj = new TextEncoder().encode('PROJCS[\"ETRS_1989_UTM_Zone_32N\",GEOGCS[\"GCS_ETRS_1989\"],PROJECTION[\"Transverse_Mercator\"]]'); return planner.importLayerFiles([new File([s.shp], 'Other name.shp'), new File([s.shx], 'Other name.shx'), new File([s.dbf], 'Other name.dbf'), new File([prj], 'Other name.prj')]); })(); 0"
+        page.evaluate(other)
+        page.wait_for_selector('.sheet .choice >> text=Demo trials 2026')
+        assert page.locator('.sheet .choice[data-key="skip"]').count() == 0, 'only an exact copy is asked about'
+        page.click('.sheet .choice >> text=Demo trials 2026')
+        page.evaluate("window.__imp")
+        assert page.evaluate("Object.keys(window.planner.store.get().ws.fields).length") == nf + 1
+        # exactly the same layer again: it is here already, and is not added twice unless asked for
+        again = "window.__imp = (async () => { const { writeShapefile } = await import('./trial/export.js'); const sq = (x, y) => [[x, y], [x + 2, y], [x + 2, y + 8], [x, y + 8]]; const s = writeShapefile('polygon', [sq(600000, 6620000), sq(600003, 6620000), sq(600006, 6620000)], [{ name: 'name', type: 'C', width: 8 }], [['A1'], ['A2'], ['A3']]); const prj = new TextEncoder().encode('PROJCS[\"ETRS_1989_UTM_Zone_32N\",GEOGCS[\"GCS_ETRS_1989\"],PROJECTION[\"Transverse_Mercator\"]]'); return planner.importLayerFiles([new File([s.shp], 'Old plots.shp'), new File([s.shx], 'Old plots.shx'), new File([s.dbf], 'Old plots.dbf'), new File([prj], 'Old plots.prj')]); })(); 0"
         page.evaluate(again)
         page.wait_for_selector('.sheet .choice[data-key="skip"]')
         assert 'is here already' in page.inner_text('.sheet >> nth=-1') and 'Old plots' in page.inner_text('.sheet >> nth=-1')
         page.click('.sheet .choice[data-key="skip"]')
-        page.evaluate("window.__imp")
-        assert page.evaluate("Object.keys(window.planner.store.get().ws.fields).length") == nf
-        page.evaluate(again)
-        page.click('.sheet .choice[data-key="all"]')
-        page.wait_for_selector('.sheet .choice >> text=Demo trials 2026')
-        page.click('.sheet .choice >> text=Demo trials 2026')
         page.evaluate("window.__imp")
         assert page.evaluate("Object.keys(window.planner.store.get().ws.fields).length") == nf + 1
         close_sheets(page)

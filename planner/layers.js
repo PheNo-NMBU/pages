@@ -117,13 +117,15 @@ export function parseSearch(text) {
  * @param {string} text @param {Iterable<string>} categoryIds none means every category
  * @returns {{active: boolean, ids: string[], byGroup: Map<string, string[]>}}
  */
-export function findFields(ws, text, categoryIds = []) {
+export function findFields(ws, text, categoryIds = [], scope = 'all') {
   const q = parseSearch(text), cats = new Set(categoryIds), ids = [], byGroup = new Map();
+  // scope: 'all' every layer; 'shown' only layers switched on in a season that is on; else the id of one season
+  const inScope = (g, f) => scope === 'all' || !scope || (scope === 'shown' ? g.visible !== false && f.visible !== false : g.id === scope);
   for (const g of ws.groups) {
     const list = [];
     for (const id of g.fields) {
       const f = ws.fields[id];
-      if (!f) continue;
+      if (!f || !inScope(g, f)) continue;
       const c = categoryOf(ws, f);
       if (cats.size && !cats.has(c.id)) continue;
       const hay = `${f.name} ${(f.layers || []).map((l) => l.name).join(' ')} ${c.name}`.toLowerCase();
@@ -132,7 +134,7 @@ export function findFields(ws, text, categoryIds = []) {
     byGroup.set(g.id, list);
     ids.push(...list);
   }
-  return { active: q.active || cats.size > 0, ids, byGroup };
+  return { active: q.active || cats.size > 0 || (!!scope && scope !== 'all'), ids, byGroup };
 }
 
 const YEAR = /(?<!\d)(19|20)(\d\d)(?!\d)/;

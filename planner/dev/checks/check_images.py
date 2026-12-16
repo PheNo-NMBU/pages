@@ -540,6 +540,10 @@ with server() as url, browser() as b:
             page.wait_for_selector('.toast >> text=arrived in the folder', timeout=60000)
             back = page.evaluate(f"{IMAGES}.filter(r => r.name === '{pick['name']}').map(r => [r.size, r.status, !!r.preview, r.opacity])")
             assert back == [[pick['size'], 'ready', False, 40]], back
+            # after a reload a picture may wait for its file again: the folder it came from gives it back in one go
+            page.evaluate(f"window.planner.store.set({{ images: {IMAGES}.map(r => r.name === '{pick['name']}' ? {{ ...r, status: 'missing', handle: null }} : r) }})")
+            assert page.evaluate("window.planner.backup.reconnect(true)") >= 1
+            assert page.evaluate(f"{IMAGES}.find(r => r.name === '{pick['name']}').status") == 'ready'
             close_sheets(page)
 
             # sharing to one folder copies the pictures once; sharing again leaves those that lie there as they are
@@ -588,7 +592,35 @@ with server() as url, browser() as b:
             page.wait_for_function("window.planner.store.get().ws.groups.some(g => g.name === 'Theirs')", timeout=60000)
             page.wait_for_function(f"{SHARED_JSON}.then(j => j.workspace.workspace.groups.some(g => g.name === 'Theirs'))", timeout=60000)
             close_sheets(page)
+            page.wait_for_timeout(1600)       # the put-back has settled
+            page.evaluate("document.querySelector('#shared-status').textContent = ''")
             page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs({ ...ws, groups: ws.groups.filter((g) => g.id !== 'g-theirs') }); })()")
+            page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
+            # view mode: the master stays as it is, a change goes into a copy of one's own; the label at the top says which
+            assert page.inner_text('#where-pill') == 'Editing master', page.inner_text('#where-pill')      # who shared it keeps the master
+            page.evaluate("localStorage.setItem('planner-mode', 'view'); window.planner.backup.paintWhere()")
+            page.wait_for_function("document.querySelector('#where-pill').textContent === 'Master (view)'")
+            page.evaluate("document.querySelector('#shared-status').textContent = ''")
+            page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs(window.planner.M.addGroup(ws, 'Mine', 'g-mine')); })()")
+            page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to your own copy')", timeout=60000)
+            page.wait_for_function("document.querySelector('#where-pill').textContent === 'My copy'")
+            assert 'Mine' not in [g['name'] for g in page.evaluate(SHARED_JSON)['workspace']['workspace']['groups']]
+            mine = page.evaluate("(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test')).getDirectoryHandle('users'); const f = await (await d.getFileHandle('me.json')).getFile(); return JSON.parse(await f.text()).workspace.workspace.groups.map(g => g.name); })()")
+            assert 'Mine' in mine, mine
+            shot(page, f'{device}-my-copy')
+            assert page.evaluate("window.planner.backup.viewMaster()")
+            page.wait_for_function("!window.planner.store.get().ws.groups.some(g => g.name === 'Mine') && document.querySelector('#where-pill').textContent === 'Master (view)'")
+            assert page.evaluate("window.planner.backup.openMyCopy()")
+            page.wait_for_function("window.planner.store.get().ws.groups.some(g => g.name === 'Mine') && document.querySelector('#where-pill').textContent === 'My copy'")
+            page.evaluate("window.planner.backup.copiesSheet()")
+            page.wait_for_selector('[data-copy="me"]')
+            close_sheets(page)
+            # back to editing: the master is shown again, the copy stays
+            page.click('#where-pill')
+            page.click('.choice[data-key="edit"]')
+            page.click('#confirm-yes')
+            page.wait_for_function("document.querySelector('#where-pill').textContent === 'Editing master' && !window.planner.store.get().ws.groups.some(g => g.name === 'Mine')", timeout=60000)
+            close_sheets(page)
             page.evaluate("document.querySelector('#shared-status').textContent = ''")
             page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs({ ...ws, groups: ws.groups.filter((g) => g.id !== 'g-auto') }); })()")
             page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
@@ -618,6 +650,7 @@ with server() as url, browser() as b:
         p3.goto(url + 'planner/')
         p3.wait_for_function("window.planner && window.planner.store.get().ready")
         p3.set_input_files('#file-workspace', zp)
+        p3.wait_for_selector('#confirm-yes, .toast:has-text("Restored")', timeout=180000)
         if p3.locator('#confirm-yes').count():
             p3.click('#confirm-yes')
         p3.wait_for_selector('.toast >> text=Restored', timeout=180000)
@@ -633,6 +666,7 @@ with server() as url, browser() as b:
         p3.wait_for_function("window.planner && window.planner.store.get().ready")
         clear_toasts(p3)
         p3.set_input_files('#file-workspace', zp)
+        p3.wait_for_selector('#confirm-yes, .toast:has-text("Restored")', timeout=180000)
         if p3.locator('#confirm-yes').count():
             p3.click('#confirm-yes')
         p3.wait_for_selector('.toast >> text=Restored', timeout=180000)
@@ -655,6 +689,7 @@ with server() as url, browser() as b:
         p4.evaluate("window.planner.backup.open()")
         p4.wait_for_selector('#bk-open-folder')
         p4.set_input_files('#bk-folder-files', os.path.dirname(unpacked))
+        p4.wait_for_selector('#confirm-yes, .toast:has-text("Restored")', timeout=180000)
         if p4.locator('#confirm-yes').count():
             p4.click('#confirm-yes')
         p4.wait_for_selector('.toast >> text=Restored', timeout=180000)
@@ -675,6 +710,7 @@ with server() as url, browser() as b:
             p5.evaluate("window.planner.backup.open()")
             p5.wait_for_selector('#bk-q-light[aria-pressed="true"]')
             p5.set_input_files('#bk-folder-files', os.path.dirname(unpacked))
+            p5.wait_for_selector('#confirm-yes, .toast:has-text("Restored")', timeout=180000)
             if p5.locator('#confirm-yes').count():
                 p5.click('#confirm-yes')
             p5.wait_for_selector('.toast >> text=light (half resolution', timeout=120000)
