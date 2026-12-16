@@ -34,10 +34,10 @@ export function setupBackup(app) {
   }
 
   // ---- earlier versions of a shared folder: dated copies of the backup file in history/ -------------------------------
-  const HISTORY_DIR = 'history', SNAP_EVERY = 10 * 60e3, SNAP_KEEP = 100;
+  const HISTORY_DIR = 'history', SNAP_EVERY = 10 * 60e3, SNAP_KEEP = 100, SNAP_DAYS = 90;
   let lastSnap = 0;
   const stamp = (d) => d.toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
-  /** Keep a dated copy (without the previews, so it is small); at most one every 10 minutes unless `force`; the 100 newest stay. */
+  /** Keep a dated copy (without the previews, so it is small); at most one every 10 minutes unless `force`; the 100 newest stay, and the last of each day for 90 days. */
   async function snapshot(dir, content, tag = '', force = false) {
     if (!force && Date.now() - lastSnap < SNAP_EVERY) return;
     try {
@@ -48,8 +48,7 @@ export function setupBackup(app) {
       if (!force) lastSnap = Date.now();
       const names = [];
       for await (const [n, x] of hd.entries()) if (x.kind === 'file' && /^planner-backup_.*\.json$/.test(n)) names.push(n);
-      names.sort();
-      for (const n of names.slice(0, Math.max(0, names.length - SNAP_KEEP))) await hd.removeEntry(n);
+      for (const n of B.snapshotsToDrop(names, SNAP_KEEP, SNAP_DAYS)) await hd.removeEntry(n);
     } catch { /* a copy for later; the save itself went through */ }
   }
   /** The earlier versions in a shared folder, newest first: dated copies, and copies OneDrive made when two saves met. */

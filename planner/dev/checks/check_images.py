@@ -234,7 +234,9 @@ with server() as url, browser() as b:
 
         # list: opacity, switch, details; the list is still there after closing and reopening the page
         P = panel(page, device)
+        page.evaluate("window.planner.store.set({ imagesCompact: false })")      # names only is the default; details show the size
         row = f'{P} .pimg:has-text("Field A 2026-06-01.tif")'
+        page.wait_for_selector(f'{row} .psub')
         assert '150 × 110' in page.inner_text(row)
         page.evaluate("""(() => { const e = [...document.querySelectorAll('[data-act="i-opacity"]')].at(-1); e.value = 40; e.dispatchEvent(new Event('input', { bubbles: true })); })()""")
         page.wait_for_function(f"{IMAGES}.some(i => i.opacity === 40)")
@@ -738,7 +740,28 @@ with server() as url, browser() as b:
         P = panel(page, device)
         page.wait_for_selector(f'{P} .draghandle')
         assert page.locator(f'{P} .igroup').count() == 0
+        # by area: pictures over the same ground together; the switch is in plain sight
+        page.click(f'{P} [data-act="i-by"][data-id="area"]')
+        P = panel(page, device)
+        page.wait_for_selector(f'{P} .igroup')
+        groups = page.evaluate("window.planner.images.groupsNow().map(g => [g.label, g.items.length])")
+        assert sum(k for _, k in groups) == page.evaluate(f"{IMAGES}.length") and len(groups) >= 2, groups
+        shot(page, f'{device}-images-by-area')
+        page.click(f'{P} [data-act="i-by"][data-id="list"]')
+        P = panel(page, device)
+        page.wait_for_selector(f'{P} .draghandle')
         close_sheets(page)
+        # the picture under the pointer: its date and place from the name
+        top = page.evaluate(f"(() => {{ const r = {IMAGES}.find(r => r.status === 'ready' && r.visible !== false && r.name.startsWith('2026')); if (!r) return null; window.planner.mapview.fit(window.planner.mapview.imageExtent(r.id), false); return r.id; }})()")
+        if top:
+            page.wait_for_timeout(500)
+            box = page.locator('#map').bounding_box()
+            page.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+            page.mouse.move(box['x'] + box['width'] / 2 + 3, box['y'] + box['height'] / 2 + 3)
+            page.wait_for_selector('#ortho-here:not([hidden])')
+            want = page.evaluate(f"(() => {{ const c = window.planner.mapview.map.getView().getCenter(); return window.planner.images.describe(window.planner.images.topAt(c), c).facts; }})()")
+            assert want in page.inner_text('#ortho-here'), (want, page.inner_text('#ortho-here'))
+            shot(page, f'{device}-ortho-here')
 
         # a backup in one file holds a light preview of each picture; a phone without the files shows those
         clear_toasts(page)

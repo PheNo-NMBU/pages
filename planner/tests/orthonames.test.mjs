@@ -35,3 +35,26 @@ test('a season set by hand travels in a backup', () => {
   const back = parseBackup(serializeBackup(emptyWorkspace(), {}, [{ id: 'e', name: 'scan.tif', size: 5, season: '2025' }, { id: 'd', name: 'old.tif', size: 6 }]));
   assert.equal(back.images[0].season, '2025'); assert.equal('season' in back.images[1], false);
 });
+
+test('pictures that cover the same ground make one group, named after the field under them', () => {
+  const imgs = [
+    { id: 'a', name: '20260520 Lindmark M3M.tif' }, { id: 'b', name: '20260703 Lindmark M3M.tif' },
+    { id: 'c', name: '20260611 Granholt P4.tif' }, { id: 'd', name: 'odd.tif' }, { id: 'e', name: 'nowhere.tif' },
+  ];
+  const at = { a: [0, 0, 100, 100], b: [10, 10, 110, 110], c: [1000, 0, 1100, 100], d: [1050, 50, 1200, 150] };
+  const groups = O.groupByArea(imgs, { extentOf: (r) => at[r.id] || null, nameOf: (e) => (e[0] < 500 ? 'Oats 2026' : '') });
+  assert.deepEqual(groups.map((g) => [g.label, g.items.map((r) => r.id)]), [['Granholt', ['c', 'd']], ['Oats 2026', ['b', 'a']], ['Place not known', ['e']]]);
+  assert.equal(O.groupImages(imgs, 'area', { extentOf: (r) => at[r.id] || null }).length, 3);
+  // a small overlap is not the same ground
+  assert.equal(O.groupByArea([{ id: 'x', name: 'x' }, { id: 'y', name: 'y' }], { extentOf: (r) => (r.id === 'x' ? [0, 0, 100, 100] : [90, 90, 190, 190]) }).length, 2);
+});
+
+test('dated copies: the newest stay, and one of each day for the days kept', async () => {
+  const { snapshotsToDrop } = await import('../backup.js');
+  const names = [];
+  for (let d = 1; d <= 20; d++) for (let h = 10; h < 13; h++) names.push(`planner-backup_202612${String(d).padStart(2, '0')}_${h}0000.json`);
+  const drop = snapshotsToDrop(names, 5, 10, new Date('2026-12-20T15:00:00Z'));
+  const stay = names.filter((n) => !drop.includes(n));
+  assert.equal(stay.length, 5 + 9);      // the 5 newest (2 days), and the last of each of the other days since 10 Dec
+  assert.ok(stay.includes('planner-backup_20261210_120000.json') && !stay.includes('planner-backup_20261210_110000.json') && !stay.includes('planner-backup_20261209_120000.json'));
+});

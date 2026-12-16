@@ -23,6 +23,7 @@ export const seasonOf = (rec) => String(rec.season || parseOrthoName(rec.name)?.
 
 export const GROUPINGS = [
   { key: 'season', label: 'By season', sub: 'The year at the start of the name' },
+  { key: 'area', label: 'By area', sub: 'Pictures that cover the same ground, named after the field under them' },
   { key: 'location', label: 'By location', sub: 'The word after the date' },
   { key: 'drone', label: 'By drone', sub: 'The second word after the date' },
   { key: 'list', label: 'One list', sub: 'In the order they are drawn; drag to change it' },
@@ -33,7 +34,8 @@ export const GROUPINGS = [
  * Inside a group the newest picture is first.
  * @returns {{key: string, label: string, items: object[]}[]}
  */
-export function groupImages(images, by = 'season') {
+export function groupImages(images, by = 'season', opts = {}) {
+  if (by === 'area') return groupByArea(images, opts);
   const groups = new Map();
   for (const r of images) {
     const p = parseOrthoName(r.name);
@@ -74,4 +76,47 @@ export function nameFacts(name) {
   if (!p) return '';
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return [`${Number(p.date.slice(8))} ${months[Number(p.date.slice(5, 7)) - 1]} ${p.year}`, p.location, p.drone].filter(Boolean).join(' · ');
+}
+
+/**
+ * Pictures that cover the same ground, together: two pictures go in one group when their footprints overlap by at
+ * least a quarter of the smaller one (and so on, along a chain). Footprints are [minX, minY, maxX, maxY] in one
+ * system of metres.
+ * @param opts.extentOf (record) => extent or null; @param opts.nameOf (extent) => a field's name there, or ''
+ * @returns {{key, label, items, extent}[]} groups by name; a picture without a footprint goes to "Place not known"
+ */
+export function groupByArea(images, { extentOf = () => null, nameOf = () => '' } = {}) {
+  const ex = images.map((r) => extentOf(r)), parent = images.map((_, i) => i);
+  const root = (i) => (parent[i] === i ? i : (parent[i] = root(parent[i])));
+  const area = (e) => Math.max(0, e[2] - e[0]) * Math.max(0, e[3] - e[1]);
+  for (let i = 0; i < images.length; i++) for (let j = i + 1; j < images.length; j++) {
+    const a = ex[i], b = ex[j];
+    if (!a || !b) continue;
+    const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), hgt = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+    if (w > 0 && hgt > 0 && w * hgt >= 0.25 * Math.min(area(a), area(b))) parent[root(i)] = root(j);
+  }
+  const clusters = new Map(), lost = [];
+  images.forEach((r, i) => {
+    if (!ex[i]) { lost.push(r); return; }
+    const k = root(i);
+    if (!clusters.has(k)) clusters.set(k, { items: [], extent: [...ex[i]] });
+    const c = clusters.get(k);
+    c.items.push(r);
+    c.extent = [Math.min(c.extent[0], ex[i][0]), Math.min(c.extent[1], ex[i][1]), Math.max(c.extent[2], ex[i][2]), Math.max(c.extent[3], ex[i][3])];
+  });
+  const when = (r) => parseOrthoName(r.name)?.date || '';
+  const out = [...clusters.values()].map((c) => {
+    // the field under it, else the place most of its names give, else where it lies
+    const places = new Map();
+    for (const r of c.items) { const p = parseOrthoName(r.name)?.location; if (p) places.set(p, (places.get(p) || 0) + 1); }
+    const place = [...places.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+    const label = nameOf(c.extent) || place || `Area at ${Math.round((c.extent[0] + c.extent[2]) / 2)} E, ${Math.round((c.extent[1] + c.extent[3]) / 2)} N`;
+    return { key: `area:${label.toLowerCase()}`, label, items: c.items, extent: c.extent };
+  });
+  out.sort((a, b) => byName.compare(a.label, b.label));
+  const seen = new Map();
+  for (const g of out) { const n = (seen.get(g.key) || 0) + 1; seen.set(g.key, n); if (n > 1) { g.key += `#${n}`; g.label += ` (${n})`; } }
+  if (lost.length) out.push({ key: OTHER, label: 'Place not known', items: lost, extent: null });
+  for (const g of out) g.items.sort((a, b) => when(b).localeCompare(when(a)) || byName.compare(a.name, b.name));
+  return out;
 }

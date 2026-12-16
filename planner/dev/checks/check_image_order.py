@@ -31,7 +31,10 @@ def listed(page, P):
 
 
 def check_order(page, P, want):
-    page.wait_for_function(f"JSON.stringify({IMAGES}.map((r) => r.name)) === JSON.stringify({want!r})")
+    try:
+        page.wait_for_function(f"JSON.stringify({IMAGES}.map((r) => r.name)) === JSON.stringify({want!r})", timeout=5000)
+    except Exception:
+        raise AssertionError((want, page.evaluate(f"{IMAGES}.map((r) => r.name)")))
     page.wait_for_timeout(80)
     assert listed(page, P) == want, listed(page, P)
     # drawn in that order: the first of the list on top
@@ -119,7 +122,7 @@ with server() as url, browser() as b:
 
         # drag the handle: the first image down past the third
         a, c = centre(page, handle(by_name[0])), centre(page, handle(by_name[2]))
-        let_go = drag(page, device, cdp, a, (a[0], c[1] + 14))
+        let_go = drag(page, device, cdp, a, (a[0], c[1] + 6))
         assert page.locator(f'{P} .pimg.dragging').count() == 1
         shot(page, f'{device}-dragging')
         let_go()

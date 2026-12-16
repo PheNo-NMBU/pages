@@ -55,7 +55,7 @@ export { APP_VERSION };   // the version lives in releases.js, with what changed
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
-  ws: M.emptyWorkspace(), images: [], expanded: new Set(), openFields: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, imagesCompact: false, styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
+  ws: M.emptyWorkspace(), images: [], expanded: new Set(), openFields: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, imagesCompact: loadPref('imagesCompact', true), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
   theme: loadPref('theme', 'device'), size: loadPref('size', 'auto'), motion: loadPref('motion', 'full'),
 });
 const S = () => store.get();
@@ -1881,6 +1881,24 @@ const draw = setupDraw({ S, setWs, store, mapview, toast, ask, shapes: () => sha
 const table = setupTable({ S, toast, ask, nameSheet, confirmSheet, shapes: () => shapes, mapview, updateLayer, setLayerStyle, moveShapes });
 const exporter = setupExport({ S, toast, shapes: () => shapes, background: () => S().backgrounds.find((b) => b.id === S().ws.background) || null });   // open(null, {fields, name}) exports fields of several seasons as one set
 const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw, shiftImage: (id) => mapTools.shiftImage(id), unshiftImage: (id) => mapTools.unshiftImage(id) });
+// which orthomosaic is under the pointer: its date, place and drone from the name, and the field there
+{
+  const here = h('div', { class: 'orthohere', id: 'ortho-here', hidden: true, role: 'status' });
+  $('#map').parentElement.append(here);
+  let last = 0, hideAt = null;
+  const showHere = (coord, sticky) => {
+    const r = S().images.length ? images.topAt(coord) : null;
+    if (!r) { here.hidden = true; return; }
+    const d = images.describe(r, coord);
+    here.replaceChildren(...[h('b', {}, d.facts), d.field ? h('span', { class: 'muted' }, ` · ${d.field}`) : null].filter(Boolean));
+    here.title = d.name; here.hidden = false;
+    clearTimeout(hideAt);
+    if (sticky) hideAt = setTimeout(() => { here.hidden = true; }, 4000);
+  };
+  mapview.map.on('pointermove', (e) => { if (e.dragging || e.originalEvent.pointerType !== 'mouse') return; const t = performance.now(); if (t - last < 80) return; last = t; showHere(e.coordinate); });
+  mapview.map.getViewport().addEventListener('mouseleave', () => { here.hidden = true; });
+  mapview.map.on('singleclick', (e) => { if (e.originalEvent.pointerType !== 'mouse') showHere(e.coordinate, true); });
+}
 const mapTools = setupTools({ S, store, mapview, toast, ask, closeLayerSheet, snapSheet, patchImage: (id, patch) => images.patch(id, patch), zoneShapes, outlineRing, keepArea, moreTools: () => [...notes.menuItems(), { head: 'Paper' }, { key: 'print', label: 'Print a map…', sub: 'A4 or A3 at a fixed scale such as 1:500, with scale bar, north arrow and legend; or save as PDF' }],
   runTool: (key) => (key === 'print' ? printer.open() : notes.run(key)) });
 // the three measure buttons: a tap turns that tool on, a tap on the one that is on turns it off

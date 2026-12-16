@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.51.0', date: '2026-12-16T15:00:00Z', items: [
+    { text: 'The list of orthomosaics is compact: one line each. Opacity and details are in the menu, or under More.', guide: '' },
+    { text: 'Group the orthomosaics by Year, by Area (the ground they cover, named after the field), or as one list.', guide: '' },
+    { text: 'The date, place and field of the orthomosaic under the pointer show at the bottom of the map.', guide: '' },
+    { text: 'Earlier versions also keep the last one of each day for 90 days.', guide: '' },
+  ] },
   { version: '0.50.0', date: '2026-12-16T14:30:00Z', items: [
     { text: 'A progress card shows each step and picture while a backup or shared folder is restored.', guide: '' },
     { text: 'Earlier versions of a shared folder: dated copies, with who saved each. Put one back with a tap.', guide: '' },

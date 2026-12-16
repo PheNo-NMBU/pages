@@ -472,3 +472,6 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 .restoreprogress { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; width: min(420px, calc(100vw - 24px)); padding: 12px 14px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 30px var(--shade); display: grid; gap: 8px; }
 .restoreprogress .rp-title { font-weight: 600; }
 .restoreprogress .rp-text { font-size: .9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orthohere { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 4; max-width: min(520px, 80%); padding: 4px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 2px 10px var(--shade); font-size: .87em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.ptypes.imgby { border-top: none; padding-left: calc(var(--gap) * 1.4); }
+.pimg .prow { min-height: 0; }

@@ -71,3 +71,16 @@ export function newerThan(there, here) {
   const a = Date.parse(there || ''), b = Date.parse(here || '');
   return Number.isFinite(a) && (!Number.isFinite(b) || a > b);
 }
+
+/**
+ * Which dated copies (names "planner-backup_YYYYMMDD_HHMMSS....json") to delete: the `keep` newest stay, and on top of
+ * them the newest of each day of the last `days` days.
+ */
+export function snapshotsToDrop(names, keep = 100, days = 90, now = new Date()) {
+  const dated = names.filter((n) => /^planner-backup_\d{8}_\d{6}/.test(n)).sort().reverse();
+  const stay = new Set(dated.slice(0, keep));
+  const since = new Date(now.getTime() - days * 86400e3).toISOString().slice(0, 10).replace(/-/g, '');
+  const dayDone = new Set();
+  for (const n of dated) { const day = n.slice(15, 23); if (day >= since && !dayDone.has(day)) { dayDone.add(day); stay.add(n); } }
+  return dated.filter((n) => !stay.has(n));
+}
