@@ -391,8 +391,8 @@ with server() as base, browser() as b:
         page.evaluate("id => { planner.trials.machineSheet(id); }", fid)
         page.click('#mc-kind [data-key="trimble"]')
         assert page.is_disabled('#mc-tmx'), 'no machine in this design'
-        page.fill('#mc-client', 'NMBU')
-        page.fill('#mc-farm', 'Vollebekk')
+        page.fill('#mc-client', 'Northlab')
+        page.fill('#mc-farm', 'Lindmark')
         page.click('#mc-outlines')
         page.click('#xp-bounds [data-key="selected"]')
         assert page.get_attribute('#xp-map', 'data-bounds') == '1' and int(page.get_attribute('#xp-map', 'data-lines')) > 0
@@ -402,7 +402,7 @@ with server() as base, browser() as b:
             page.click('#mc-go')
         z = zipfile.ZipFile(dl.value.path())
         names = z.namelist()
-        ag = 'AgGPS/Data/NMBU/Vollebekk/Oats 2027/'
+        ag = 'AgGPS/Data/Northlab/Lindmark/Oats 2027/'
         assert 'AgGPS/Prescriptions/' in names and ag + 'Sowing/' in names, names
         assert all(ag + n in names for n in ('AreaFeature.shp', 'AreaFeature.dbf', 'LineFeature.shx', 'Boundary.shp')), names
         assert any(n.endswith('N.pos') for n in names) and z.testzip() is None

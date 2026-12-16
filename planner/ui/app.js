@@ -9,7 +9,7 @@ import { readProject, ProjectError } from '../../mgis2x/reader.js';
 import { epsgInfo } from '../../mgis2x/utm.js';
 import { sampleProject } from '../../mgis2x/sample.js';
 import { setupHelp } from './help.js';
-import { SAMPLE_BOUNDARY, SAMPLE_GUIDE, SAMPLE_SEASON, SAMPLE_TRIAL, SAMPLE_ZONE, sampleBoundaryGeoJSON, sampleGuide, sampleTrial } from '../sample.js';
+import { SAMPLE_BOUNDARY, SAMPLE_GUIDE, SAMPLE_SEASON, SAMPLE_TRIAL, sampleBoundaryGeoJSON, sampleGuide, sampleTrial } from '../sample.js';
 import { addGuide } from '../guides.js';
 import { timeStamp } from '../../mgis2x/exporter.js';
 import { HANDOFF_PARAM, takeHandoff } from '../../mgis2x/handoff.js';
@@ -1280,18 +1280,32 @@ function addSheet() {
 /**
  * The sample: an invented MiniGIS project as a season, and beside it what shows the whole job:
  * a field boundary marked as the field outline, a guide line along its edge, and a placed trial with varieties.
+ * The user says where it goes with a tap on the map, so the app holds no place of its own.
+ * @param {{ask?: boolean}} [o] ask: false puts it in the middle of the map as it is shown (the tour)
  */
-async function addSample() {
+async function addSample(o = {}) {
+  let at = mapview.viewCenter();
+  if (o.ask !== false) {
+    closeLayerSheet();
+    at = await guides.pickPoint('Zoom in to where the sample should lie, then tap the map. It is invented, so any piece of ground will do.');
+    if (!at) { const s = S(); $('#empty').hidden = !!(s.ws.groups.length || s.images.length || s.ws.guides?.length); return; }
+  }
+  // the map's zone when the workspace has one; on an empty map the zone that fits the place
+  const shown = mapview.getZone(), lonLat = transformer(shown, 4326)(at.slice());
+  const epsg = S().ws.zone || zoneFor(lonLat[0], lonLat[1]);
+  const xy = transformer(shown, epsg)?.(at.slice());
+  if (!xy || !xy.every(Number.isFinite)) { toast('The sample could not be placed there.', 'warn'); return; }
+  const place = { e: Math.round(xy[0]), n: Math.max(200, Math.round(xy[1])), epsg };
   const before = new Set(S().ws.groups.map((g) => g.id));
-  await importLayerFiles([new File([sampleProject()], `${SAMPLE_SEASON}.mgis2x`)]);
+  await importLayerFiles([new File([sampleProject(place)], `${SAMPLE_SEASON}.mgis2x`)]);
   const g = S().ws.groups.find((x) => !before.has(x.id));
-  if (!g || S().ws.zone !== SAMPLE_ZONE) return;      // it was here already and was left out, or the map is in another zone
+  if (!g || S().ws.zone !== epsg) return;      // it was here already and was left out, or the map is in another zone
   try {
-    const boundary = M.fieldFromLayers(SAMPLE_BOUNDARY, parseGeoJSON(sampleBoundaryGeoJSON(), SAMPLE_BOUNDARY), 'Sample');
-    const t = sampleTrial(), trial = T.newTrialField(t.name, { design: t.design, data: t.data, record: t.record });
+    const boundary = M.fieldFromLayers(SAMPLE_BOUNDARY, parseGeoJSON(sampleBoundaryGeoJSON(place), SAMPLE_BOUNDARY), 'Sample');
+    const t = sampleTrial(place), trial = T.newTrialField(t.name, { design: t.design, data: t.data, record: t.record });
     if (!(await addFieldsToGroup([boundary, trial], g.name, false, g.id))) return;
     let ws = L.setFieldCategory(S().ws, [boundary.field.id], 'boundary');
-    ws = addGuide({ ...ws, outline: { fieldId: boundary.field.id, layer: 0, index: 0 } }, sampleGuide(), SAMPLE_ZONE, SAMPLE_GUIDE);
+    ws = addGuide({ ...ws, outline: { fieldId: boundary.field.id, layer: 0, index: 0 } }, sampleGuide(place), epsg, SAMPLE_GUIDE);
     setWs(ws, { style: true });
     setTimeout(() => mapview.fit(mapview.allExtent()), 120);
     toast(`The sample is on the map: four fields from a MiniGIS project, a field boundary, a guide line and the trial "${t.name}". Open the trial's menu (the three dots) to move it, label it or export it.`, '', true);

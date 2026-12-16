@@ -112,4 +112,37 @@ with server() as url, browser() as b:
         assert page.locator('#news section').count() >= 3
         ctx.close()
 
+        # an empty map opens far out on the equator over Africa, and "Try the sample" asks where the sample should lie
+        ctx, page = open_page(b, device, 'about:blank', errors)
+        stand_in_tiles(ctx)
+        page.set_default_timeout(8000)
+        page.goto(url + 'planner/')
+        page.wait_for_function("window.planner && planner.store.get().ready")
+        page.wait_for_timeout(300)
+        lon, lat, res = page.evaluate("(() => { const v = planner.mapview.map.getView(); return [...ol.proj.transform(v.getCenter(), v.getProjection(), 'EPSG:4326'), v.getResolution()]; })()")
+        assert abs(lon - 15) < 0.01 and abs(lat) < 0.01 and res == 4000, (lon, lat, res)
+        page.click('#btn-sample')
+        page.wait_for_selector('#modebar:not([hidden])')
+        assert 'tap the map' in page.inner_text('#modebar-text') and page.is_hidden('#empty')
+        page.keyboard.press('Escape')                     # given up: nothing is added and the welcome card is back
+        assert page.is_hidden('#modebar') and page.is_visible('#empty')
+        assert page.evaluate("planner.store.get().ws.groups.length") == 0
+        page.click('#btn-sample')
+        page.wait_for_selector('#modebar:not([hidden])')
+        # the user zooms in somewhere (here: the southern half of the world, in another zone than the map began in) and taps
+        page.evaluate("(() => { const v = planner.mapview.map.getView(); v.setCenter(ol.proj.transform([21.5, -3.25], 'EPSG:4326', v.getProjection())); v.setResolution(2); })()")
+        page.wait_for_timeout(200)
+        box = page.locator('#map').bounding_box()
+        page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+        page.wait_for_function("Object.values(planner.store.get().ws.fields).some((f) => f.trial)")
+        ws = page.evaluate("planner.store.get().ws")
+        assert ws['zone'] == 32734, ws['zone']
+        assert len(ws['groups']) == 1 and len(ws['groups'][0]['fields']) == 8 and len(ws['guides']) == 1, ws['groups']
+        trial = next(f for f in ws['fields'].values() if f.get('trial'))
+        at = page.evaluate("id => { const r = planner.store.get().ws.fields[id].trial.record; return ol.proj.transform([r.origin_e_mm / 1000, r.origin_n_mm / 1000], 'EPSG:' + r.zone, 'EPSG:4326'); }", trial['id'])
+        assert abs(at[0] - 21.5) < 0.01 and abs(at[1] + 3.25) < 0.01, at
+        page.wait_for_timeout(700)
+        shot(page, f'firstrun-sample-placed-{device}')
+        ctx.close()
+
 finish('firstrun', errors)

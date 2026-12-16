@@ -164,7 +164,7 @@ with server() as url, browser() as b:
         assert len(z.namelist()) == 4
         gj = json.loads(z.read(next(n for n in z.namelist() if 'barley_AB' in n)))
         lon, lat = gj['features'][0]['geometry']['coordinates'][0]
-        assert 10.7 < lon < 10.9 and 59.6 < lat < 59.7, (lon, lat)
+        assert 8.9 < lon < 9.1 and 0.8 < lat < 1.0, (lon, lat)
         page.click('#export-done')
         page.wait_for_selector('.sheet', state='detached')
 

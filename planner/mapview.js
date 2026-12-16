@@ -13,7 +13,8 @@ import { nearestSegment, snap } from './guides.js';
 const CLEAR_PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const KIND_ORDER = { plots: 0, lines: 1, ab: 1, points: 2, labels: 3 };
 const LABEL_MIN_PX = 40;     // labels show once a plot's longer side is this many pixels
-const START = { lon: 10.77, lat: 59.66, resolution: 150 };
+// Where an empty map opens: on the equator over Africa, zoomed out as far as the map goes. No place of anyone's.
+const START = { lon: 15, lat: 0, resolution: 4000 };
 
 /**
  * @param {HTMLElement} target
@@ -259,7 +260,7 @@ export function createMapView(target, cb = {}) {
     const f = new ol.Feature(new ol.geom.Point(point)); f.set('snapped', !!snapped, true); f.set('kind', typeof snapped === 'string' ? snapped : '', true); modeSource.addFeature(f);
   }
   map.on('pointermove', (e) => {
-    if (!mode || mode.kind === 'pick' || e.dragging || e.originalEvent?.pointerType === 'touch') return;
+    if (!mode || mode.kind === 'pick' || mode.kind === 'point' || e.dragging || e.originalEvent?.pointerType === 'touch') return;
     const s = catchAt(e.coordinate, reachOf(e), mode.kind === 'shape' ? mode.pts.at(-1) || null : mode.a);
     if (mode.kind === 'shape') shapeMode(s.point, s.kind, true); else drawMode(s.point, s.kind, true);
   });
@@ -278,6 +279,12 @@ export function createMapView(target, cb = {}) {
       if (mode.shape === 'points') { shapeFinish(); return; }
       shapeMode(null);
       mode.onChange?.(pts.length, s.snapped, s.kind);
+      return;
+    }
+    if (mode.kind === 'point') {
+      const m = mode;
+      stopMode();
+      m.onPoint?.(e.coordinate.slice());
       return;
     }
     if (mode.kind === 'draw') {
@@ -303,6 +310,8 @@ export function createMapView(target, cb = {}) {
   });
   /** Draw a line with two taps; points snap to corners and line ends. onStage(2, snapped) after the first tap, onDone(a, b) after the second. */
   function startDraw(o) { stopMode(); mode = { kind: 'draw', a: null, geom: snapGeo(), ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
+  /** The next tap gives a place on the map: onPoint([x, y]) in the map's zone, as tapped (nothing catches it). */
+  function startPoint(o) { stopMode(); mode = { kind: 'point', ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
   /** The next tap picks a line: a guide line, or a line or AB line of a field. onPick([a, b]) gets the piece that was tapped. */
   function startPick(o) { stopMode(); mode = { kind: 'pick', ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
   /**
@@ -704,7 +713,7 @@ export function createMapView(target, cb = {}) {
   }
 
   return {
-    map, setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, stopMode, startShape, shapeFinish, shapeUndo, setSnap, getSnap: () => ({ ...snapOpts }),
+    map, setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, startPoint, stopMode, startShape, shapeFinish, shapeUndo, setSnap, getSnap: () => ({ ...snapOpts }),
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),

@@ -6,7 +6,7 @@ import { openSheet } from '../../mgis2x/ui/sheet.js';
 import { matchTopics, TOUR_STEPS } from '../helptopics.js';
 
 /**
- * @param app {{toast, addSample: () => Promise, sampleTrialId: () => string|null, whatsNew: () => void, closeLayerSheet: () => void}}
+ * @param app {{toast, addSample: (o?: {ask?: boolean}) => Promise, sampleTrialId: () => string|null, whatsNew: () => void, closeLayerSheet: () => void}}
  */
 export function setupHelp(app) {
   let topics = null, tourOpen = null;
@@ -100,8 +100,8 @@ export function setupHelp(app) {
       return null;
     };
     async function go(by) {
-      if (i === 0 && by > 0 && !trialId) {          // the tour walks through the sample
-        try { await app.addSample(); } catch { /* the tour goes on without it */ }
+      if (i === 0 && by > 0 && !trialId) {          // the tour walks through the sample, put in the middle of the map as it is so it need not stop to ask
+        try { await app.addSample({ ask: false }); } catch { /* the tour goes on without it */ }
         trialId = app.sampleTrialId();
         for (const t of document.querySelectorAll('#toasts .toast .iconbtn')) t.click();
       }

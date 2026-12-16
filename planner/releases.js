@@ -7,6 +7,10 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.42.0', date: '2026-12-16T00:00:00Z', items: [
+    { text: 'An empty map opens far out, on the equator over Africa. Zoom in to your own fields from there.', guide: 'start' },
+    { text: 'Try the sample asks you to zoom in and tap the map, and puts the invented sample there.', guide: 'start' },
+  ] },
   { version: '0.41.0', date: '2026-12-15T23:30:00Z', items: [
     { text: 'Notes on the map: Tools, Add a note here, then tap a place. Tap a pin to read, change, move or mark it done.', guide: 'field' },
     { text: 'Print a map: A4 or A3 at a fixed scale such as 1:500, with scale bar, north arrow and legend, or save it as PDF.', guide: 'export' },
