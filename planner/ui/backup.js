@@ -116,6 +116,7 @@ export function setupBackup(app) {
     const dir = await root.getDirectoryHandle(name, { create: true });
     await writeText(dir, B.BACKUP_FILE, content);
     const { copied, skipped } = await copyPictures(dir, list, recs, say);
+    app.onSaved?.();
     return { name, copied, skipped };
   }
 
@@ -300,6 +301,7 @@ export function setupBackup(app) {
       const content = await text(() => {}), data = JSON.parse(content);
       await copyPictures(sh.handle, data.images, sorted(), () => {}, true);      // a picture added by a viewer lies by the others
       await writeText(await sh.handle.getDirectoryHandle(USERS_DIR, { create: true }), copyName(), content);
+      app.onSaved?.(data.saved);
       await remember({ ...sh, view: 'copy', copySaved: data.saved });
       paintStatus(`Saved to your own copy (${USERS_DIR}/${copyName()}) at ${new Date(data.saved).toLocaleTimeString()}. The master is unchanged.`, 'ok');
       paintWhere();
@@ -586,6 +588,7 @@ export function setupBackup(app) {
       const content = await text(() => {}), data = JSON.parse(content);
       const r = await copyPictures(sh.handle, data.images, sorted(), () => {}, true);
       await writeText(sh.handle, B.BACKUP_FILE, content);
+      app.onSaved?.(data.saved);
       await snapshot(sh.handle, content);
       await remember({ ...sh, saved: data.saved });
       const lightOnly = r.lightOnly.length ? ` Only light here, the full .tif is not in the folder: ${r.lightOnly.join(', ')}. Add the .tif files with Add, Orthomosaics to copy them in.` : '';
@@ -654,6 +657,7 @@ export function setupBackup(app) {
     const zip = await zipBlob(entries, say);
     const name = `planner-backup${light ? '-light' : ''}_${timeStamp(new Date())}.zip`;
     download(name, zip, 'application/zip');
+    app.onSaved?.();
     return { name, pictures, skipped, bytes: zip.size };
   }
 

@@ -67,7 +67,7 @@ export function createMapView(target, cb = {}) {
     if (guide && !(frame && frameHit(e.pixel, 12))) { cb.onGuideTap?.(guide); return; }
     const hit = hitAt(e.pixel);
     if (frame && frameHit(e.pixel, 12)) return;     // a tap on the trial being moved is not a question about a plot
-    cb.onTap?.(hit);
+    cb.onTap?.(hit, e.originalEvent);
   });
   // a right click asks for the menu of what lies under it
   map.getViewport().addEventListener('contextmenu', (e) => {

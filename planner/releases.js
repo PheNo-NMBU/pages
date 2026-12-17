@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.58.0', date: '2026-12-17T14:30:00Z', items: [
+    { text: 'Ticking rows in a table marks them on the map, and tapping shapes on the map picks their rows. Shift or Ctrl adds more.', guide: '' },
+    { text: 'The table shows the middle, size and corners of the marked shape, with Copy and Copy the points.', guide: '' },
+    { text: 'An Unsaved pill shows changes not yet saved anywhere; tap it to save. Closing the tab warns first.', guide: '' },
+    { text: 'When a new version is out, a notice offers to save first and then reload. Messages move to the top while a sheet is open.', guide: '' },
+  ] },
   { version: '0.57.0', date: '2026-12-17T13:00:00Z', items: [
     { text: 'Doubles and Side by side use the whole width on a phone and a wide window on a computer.', guide: '' },
   ] },

@@ -65,7 +65,7 @@ const wide = () => matchMedia('(min-width: 1000px)').matches;
 
 const mapview = createMapView($('#map'), {
   // one tap selects a shape and its layer; a double tap (or double click) opens it
-  onTap: (hit) => { if (hit && trials.plotTap(hit)) return; if (hit) selectFeature(hit); else clearSelection(); },
+  onTap: (hit, ev) => { if (hit && trials.plotTap(hit)) return; if (hit && table.mapPick(hit, !!(ev?.ctrlKey || ev?.metaKey || ev?.shiftKey))) { store.set({ selField: hit.fieldId }); return; } if (hit) selectFeature(hit); else clearSelection(); },
   onOpen: (hit) => { if (!trials.plotTap(hit)) featureSheet(hit); },
   // a right click on a shape opens the menu of its layer; on empty map, what can be added
   onMenu: (hit) => { if (!hit) { addSheet(); return; } store.set({ selField: hit.fieldId }); (S().ws.fields[hit.fieldId]?.trial ? trials.trialMenu(hit.fieldId) : fieldMenu(hit.fieldId)); },
@@ -271,7 +271,7 @@ function setWs(ws, { style = false, force = false } = {}) {
     const what = force ? (lastLines.length ? lastLines.join('; ') : 'Opened a file or a backup') : lastLines.join('; ');
     if (force || lastLines.length) { timeline = TL.addStep(timeline, snapshot(), what); paintUndo(); }
   }
-  if (!force && lastLines.length) onSharedChange?.();      // a change made here goes into the shared folder too
+  if (!force && lastLines.length) { onSharedChange?.(); markUnsaved(); }      // a change made here goes into the shared folder too
   lastLines = [];
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => dbPut('kv', { id: 'workspace', value: S().ws }).catch(() => toast('Could not save the workspace in this browser.', 'bad')), 400);
@@ -462,8 +462,66 @@ async function saveWorkspace() {
   }
   const name = `planner-workspace_${timeStamp(new Date())}.json`;
   download(name, M.serializeWorkspace(S().ws, shapes), 'application/json');
+  markSaved();
   toast(`Saved ${name} to your downloads.${n ? ' Images are not in the file; add them again on another device.' : ''}`);
 }
+
+// ---- unsaved changes: kept in this browser always, but not yet in the shared folder or a saved file -------------
+// The workspace is written to this browser after every change. "Unsaved" means: changed since it last went into the
+// shared folder (master or one's own copy) or into a saved file. A pill at the top says so and helps to save.
+const UNSAVED_KEY = 'planner-unsaved';
+let unsavedTimer = 0;
+const unsavedSince = () => Number(localStorage.getItem(UNSAVED_KEY) || 0);
+function markUnsaved() {
+  if (!unsavedSince()) localStorage.setItem(UNSAVED_KEY, String(Date.now()));
+  clearTimeout(unsavedTimer);
+  unsavedTimer = setTimeout(paintUnsaved, 7000);      // a shared folder saves by itself within seconds: no pill for that
+}
+function markSaved() { localStorage.removeItem(UNSAVED_KEY); clearTimeout(unsavedTimer); paintUnsaved(); }
+const unsavedPill = h('button', { class: 'unsavedpill', id: 'unsaved-pill', hidden: true, title: 'Changes not yet in the shared folder or a saved file. Tap to save them.', onclick: () => saveSheet() }, 'Unsaved');
+function paintUnsaved() {
+  const since = unsavedSince();
+  unsavedPill.hidden = !since;
+  if (since) unsavedPill.title = `Changed since ${new Date(since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, not yet in the shared folder or a saved file. Everything is kept in this browser. Tap to save.`;
+}
+/** Where the changes can go now; resolves when the person chose (or closed the sheet). */
+async function saveSheet(intro = '') {
+  const sh = await backup.shared();
+  const key = await ask('Save your changes', [
+    ...(intro ? [{ head: intro }] : []),
+    ...(sh?.handle ? [{ key: 'shared', icon: 'share', label: backup.mode() === 'edit' ? `Save into the master in "${sh.name}"` : `Save into your own copy in "${sh.name}"`, sub: 'The shared folder, as it is set up now' }] : []),
+    { key: 'file', icon: 'save', label: 'Save a workspace file…', sub: 'Seasons and layers, with or without the orthomosaics' },
+    { key: 'backup', icon: 'save', label: 'Backup and restore…', sub: sh?.handle ? 'Other ways to keep or share it' : 'Share to a folder for colleagues, or keep a backup' },
+    { key: 'kept', icon: 'details', label: 'It is fine as it is', sub: 'Everything stays in this browser: it is here again next time. Mark it as saved.' },
+  ]);
+  if (key === 'shared') { await backup.syncNow(true); }
+  else if (key === 'file') await saveWorkspace();
+  else if (key === 'backup') backup.open();
+  else if (key === 'kept') markSaved();
+  return key;
+}
+window.addEventListener('beforeunload', (e) => { if (unsavedSince()) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---- a new version: say so, help to save, then load it --------------------------------------------------------------
+const newer = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+let updateShown = '';
+async function checkForUpdate() {
+  if (!location.protocol.startsWith('http')) return;
+  let v = '';
+  try { v = ((await (await fetch(`releases.js?v=${Date.now()}`, { cache: 'no-store' })).text()).match(/version:\s*'([\d.]+)'/) || [])[1] || ''; } catch { return; }
+  if (!v || !newer(v, APP_VERSION) || updateShown === v) return;
+  updateShown = v;
+  navigator.serviceWorker?.getRegistration?.().then((r) => r?.update()).catch(() => {});
+  const card = toast(`Version ${v} of the planner is ready (this page runs ${APP_VERSION}).${unsavedSince() ? ' Save your changes first, then reload.' : ' Reload to use it: your work stays.'}`, 'warn', true);
+  card.id = 'update-card';
+  const row = h('div', { class: 'row', style: 'margin-top: 6px' },
+    unsavedSince() ? h('button', { class: 'btn small', id: 'update-save', onclick: async () => { await saveSheet('First keep what you changed'); paintUpdate(); } }, 'Save my changes…') : null,
+    h('button', { class: 'btn small primary', id: 'update-reload', onclick: async () => { if (unsavedSince() && !(await confirmSheet('Reload with unsaved changes?', 'They are kept in this browser and are here again after the reload, but not yet in the shared folder or a saved file.', 'Reload'))) return; localStorage.setItem('planner-reloading', '1'); location.reload(); } }, 'Reload now'));
+  const paintUpdate = () => { const b = row.querySelector('#update-save'); if (b && !unsavedSince()) b.remove(); };
+  card.firstChild.after(row);
+}
+setInterval(checkForUpdate, 10 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
 
 // ---- drawing the panel ------------------------------------------------------------------------------------
 
@@ -2026,6 +2084,9 @@ async function start() {
   backup.checkReconnect();
   backup.paintWhere();
   backup.refreshFolder();
+  document.getElementById('where-pill')?.after(unsavedPill);
+  paintUnsaved();
+  setTimeout(checkForUpdate, 5000);
 }
 
 // A project sent from MGIS2X Manager with its "On map" button is added as a season.
@@ -2078,7 +2139,7 @@ const printer = setupPrint({ S, mapview, toast });
 const notes = setupNotes({ S, setWs, mapview, toast, ask, confirmSheet, tools: mapTools, latestSeasonId: () => M.latestSeason(S().ws)?.id });
 const shapeTools = setupShapeTools({ S, mapview, toast, ask, confirmSheet, tools: mapTools, shapes: () => shapes, updateLayer, toZone, fromZone });
 images.bind($('#panel'));
-const backup = setupBackup({ S, toast, confirmSheet, myName, askName: async () => { const n = await nameSheet('Your name, for your own copy', myName()); if (!n) return null; savePref('me', n.trim()); return n.trim(); }, ask, takeFields, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
+const backup = setupBackup({ onSaved: () => markSaved(), S, toast, confirmSheet, myName, askName: async () => { const n = await nameSheet('Your name, for your own copy', myName()); if (!n) return null; savePref('me', n.trim()); return n.trim(); }, ask, takeFields, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
   prefs: () => { const sat = loadPref('satellite', null); return { theme: S().theme, size: S().size, motion: S().motion, ...(sat ? { satellite: { ...sat, key: '' } } : {}) }; },
   applyPrefs: (p) => {
     for (const k of ['theme', 'size', 'motion']) if (typeof p?.[k] === 'string') { store.set({ [k]: p[k] }); savePref(k, p[k]); }

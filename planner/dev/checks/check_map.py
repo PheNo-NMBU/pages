@@ -574,8 +574,25 @@ with server() as url, browser() as b:
         page.wait_for_function("document.querySelectorAll('#at-wrap tr[data-row]').length === 1")
         page.click('#at-wrap tr[data-row="1"] .at-go')
         page.wait_for_function(f"{DEBUG}.picked === 1")
+        # the marked shape: where it is and how big, to copy
+        page.wait_for_selector('#at-info:not([hidden])')
+        assert 'm²' in page.inner_text('#at-info') and 'E,' in page.inner_text('#at-info') and 'Row 2' in page.inner_text('#at-info'), page.inner_text('#at-info')
         page.wait_for_timeout(500)
         shot(page, f'{device}-table')
+        # a shape tapped on the map with Shift ticks its row in the table, and the map shows the ticked ones
+        page.fill('#at-filter', '')
+        page.click('#at-wrap tr[data-row="3"] .at-go')
+        page.wait_for_timeout(700)
+        xy = page.evaluate("id => { const c = window.planner.shapes()[id][0].features[3].coords, m = [c.reduce((a, p) => a + p[0], 0) / c.length, c.reduce((a, p) => a + p[1], 0) / c.length], px = window.planner.mapview.pixelOf(m), r = document.querySelector('#map').getBoundingClientRect(); return [r.left + px[0], r.top + px[1]]; }", tf)
+        page.keyboard.down('Shift')
+        page.mouse.click(*xy)
+        page.keyboard.up('Shift')
+        page.wait_for_function("document.querySelector('#at-wrap tr[data-row=\"3\"] td.at-n input')?.checked")
+        assert 'Row 4' in page.inner_text('#at-info')
+        page.click('#at-wrap tr[data-row="5"] td.at-n input')
+        page.wait_for_function(f"{DEBUG}.picked === 4 && document.querySelector('#at-count').textContent.includes('4 ticked')")      # rows 1 and 3 were ticked before
+        page.click('#at-wrap tr[data-row="3"] td.at-n input')
+        page.click('#at-wrap tr[data-row="5"] td.at-n input')
         # select by rule: block is A, or the label starts with check; then keep only those with block A; all ticked are marked on the map
         page.fill('#at-filter', '')
         page.click('#at-wrap tr[data-row="0"] td.at-n input')
@@ -598,7 +615,7 @@ with server() as url, browser() as b:
         shot(page, f'{device}-rule')
         page.click('#rule-tick')
         page.wait_for_function("document.querySelector('#at-count').textContent.includes('3 ticked')")
-        assert page.evaluate(f"{DEBUG}.picked") == 3 and not page.is_hidden('#at-show')
+        assert page.evaluate(f"{DEBUG}.picked") == 3 and not page.is_hidden("#at-show")
         assert page.evaluate("[...document.querySelectorAll('#at-wrap tr[data-row] td.at-n input:checked')].map(e => e.closest('tr').dataset.row)") == ['0', '1', '2']
         page.click('#at-rule')
         assert page.input_value('.rulerow[data-k="1"] [data-part="value"]') == 'CHECK', 'the last rule comes back'

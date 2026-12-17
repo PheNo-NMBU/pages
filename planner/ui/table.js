@@ -7,6 +7,9 @@ import { h } from '../../mgis2x/ui/dom.js';
 import { chooseFrom, openSheet } from '../../mgis2x/ui/sheet.js';
 import * as A from '../attrs.js';
 import * as R from '../rules.js';
+import * as U from '../measure.js';
+import { epsgInfo } from '../../mgis2x/utm.js';
+import { transformer } from '../crs.js';
 
 const PAGE = 200;
 const lastRules = new Map();      // layer -> the rule used last, so it can be changed and used again
@@ -34,18 +37,41 @@ export function setupTable(app) {
     const copyBtn = h('button', { class: 'btn small', id: 'at-copy', hidden: true, onclick: () => moveTicked(true) }, 'Copy to a layer…');
     const fillBtn = h('button', { class: 'btn small', id: 'at-fill', hidden: true, onclick: fillTicked }, 'Set a value…');
     const ruleBtn = h('button', { class: 'btn small', id: 'at-rule', title: 'Tick the rows that meet a rule, such as yield more than 4.5', onclick: ruleSheet }, 'Select by rule…');
-    const showBtn = h('button', { class: 'btn small', id: 'at-show', hidden: true, onclick: () => markTicked(true) }, 'Show ticked on the map');
+    const showBtn = h('button', { class: 'btn small', id: 'at-show', hidden: true, onclick: () => markTicked(true) }, 'Zoom to the ticked');
+    // on a touch screen there is no Ctrl: this makes a tap on the map tick its row instead of marking it alone
+    let tapTicks = false;
+    const tapBtn = h('button', { class: 'chip', id: 'at-taptick', 'aria-pressed': 'false', title: 'A tap on a shape on the map ticks or unticks its row (Ctrl or Shift click does it too)', onclick: () => { tapTicks = !tapTicks; tapBtn.setAttribute('aria-pressed', String(tapTicks)); } }, 'Map taps tick rows');
+    const info = h('div', { class: 'at-info', id: 'at-info', hidden: true });
     const sheet = openSheet({ title: `${field0.name}: ${field0.layers[n].name}`, body: h('div', { class: 'at' },
-      h('div', { class: 'at-bar' }, search, ruleBtn, trial ? null : addBtn, showBtn, fillBtn, moveBtn, copyBtn, count),
+      h('div', { class: 'at-bar' }, search, ruleBtn, trial ? null : addBtn, tapBtn, showBtn, fillBtn, moveBtn, copyBtn, count), info,
       trial ? h('p', { class: 'muted' }, 'A trial\'s table is worked out from its design. Labels and plot data are changed under "Labels and kinds of plot" and "Change the design" in the trial\'s menu.') : null,
       wrap), onClose: () => mapview.setPicked(null) });
     current = sheet;
     // docked along the bottom, so the map above stays in view and can be used while the table is open
     dock(sheet);
 
+    /** Where the marked shape lies and how big it is, to read and copy. */
+    function drawInfo() {
+      const { f, l, feats } = now(), ft = feats[marked];
+      if (marked === null || !ft?.coords?.length) { info.hidden = true; return; }
+      const zone = S().ws.zone, toZone = zone && zone !== f.epsg ? transformer(f.epsg, zone) : null, metric = epsgInfo(zone || f.epsg)?.kind !== 'lonlat';
+      const pts = ft.coords.map((p) => (toZone ? toZone(p.slice()) : p.slice()));
+      const c = pts.length === 1 ? pts[0] : [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
+      const toLL = transformer(zone || f.epsg, 4326), ll = toLL ? toLL(c.slice()) : null;
+      const m = pts.length > 1 && metric ? U.measure(pts, l.kind === 'plots') : null;
+      const size = m ? (l.kind === 'plots' ? `${U.areaText(m.area)}, ${U.lengthText(m.around)} around` : `${U.lengthText(m.length)} long`) : '';
+      const lines = [`${pts.length === 1 ? 'At' : 'Middle'}: ${ll ? `${U.degreesText(ll[1], ll[0])} · ` : ''}${metric ? U.metresText(c[0], c[1]) : ''}`, size, pts.length > 1 ? `${pts.length} ${l.kind === 'plots' ? 'corners' : 'points'}` : ''].filter(Boolean);
+      const text = `Row ${marked + 1} (${A.cellText(ft, A.LABEL) || 'no label'})\n${lines.join('\n')}`;
+      const copy = async (t) => { try { await navigator.clipboard.writeText(t); toast('Copied.'); } catch { toast('This browser did not allow copying.', 'warn'); } };
+      info.replaceChildren(h('b', {}, `Row ${marked + 1}`), h('span', { class: 'grow' }, lines.join(' · ')),
+        h('button', { class: 'btn small', id: 'at-info-copy', onclick: () => copy(text) }, 'Copy'),
+        pts.length > 1 ? h('button', { class: 'btn small', id: 'at-info-points', onclick: () => copy(pts.map((p) => (metric ? U.metresText(p[0], p[1]) : `${p[1]}, ${p[0]}`)).join('\n')) }, 'Copy the points') : null);
+      info.hidden = false;
+    }
     const mark = (i, show = true) => {
       const { f, l, feats } = now();
       marked = i;
+      drawInfo();
       if (feats[i]) mapview.setPicked([{ kind: l.kind, coords: feats[i].coords, epsg: f.epsg }], show, [0, 0, Math.max(0, sheet.el.offsetHeight - (window.innerHeight - (document.querySelector('#map')?.getBoundingClientRect().bottom ?? window.innerHeight))), 0]);
       for (const tr of wrap.querySelectorAll('tr[data-row]')) tr.classList.toggle('marked', Number(tr.dataset.row) === i);
     };
@@ -108,7 +134,7 @@ export function setupTable(app) {
     /** Mark every ticked shape on the map. */
     function markTicked(show) {
       const { f, l, feats } = now();
-      const list = [...ticked].filter((i) => feats[i]).map((i) => ({ kind: l.kind, coords: feats[i].coords, epsg: f.epsg }));
+      const list = (ticked.size ? [...ticked] : marked !== null ? [marked] : []).filter((i) => feats[i]).map((i) => ({ kind: l.kind, coords: feats[i].coords, epsg: f.epsg }));
       mapview.setPicked(list.length ? list : null, show && list.length > 0, [0, 0, Math.max(0, sheet.el.offsetHeight - (window.innerHeight - (document.querySelector('#map')?.getBoundingClientRect().bottom ?? window.innerHeight))), 0]);
     }
 
@@ -183,11 +209,11 @@ export function setupTable(app) {
       moveBtn.hidden = copyBtn.hidden = !(movable && ticked.size); fillBtn.hidden = trial || !ticked.size; showBtn.hidden = !ticked.size;
       count.textContent = `${rows.length === feats.length ? feats.length : `${rows.length} of ${feats.length}`} row${feats.length === 1 ? '' : 's'}${ticked.size ? ` · ${ticked.size} ticked` : ''}`;
       const allTicked = rows.length > 0 && rows.every((i) => ticked.has(i));
-      const head = h('tr', {}, h('th', { class: 'at-n' }, h('input', { type: 'checkbox', id: 'at-all', checked: allTicked, 'aria-label': 'Tick every row shown', onchange: (e) => { for (const i of rows) e.target.checked ? ticked.add(i) : ticked.delete(i); draw(); } })), h('th', { class: 'at-n' }, '#'),
+      const head = h('tr', {}, h('th', { class: 'at-n' }, h('input', { type: 'checkbox', id: 'at-all', checked: allTicked, 'aria-label': 'Tick every row shown', onchange: (e) => { for (const i of rows) e.target.checked ? ticked.add(i) : ticked.delete(i); markTicked(false); draw(); } })), h('th', { class: 'at-n' }, '#'),
         all.map((c) => h('th', {}, h('button', { class: 'at-col', 'data-col': c, title: 'Rename, fill, show on the map, colour by it', onclick: () => columnMenu(c) }, c === A.LABEL ? 'label' : c,
           st.label === src(c) ? h('span', { class: 'tag' }, 'text') : null, st.colorBy === `attr:${c}` ? h('span', { class: 'tag' }, 'colour') : null))));
       const body = rows.slice(0, shown).map((i) => h('tr', { 'data-row': i, class: i === marked ? 'marked' : '' },
-        h('td', { class: 'at-n' }, h('input', { type: 'checkbox', checked: ticked.has(i), 'aria-label': `Tick row ${i + 1}`, onchange: (e) => { e.target.checked ? ticked.add(i) : ticked.delete(i); draw(); } })),
+        h('td', { class: 'at-n' }, h('input', { type: 'checkbox', checked: ticked.has(i), 'aria-label': `Tick row ${i + 1}`, onchange: (e) => { e.target.checked ? ticked.add(i) : ticked.delete(i); draw(); markTicked(false); } })),
         h('td', { class: 'at-n' }, h('button', { class: 'at-go', title: 'Show this shape on the map', onclick: () => mark(i) }, String(i + 1))),
         all.map((c) => h('td', { 'data-col': c, onclick: (e) => edit(e.currentTarget, i, c) }, A.cellText(feats[i], c)))));
       const top = wrap.scrollTop, left = wrap.scrollLeft;
@@ -197,7 +223,29 @@ export function setupTable(app) {
     }
     draw();
     if (marked !== null) setTimeout(() => { mark(marked, false); wrap.querySelector('tr.marked')?.scrollIntoView({ block: 'center' }); }, 60);
+    /** A shape of this layer tapped on the map: its row is marked (and with Ctrl, Shift or "Map taps tick rows", ticked or unticked). */
+    sheet.pick = (hit, multi) => {
+      if (hit.fieldId !== fieldId || hit.layer !== n) return false;
+      const i = hit.index;
+      if (multi || tapTicks) { ticked.has(i) ? ticked.delete(i) : ticked.add(i); }
+      marked = i;
+      const at = A.filterRows(now().feats, now().cols, filter).indexOf(i);
+      if (at < 0) { filter = ''; search.value = ''; }
+      if (at >= shown) shown = at + PAGE;
+      draw(); drawInfo(); markTicked(false);
+      wrap.querySelector(`tr[data-row="${i}"]`)?.scrollIntoView({ block: 'nearest' });
+      return true;
+    };
     return sheet;
   }
-  return { open };
+  /** A tap on the map while a table is open: its row there, or the table of that layer in its place. @returns true when a table took it */
+  function mapPick(hit, multi = false) {
+    if (!hit || !current || !document.contains(current.el)) return false;
+    if (current.pick?.(hit, multi)) return true;
+    const f = S().ws.fields[hit.fieldId], l = f?.layers[hit.layer];
+    if (!l || l.kind === 'labels') return false;
+    open(hit.fieldId, hit.layer, { row: hit.index });
+    return true;
+  }
+  return { open, mapPick, isOpen: () => !!current && document.contains(current.el) };
 }

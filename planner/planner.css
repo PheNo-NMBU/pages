@@ -537,3 +537,19 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
   .duprow .btn { flex: 1 1 0; }
   .dupset .row { flex-wrap: wrap; } .dupset .row .btn { flex: 1 1 auto; }
 }
+
+/* the shape marked in a table: where it is and how big, to copy */
+.at-info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: .9em; }
+.at-info .grow { min-width: 200px; }
+
+/* changes not yet saved anywhere but this browser */
+.unsavedpill { flex: none; min-height: 32px; padding: 4px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--warn) 60%, var(--line)); background: color-mix(in srgb, var(--warn) 14%, var(--panel)); color: var(--fg); font: inherit; font-size: .85em; font-weight: 600; cursor: pointer; }
+.unsavedpill::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); margin-right: 6px; vertical-align: middle; }
+
+/* with a sheet open, messages show at the top, over the map, so they never cover the sheet's buttons */
+body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(var(--gap) + env(safe-area-inset-top)); }
+/* a phone has no room for the word: the dot alone, still a button with its tip */
+@media (max-width: 699px) {
+  .unsavedpill { font-size: 0; width: 28px; min-height: 28px; padding: 0; border: 0; background: none; margin-left: -6px; }
+  .unsavedpill::before { width: 10px; height: 10px; margin: 0; }
+}
