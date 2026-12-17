@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EMPTY_SATELLITE, SAT_ID, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
+import { EMPTY_SATELLITE, SAT_ID, cloudLimit, passesByMonth, passesFrom, passesUrl, planetMosaics, planetMosaicsUrl, satelliteBackground, satelliteProblem, sentinelParams, withSatellite } from '../satellite.js';
 
 test('a satellite source becomes a background only when it is complete', () => {
   assert.equal(satelliteBackground(EMPTY_SATELLITE), null);
@@ -38,4 +38,65 @@ test('the background list gains and loses the satellite entry', () => {
   assert.deepEqual(on.map((b) => b.id), ['topo', SAT_ID]);
   assert.deepEqual(withSatellite(on, { preset: 'none' }).map((b) => b.id), ['topo']);
   assert.equal(withSatellite(on, { preset: 'esri' }).length, 2, 'not added twice');
+});
+
+test('Google and Bing tile addresses are refused with a reason', () => {
+  assert.match(satelliteProblem({ preset: 'custom_xyz', url: 'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}' }), /Google/);
+  assert.match(satelliteProblem({ preset: 'custom_xyz', url: 'https://ecn.t3.tiles.virtualearth.net/tiles/a{q}.jpeg?g=1&{z}{x}{y}' }), /Bing/);
+});
+
+test('Esri takes an optional token; EOX needs nothing', () => {
+  assert.ok(!satelliteBackground({ preset: 'esri' }).url.includes('token'));
+  assert.ok(satelliteBackground({ preset: 'esri', key: 'AAPK1' }).url.endsWith('/{x}?token=AAPK1'));
+  assert.match(satelliteBackground({ preset: 'esri' }).attribution, /Vantor/);
+  const eox = satelliteBackground({ preset: 'eox' });
+  assert.ok(eox.url.startsWith('https://tiles.maps.eox.at/') && eox.url.includes('{z}/{y}/{x}'));
+});
+
+test('Copernicus Sentinel-2: latest, one date or the clearest of a month, under a cloud limit', () => {
+  const base = { preset: 'copernicus', key: 'inst-9', layers: '' };
+  const latest = satelliteBackground(base);
+  assert.equal(latest.url, 'https://sh.dataspace.copernicus.eu/ogc/wms/inst-9');
+  assert.deepEqual(latest.wms, { layers: 'TRUE-COLOR', params: { MAXCC: '30', PRIORITY: 'mostRecent' } });
+  assert.equal(latest.name, 'Sentinel-2, latest');
+  assert.match(satelliteProblem({ ...base, when: 'date', date: '' }), /date/);
+  const day = satelliteBackground({ ...base, when: 'date', date: '2026-06-14', cloud: '10' });
+  assert.deepEqual(day.wms.params, { MAXCC: '10', TIME: '2026-06-14T00:00:00Z/2026-06-14T23:59:59Z' });
+  assert.equal(day.name, 'Sentinel-2, 2026-06-14');
+  assert.deepEqual(sentinelParams({ when: 'month', month: '2026-02', cloud: 150 }), { MAXCC: '100', TIME: '2026-02-01T00:00:00Z/2026-02-28T23:59:59Z', PRIORITY: 'leastCC' });
+  assert.equal(cloudLimit({ cloud: '' }), 30);
+});
+
+test('Sentinel-2 passes are listed through WFS and grouped by date and month', () => {
+  const u = new URL(passesUrl({ preset: 'copernicus', key: 'inst-9', cloud: 20 }, [1100000.4, 8300000, 1101000, 8301000], '2025-12-17', '2026-12-17', 100));
+  assert.equal(u.origin + u.pathname, 'https://sh.dataspace.copernicus.eu/ogc/wfs/inst-9');
+  assert.equal(u.searchParams.get('TYPENAMES'), 'DSS2');
+  assert.equal(u.searchParams.get('BBOX'), '1100000,8300000,1101000,8301000');
+  assert.equal(u.searchParams.get('MAXCC'), '20');
+  assert.equal(u.searchParams.get('FEATURE_OFFSET'), '100');
+  assert.equal(passesUrl({ preset: 'esri' }, [0, 0, 1, 1], 'a', 'b'), null);
+  const passes = passesFrom([
+    { properties: { date: '2026-06-14', time: '10:50:31', cloudCoverPercentage: 12.4 } },
+    { properties: { date: '2026-06-14', time: '10:50:45', cloudCoverPercentage: 3.1 } },
+    { properties: { date: '2026-06-02', cloudCoverPercentage: 25 } },
+    { properties: { date: '2026-05-30', cloudCoverPercentage: 0 } },
+    { properties: { nothing: true } },
+  ]);
+  assert.deepEqual(passes.map((p) => [p.date, p.cloud]), [['2026-06-14', 3.1], ['2026-06-02', 25], ['2026-05-30', 0]]);
+  const months = passesByMonth(passes);
+  assert.deepEqual(months.map((g) => [g.month, g.passes.length, g.clearest.date]), [['2026-06', 2, '2026-06-14'], ['2026-05', 1, '2026-05-30']]);
+});
+
+test('Planet basemaps: key and mosaic go into the address; the mosaic list reads newest first', () => {
+  assert.match(satelliteProblem({ preset: 'planet', key: 'PLAK1', mosaic: '' }), /mosaic/);
+  assert.match(satelliteProblem({ preset: 'planet', key: 'PLAK1', mosaic: 'a b' }), /mosaic name/);
+  const pl = satelliteBackground({ preset: 'planet', key: 'PLAK1', mosaic: ' global_monthly_2026_10_mosaic ' });
+  assert.equal(pl.url, 'https://tiles.planet.com/basemaps/v1/planet-tiles/global_monthly_2026_10_mosaic/gmap/{z}/{x}/{y}.png?api_key=PLAK1');
+  assert.equal(pl.name, 'Planet, global_monthly_2026_10_mosaic');
+  assert.ok(planetMosaicsUrl('K 1').endsWith('api_key=K%201'));
+  const { list, next } = planetMosaics({ mosaics: [
+    { name: 'm_2026_09', first_acquired: '2026-09-01T00:00:00Z', last_acquired: '2026-10-01T00:00:00Z' },
+    { name: 'm_2026_10', first_acquired: '2026-10-01T00:00:00Z', last_acquired: '2026-11-01T00:00:00Z' }, { nope: 1 }], _links: { _next: 'https://api.planet.com/x?page=2' } });
+  assert.deepEqual(list.map((m) => m.name), ['m_2026_10', 'm_2026_09']);
+  assert.equal(next, 'https://api.planet.com/x?page=2');
 });
