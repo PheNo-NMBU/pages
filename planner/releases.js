@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.60.0', date: '2026-12-17T15:00:00Z', items: [
+    { text: 'Viewing the master is read only: nothing changes until you start your own copy. In your copy, the master layers stay as they are.', guide: '' },
+    { text: 'Editor password: editing the master asks for it. The first editor sets it; Editor password in the top label changes it.', guide: '' },
+    { text: 'Edit the master says when a colleague is editing it at the same time.', guide: '' },
+    { text: 'A new trial starts with the values you used last. An empty way, path, distance or run-in counts as 0.', guide: '' },
+  ] },
   { version: '0.59.0', date: '2026-12-17T14:45:00Z', items: [
     { text: 'Fixed: in editor mode, table values, moved shapes, colours and categories are now saved into the master too.', guide: '' },
     { text: 'A change made while a save runs is saved right after it, and Unsaved stays until it is.', guide: '' },

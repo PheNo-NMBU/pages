@@ -58,6 +58,31 @@ export function contentChanged(prev, next) {
 }
 
 /**
+ * In a copy of one's own, the layers and seasons of the master stay as they are: the name of the first one this change
+ * would alter, or ''. Adding to a season of the master is fine; showing and hiding too.
+ * @param master { fields: Set of ids, groups: Set of ids }
+ */
+export function touchesMaster(prev, next, master) {
+  if (!prev || !next || prev === next || !master) return '';
+  for (const id of master.fields) {
+    const a = prev.fields?.[id], b = next.fields?.[id];
+    if (!a) continue;
+    if (!b || JSON.stringify(omit(a, VIEW_ONLY.field)) !== JSON.stringify(omit(b, VIEW_ONLY.field))) return a.name;
+    const ga = (prev.groups || []).find((g) => g.fields.includes(id))?.id, gb = (next.groups || []).find((g) => g.fields.includes(id))?.id;
+    if (ga !== gb) return a.name;
+  }
+  const ng = new Map((next.groups || []).map((g) => [g.id, g]));
+  for (const g of prev.groups || []) {
+    if (!master.groups.has(g.id)) continue;
+    const n = ng.get(g.id);
+    if (!n) return g.name;
+    const { fields: fa, ...a } = omit(g, VIEW_ONLY.group), { fields: fb, ...b } = omit(n, VIEW_ONLY.group);
+    if (JSON.stringify(a) !== JSON.stringify(b)) return g.name;
+  }
+  return '';
+}
+
+/**
  * The workspace with these lines written down.
  * @param who the name of the person, or '' @param when Date
  */

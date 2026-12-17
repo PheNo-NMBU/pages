@@ -101,9 +101,14 @@ export function setupTrials(app) {
     if (seasonSel) seasonSel.value = startSeason();
     const seasonEl = h('label', { class: 'field tb-f wide', id: 'tb-season-field' }, h('span', { class: 'lab' }, editing ? 'Season' : 'Goes to the season'),
       editing ? h('div', { id: 'tb-season-now' }, ownGroup(fieldId)?.name || '-') : seasonSel);
-    let form = formFromDesign(editing ? editing.trial.design : { pattern: STARTER_DESIGNS[0].pattern });
+    // a new trial starts from the values of the last one made or typed here, not from the first starter design
+    const LAST_KEY = 'planner-trial-last';
+    let last = null;
+    if (!editing) { try { last = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); } catch { last = null; } }
+    let form = formFromDesign(editing ? editing.trial.design : last?.pattern ? last : { pattern: STARTER_DESIGNS[0].pattern });
     if (editing) form.name = editing.name;
-    let design = null, problem = null, current = editing ? '' : STARTER_DESIGNS[0].pattern.name;
+    let design = null, problem = null, current = editing || last?.pattern ? '' : STARTER_DESIGNS[0].pattern.name;
+    const keepLast = () => { if (!editing && design) { try { const { sizes: _s, ...d } = design; localStorage.setItem(LAST_KEY, JSON.stringify(d)); } catch { /* full storage: the starter is used */ } } };
     const els = {};
     // plot data: {columns, plots, rows, cols, source, layout} or null; sizes: lists a file gave, or null
     let plotData = editing && Object.keys(editing.trial.data?.plots || {}).length ? editing.trial.data : null, sizes = editing ? editing.trial.design.sizes : null;
@@ -308,6 +313,7 @@ export function setupTrials(app) {
         if (p.rows * p.cols > MAX_PLOTS) throw new TrialError(`A trial can have at most ${MAX_PLOTS.toLocaleString('en-GB')} plots.`);
         built = trialFromRecord(d, makeRecord({ zone: 25832, position: [500000, 6600000], ground: false }), { data: plotData });
         design = d;
+        keepLast();
       } catch (e) {
         problem = e.message;
         if (e.field && els[e.field]) { els[e.field].el.setAttribute('aria-invalid', 'true'); els[e.field].err.textContent = e.message; els[e.field].err.hidden = false; }

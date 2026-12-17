@@ -171,8 +171,23 @@ export function setupBackup(app) {
   // ---- one folder shared with colleagues (a synced OneDrive or Teams folder) -----------------------------------
 
   const shared = async () => { try { return (await dbGet('kv', SHARED_KEY))?.value || null; } catch { return null; } };
-  const remember = (value) => dbPut('kv', { id: SHARED_KEY, value }).catch(() => {});
-  const forget = () => dbDelete('kv', SHARED_KEY).catch(() => {});
+  // the folder as last known, for questions that cannot wait (may this change be made?)
+  let known = null;
+  shared().then((v) => { known = v; app.onRole?.(); });
+  const remember = (value) => { known = value; app.onRole?.(); return dbPut('kv', { id: SHARED_KEY, value }).catch(() => {}); };
+  const forget = () => { known = null; app.onRole?.(); return dbDelete('kv', SHARED_KEY).catch(() => {}); };
+  /**
+   * What may be changed here: 'local' (no shared folder: everything), 'edit' (the master), 'copy' (one's own copy),
+   * or 'view' (the master, read only: nothing is changed until one starts a copy of one's own).
+   */
+  const role = () => (!known?.handle ? 'local' : mode() === 'edit' ? 'edit' : known.view === 'copy' ? 'copy' : 'view');
+  // in a copy of one's own: which layers and seasons are the master's (they stay as they are there)
+  let master = null;
+  const idsOf = (ws) => ({ fields: new Set(Object.keys(ws?.fields || {})), groups: new Set((ws?.groups || []).map((g) => g.id)) });
+  async function loadMaster() {
+    if (role() !== 'copy') { master = null; return; }
+    try { master = idsOf(JSON.parse(await (await (await known.handle.getFileHandle(B.BACKUP_FILE)).getFile()).text()).workspace?.workspace); } catch { /* not readable now: nothing is held back */ }
+  }
 
   // which pictures lie in images/ of the shared folder ('name|size'), so each ortho can say whether it is there
   let folderFiles = null;
@@ -242,6 +257,11 @@ export function setupBackup(app) {
     await remember({ handle: dir, name: dir.name, role: 'publish', saved: data.saved, view: 'master' });
     localStorage.setItem(MODE_KEY, 'edit');      // who shares the folder keeps the master; others view it until they choose to edit
     paintWhere();
+    if (!(await editorLock(dir))) {
+      const t = toast('Guard the master with an editor password, so only editors change it.', 'warn');
+      t.id = 'pw-hint';
+      t.querySelector('span').after(h('button', { class: 'btn small primary', id: 'pw-hint-set', onclick: () => { t.remove(); unlockEditor(dir); } }, 'Set a password'));
+    }
     paintStatus(`Saved to the shared folder "${dir.name}" at ${new Date(data.saved).toLocaleTimeString()}.`, 'ok');
     return { name: dir.name, ...r };
   }
@@ -286,6 +306,7 @@ export function setupBackup(app) {
     if (!meName() && app.askName) { const n = await app.askName(); if (n === null) return; }
     if (!(await unlock(sh.handle, 'readwrite'))) { toast(`The folder "${sh.name}" may not be written to.`, 'bad'); return; }
     if (mode() === 'edit') setMode('view');
+    master = idsOf(S().ws);
     await saveCopy(sh);
     toast(`Your own copy is ${USERS_DIR}/${copyName()} in "${sh.name}". Plan freely: the master is not changed, and an editor can take your layers into it.`, 'ok', true);
   }
@@ -325,20 +346,78 @@ export function setupBackup(app) {
     if (!f) { toast('You have no copy of your own yet: it starts with your first change while viewing.', 'warn'); return false; }
     return openShared(() => {}, sh.handle, { confirmed: true, main: f, view: 'copy' });
   }
+  // ---- the editor password: the master is changed only by those who know it ---------------------------------------
+  // A page that runs in the browser cannot keep a secret from someone who edits the files by hand: the password stops
+  // edits through the planner, and sharing the folder read-only with viewers in OneDrive stops the rest.
+  const EDITOR_FILE = 'editor.json', EDITING_FILE = 'editing.json', UNLOCK_KEY = 'planner-editor-key', EDITING_FRESH = 5 * 60 * 1000;
+  const readJson = async (dir, name) => { try { return JSON.parse(await (await (await dir.getFileHandle(name)).getFile()).text()); } catch { return null; } };
+  const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  async function hashOf(password, salt, iterations = 150000) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+    return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations }, key, 256));
+  }
+  /** The password lock of the folder, or null when none is set. */
+  const editorLock = async (dir) => { const l = await readJson(dir, EDITOR_FILE); return l?.hash && l?.salt ? l : null; };
+  const unlocked = (lock) => !lock || localStorage.getItem(UNLOCK_KEY) === lock.hash;
+  async function setPassword(dir, password) {
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16))), iterations = 150000, hash = await hashOf(password, salt, iterations);
+    await writeText(dir, EDITOR_FILE, JSON.stringify({ salt, iterations, hash, set: new Date().toISOString(), by: meName() || '' }, null, 1));
+    localStorage.setItem(UNLOCK_KEY, hash);
+  }
+  /** Ask for the password (or, when none is set, have one set). Call from a tap. */
+  async function unlockEditor(dir) {
+    const lock = await editorLock(dir);
+    if (lock) {
+      if (unlocked(lock)) return true;
+      const pw = await app.askPassword?.('Editor password', { note: 'Only editors with the password change the master. Ask the person who looks after the shared folder for it.' });
+      if (pw == null) return false;
+      if ((await hashOf(pw, lock.salt, lock.iterations || 150000)) !== lock.hash) { toast('That is not the editor password: the master stays read only.', 'bad'); return false; }
+      localStorage.setItem(UNLOCK_KEY, lock.hash);
+      return true;
+    }
+    const pw = await app.askPassword?.('Set an editor password', { twice: true, note: 'The master has no password yet. Set one now: from then on, anyone who wants to edit the master is asked for it. For full protection, also share the folder read-only with viewers in OneDrive.' });
+    if (!pw) return false;
+    if (!(await unlock(dir, 'readwrite'))) { toast('The folder may not be written to, so no password could be set.', 'bad'); return false; }
+    await setPassword(dir, pw);
+    toast('The editor password is set. Tell it only to those who may change the master.', 'ok', true);
+    return true;
+  }
+  async function changePassword() {
+    const sh = await shared();
+    if (!sh?.handle || mode() !== 'edit' || !(await unlock(sh.handle, 'readwrite'))) return;
+    const pw = await app.askPassword?.('New editor password', { twice: true, note: 'Editors who knew the old one are asked for the new one next time.' });
+    if (!pw) return;
+    await setPassword(sh.handle, pw);
+    toast('The editor password is changed.', 'ok');
+  }
+  /** Say in the folder who edits the master just now, so a second editor knows before starting. */
+  async function markEditing(dir, on = true) {
+    try { if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') return; await writeText(dir, EDITING_FILE, JSON.stringify({ by: meName() || anonName(), at: on ? new Date().toISOString() : '' })); } catch { /* only a hint */ }
+  }
+  async function otherEditor(dir) {
+    const e = await readJson(dir, EDITING_FILE);
+    if (!e?.at || e.by === (meName() || anonName())) return null;
+    return Date.now() - Date.parse(e.at) < EDITING_FRESH ? e : null;
+  }
+
   async function setMode(next) {
     const sh = await shared();
     if (next === mode()) return;
     if (next === 'edit') {
-      if (!(await confirmSheet('Edit the master?', `Every change is then saved into the master in "${sh?.name || 'the shared folder'}" that everyone sees. ${sh?.view === 'copy' ? 'Your own copy stays as it is; the master is shown now. Take layers from your copy with Copies of colleagues.' : ''}`, 'Edit the master'))) return;
+      const other = sh?.handle ? await otherEditor(sh.handle) : null;
+      const busy = other ? ` ${other.by} is editing the master too (last seen ${new Date(other.at).toLocaleTimeString()}): two editors at once can overwrite each other's changes.` : '';
+      if (!(await confirmSheet('Edit the master?', `Every change is then saved into the master in "${sh?.name || 'the shared folder'}" that everyone sees.${busy} ${sh?.view === 'copy' ? 'Your own copy stays as it is; the master is shown now. Take layers from your copy with Copies of colleagues.' : ''}`, 'Edit the master'))) return;
+      if (sh?.handle && !(await unlockEditor(sh.handle))) return;
       clearTimeout(timer);
       if (sh?.view === 'copy') await saveCopy(sh);
       localStorage.setItem(MODE_KEY, 'edit');
-      if (sh?.handle) await openShared(() => {}, sh.handle, { confirmed: true });
+      if (sh?.handle) { await openShared(() => {}, sh.handle, { confirmed: true }); markEditing(sh.handle); }
     } else {
       localStorage.setItem(MODE_KEY, 'view');
+      if (sh?.handle) markEditing(sh.handle, false);
     }
     paintWhere();
-    toast(next === 'edit' ? 'Editor mode: changes go into the master.' : 'View mode: changes go into your own copy; the master stays as it is.');
+    toast(next === 'edit' ? 'Editor mode: changes go into the master.' : 'View mode: the master is read only here. Start your own copy to plan.');
   }
   /** The copies colleagues keep in users/: a field or layer from one can be taken into the master. */
   async function copiesSheet() {
@@ -387,11 +466,16 @@ export function setupBackup(app) {
   const whereBtn = h('button', { class: 'wherepill', id: 'where-pill', onclick: () => whereMenu() });
   document.querySelector('header.top .title')?.after(whereBtn);
   async function paintWhere() {
+    const sh0 = await shared();
+    if (sh0?.handle && mode() === 'edit') {
+      try { if ((await sh0.handle.queryPermission({ mode: 'read' })) === 'granted' && !unlocked(await editorLock(sh0.handle))) { localStorage.setItem(MODE_KEY, 'view'); toast('The editor password of the master was set or changed: you view the master now. Choose Edit the master to enter it.', 'warn', true); } } catch { /* not readable now */ }
+    }
     const sh = await shared(), m = mode();
+    known = sh; app.onRole?.(); loadMaster();
     const [label, tip, kind] = !sh?.handle ? ['This browser', 'Saved in this browser only. Share to a folder under Backup and restore to work with colleagues.', 'local']
       : m === 'edit' ? ['Editing master', `Editor mode: every change is saved into the master in "${sh.name}", for everyone.`, 'edit']
         : sh.view === 'copy' ? ['My copy', `View mode: your changes are saved in "${sh.name}/${USERS_DIR}/${copyName()}". The master is unchanged.`, 'copy']
-          : ['Master (view)', `Viewing the master in "${sh.name}". A change starts a copy of your own; the master is not changed.`, 'view'];
+          : ['Master (view)', `Viewing the master in "${sh.name}": read only. Start your own copy to plan, or edit the master as an editor.`, 'view'];
     whereBtn.textContent = label;
     whereBtn.title = tip;
     whereBtn.setAttribute('aria-label', tip);
@@ -407,7 +491,8 @@ export function setupBackup(app) {
       ...(m === 'view' && sh.view === 'copy' ? [{ key: 'master', icon: 'open', label: 'View the master', sub: 'Your copy is kept; come back to it with Open my copy' }] : []),
       ...(m === 'view' && sh.view !== 'copy' && has ? [{ key: 'mine', icon: 'open', label: 'Open my copy', sub: `${USERS_DIR}/${copyName()}` }] : []),
       ...(m === 'view' && sh.view !== 'copy' && !has ? [{ key: 'start', icon: 'pencil', label: 'Start my own copy…', sub: `To plan without changing the master: saved as ${USERS_DIR}/${meName() ? copyName() : '<your name>.json'}, and colleagues see it under Copies of colleagues` }] : []),
-      m === 'edit' ? { key: 'view', label: 'Back to view mode', sub: 'Changes then go into a copy of your own' } : { key: 'edit', icon: 'pencil', label: 'Edit the master…', sub: 'Changes are saved into the master that everyone sees' },
+      ...(m === 'edit' ? [{ key: 'password', icon: 'settings', label: 'Editor password…', sub: 'Change the password that guards the master' }] : []),
+      m === 'edit' ? { key: 'view', label: 'Back to view mode', sub: 'The master is then read only here; plan in a copy of your own' } : { key: 'edit', icon: 'pencil', label: 'Edit the master…', sub: 'Changes are saved into the master that everyone sees' },
       { key: 'copies', label: 'Copies of colleagues…', sub: 'Take fields from a copy into the master' },
       { key: 'versions', label: 'Earlier versions…', sub: 'Dated copies of the master' },
       { key: 'backup', label: 'Backup and restore…' },
@@ -415,6 +500,7 @@ export function setupBackup(app) {
     if (key === 'master') viewMaster();
     else if (key === 'mine') openMyCopy();
     else if (key === 'start') startCopy();
+    else if (key === 'password') changePassword();
     else if (key === 'edit' || key === 'view') setMode(key);
     else if (key === 'copies') copiesSheet();
     else if (key === 'versions') versionsSheet();
@@ -558,7 +644,7 @@ export function setupBackup(app) {
   /** Something changed here: save it into the shared folder soon. */
   function changed(byPictures = false) {
     // pictures listed by a restore are not a change; a change by the person always counts, even just after one
-    if ((byPictures && restoring) || !canFolder()) return;
+    if ((byPictures && restoring) || !canFolder() || role() === 'view') return;     // viewing the master changes nothing
     lastChange = Date.now();
     clearTimeout(timer);
     timer = setTimeout(() => { syncNow(false); }, 4000);
@@ -574,7 +660,8 @@ export function setupBackup(app) {
       paintStatus(`Changes are not yet saved to the shared folder "${sh.name}".`, 'warn', [h('button', { class: 'btn small', id: 'shared-allow', onclick: () => syncNow(true) }, 'Save them now')]);
       return;
     }
-    if (mode() === 'view') { await saveCopy(sh); return; }
+    if (mode() === 'view') { if (sh.view === 'copy') await saveCopy(sh); return; }
+    if (!unlocked(await editorLock(sh.handle))) { localStorage.setItem(MODE_KEY, 'view'); paintWhere(); paintStatus('The master has an editor password that this browser does not know: nothing was saved into it. Choose Edit the master and give the password.', 'bad'); return; }
     writing = true;
     const started = Date.now();
     try {
@@ -595,6 +682,7 @@ export function setupBackup(app) {
       const r = await copyPictures(sh.handle, data.images, sorted(), () => {}, true);
       await writeText(sh.handle, B.BACKUP_FILE, content);
       setTimeout(() => afterWrite(started));
+      markEditing(sh.handle);
       await snapshot(sh.handle, content);
       await remember({ ...sh, saved: data.saved });
       const lightOnly = r.lightOnly.length ? ` Only light here, the full .tif is not in the folder: ${r.lightOnly.join(', ')}. Add the .tif files with Add, Orthomosaics to copy them in.` : '';
@@ -914,5 +1002,5 @@ export function setupBackup(app) {
     return sheet;
   }
 
-  return { startCopy, refreshFolder, addToFolder, paintWhere, setMode, mode, viewMaster, openMyCopy, copiesSheet, reconnect, checkReconnect, versionsSheet, lookForPictures, changed, syncNow, open, restore, restoreChosen, saveZip, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
+  return { changePassword, role, masterIds: () => (role() === 'copy' ? master : null), startCopy, refreshFolder, addToFolder, paintWhere, setMode, mode, viewMaster, openMyCopy, copiesSheet, reconnect, checkReconnect, versionsSheet, lookForPictures, changed, syncNow, open, restore, restoreChosen, saveZip, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
 }

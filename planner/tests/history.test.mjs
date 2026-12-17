@@ -46,3 +46,14 @@ test('contentChanged: a colour or value counts, showing and hiding does not', as
   assert.equal(contentChanged(ws, { ...ws, groups: [{ ...ws.groups[0], style: { color: '#222' } }] }), true);
   assert.equal(contentChanged(ws, { ...ws, fields: { f: { ...ws.fields.f, category: 'x' } } }), true);
 });
+
+test('touchesMaster: a copy may add, show and hide, not change the master', async () => {
+  const { touchesMaster } = await import('../history.js');
+  const ws = { groups: [{ id: 'g', name: 'S', visible: true, fields: ['f'] }], fields: { f: { id: 'f', name: 'F', visible: true } } };
+  const m = { fields: new Set(['f']), groups: new Set(['g']) };
+  assert.equal(touchesMaster(ws, { ...ws, groups: [{ ...ws.groups[0], fields: ['f', 'n'] }], fields: { ...ws.fields, n: { id: 'n', name: 'N' } } }, m), '');
+  assert.equal(touchesMaster(ws, { ...ws, fields: { f: { ...ws.fields.f, visible: false } } }, m), '');
+  assert.equal(touchesMaster(ws, { ...ws, fields: { f: { ...ws.fields.f, name: 'G' } } }, m), 'F');
+  assert.equal(touchesMaster(ws, { ...ws, groups: [{ ...ws.groups[0], fields: [] }], fields: {} }, m), 'F');
+  assert.equal(touchesMaster(ws, { ...ws, groups: [{ ...ws.groups[0], name: 'T' }] }, m), 'S');
+});

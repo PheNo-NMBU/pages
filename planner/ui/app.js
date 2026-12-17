@@ -130,12 +130,47 @@ function nameSheet(title, initial, saveLabel = 'Save', allowEmpty = false) {
   });
 }
 
+/** A password typed in a sheet (twice when it is set); resolves with it, or null when closed. */
+function passwordSheet(title, { twice = false, note = '' } = {}) {
+  return new Promise((resolve) => {
+    let result = null;
+    const field = (id, label, auto) => h('input', { class: 'textfield', type: 'password', id, 'aria-label': label, placeholder: label, autocomplete: auto });
+    const a = field('pw-input', 'Password', twice ? 'new-password' : 'current-password'), b = twice ? field('pw-again', 'The same again', 'new-password') : null;
+    const msg = h('p', { class: 'muted', id: 'pw-note' }, note), err = h('p', { class: 'pwerr', id: 'pw-error', role: 'alert' });
+    const done = () => {
+      if (!a.value) { err.textContent = 'Type the password.'; return; }
+      if (twice && a.value.length < 6) { err.textContent = 'Use at least 6 characters.'; return; }
+      if (twice && a.value !== b.value) { err.textContent = 'The two do not match.'; return; }
+      result = a.value; sheet.close();
+    };
+    for (const x of [a, b]) x?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } });
+    const sheet = openSheet({ title, onClose: () => resolve(result), body: h('div', { class: 'pwsheet' }, msg, a, b, err),
+      foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'pw-ok', onclick: done }, 'OK')] });
+    a.focus();
+  });
+}
+
 const pickZone = (title, current) => ask(title, ZONE_CHOICES.map((c) => ({ key: String(c), label: zoneName(c), sub: `EPSG ${c}` })), current ? String(current) : '').then((k) => (k ? Number(k) : null));
 
 // ---- saving ------------------------------------------------------------------------------
 
 let saveTimer = 0;
 let protectedTold = 0;
+// viewing the master in the shared folder: read only, until one starts a copy of one's own or edits the master
+let readOnlyTold = 0;
+let roleNow = () => 'local';       // set once the backup is ready
+const readOnly = () => roleNow() === 'view';
+function tellReadOnly() {
+  if (Date.now() - readOnlyTold < 1500) return;
+  readOnlyTold = Date.now();
+  const t = toast('You are viewing the master: it is read only. Start your own copy to plan, or edit the master if you are an editor.', 'warn');
+  t.querySelector('span').after(h('button', { class: 'btn small primary', id: 'ro-copy', onclick: () => { t.remove(); backup.startCopy(); } }, 'Start my own copy'));
+}
+function tellMasterLayer(name) {
+  if (Date.now() - readOnlyTold < 1500) return;
+  readOnlyTold = Date.now();
+  toast(`"${name}" belongs to the master: in your own copy it stays as it is. Use "Copy to a season…" in its menu to change a copy of it.`, 'warn');
+}
 function tellProtected(name) {
   if (Date.now() - protectedTold < 1500) return;
   protectedTold = Date.now();
@@ -260,6 +295,8 @@ function setWs(ws, { style = false, force = false } = {}) {
   const hit = force ? '' : M.protectedChange(S().ws, ws);
   if (hit) { tellProtected(hit); return false; }
   const kept = !force && H.contentChanged(S().ws, ws);
+  if (kept && S().ready && readOnly()) { tellReadOnly(); return false; }
+  if (kept && S().ready && roleNow() === 'copy') { const hit2 = H.touchesMaster(S().ws, ws, backup.masterIds()); if (hit2) { tellMasterLayer(hit2); return false; } }
   if (!force && S().ready) {        // opening a file or a backup is not a change by this person
     const lines = H.describeChange(S().ws, ws);
     lastLines = lines;
@@ -307,6 +344,7 @@ async function withoutDoubles(items) {
 }
 
 async function addFieldsToGroup(items, groupName, askGroup, toGroupId = null) {
+  if (readOnly()) { tellReadOnly(); return null; }
   let ws = S().ws, groupId = toGroupId;
   if (!groupId && askGroup && ws.groups.length) {
     const key = await ask('Add to which season?', [{ key: '+new', label: `New season: ${groupName}` }, ...ws.groups.filter((g) => !g.protected).map((g) => ({ key: g.id, label: g.name, sub: `${g.fields.length} field${g.fields.length === 1 ? '' : 's'}` }))]);
@@ -1134,6 +1172,8 @@ async function applyNamesCsv(text, fileName = 'the file') {
 function updateLayer(fieldId, n, { features, columns }) {
   const f = S().ws.fields[fieldId];
   if (!f || f.trial || !shapes[fieldId]?.[n]) return false;
+  if (readOnly()) { tellReadOnly(); return false; }
+  if (roleNow() === 'copy' && backup.masterIds()?.fields.has(fieldId)) { tellMasterLayer(f.name); return false; }
   if (protectedName(fieldId)) { tellProtected(protectedName(fieldId)); return false; }
   shapes[fieldId] = shapes[fieldId].map((x, i) => (i === n ? { ...x, features } : x));
   dbPut('fields', { id: fieldId, layers: shapes[fieldId] }).catch(() => toast('The change could not be kept in this browser.', 'bad'));
@@ -1149,6 +1189,7 @@ const setLayerStyle = (fieldId, patch) => setWs(L.setLayerStyle(S().ws, fieldId,
 /** A new layer with one hand-drawn shape; returns the id of its field. */
 async function addDrawnField(groupId, name, kind, epsg, feature) {
   const pg = S().ws.groups.find((g) => g.id === groupId);
+  if (readOnly()) { tellReadOnly(); return null; }
   if (pg?.protected) { tellProtected(pg.name); return null; }
   const item = M.fieldFromLayers(M.freeFieldName(S().ws, groupId, name), { epsg, layers: [{ name, kind, columns: [], features: [feature] }] }, DRAWN_SOURCE);
   shapes[item.field.id] = item.shapes;
@@ -2145,12 +2186,13 @@ const printer = setupPrint({ S, mapview, toast });
 const notes = setupNotes({ S, setWs, mapview, toast, ask, confirmSheet, tools: mapTools, latestSeasonId: () => M.latestSeason(S().ws)?.id });
 const shapeTools = setupShapeTools({ S, mapview, toast, ask, confirmSheet, tools: mapTools, shapes: () => shapes, updateLayer, toZone, fromZone });
 images.bind($('#panel'));
-const backup = setupBackup({ onSaved: () => markSaved(), S, toast, confirmSheet, myName, askName: async () => { const n = await nameSheet('Your name, for your own copy', myName()); if (!n) return null; savePref('me', n.trim()); return n.trim(); }, ask, takeFields, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
+const backup = setupBackup({ askPassword: passwordSheet, onSaved: () => markSaved(), onRole: () => { document.body.dataset.role = roleNow(); }, S, toast, confirmSheet, myName, askName: async () => { const n = await nameSheet('Your name, for your own copy', myName()); if (!n) return null; savePref('me', n.trim()); return n.trim(); }, ask, takeFields, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
   prefs: () => { const sat = loadPref('satellite', null); return { theme: S().theme, size: S().size, motion: S().motion, ...(sat ? { satellite: { ...sat, key: '' } } : {}) }; },
   applyPrefs: (p) => {
     for (const k of ['theme', 'size', 'motion']) if (typeof p?.[k] === 'string') { store.set({ [k]: p[k] }); savePref(k, p[k]); }
     if (p?.satellite && !loadPref('satellite', null)) savePref('satellite', { ...p.satellite, key: '' });
   } });
+roleNow = () => backup.role();
 onSharedChange = () => backup.changed();
 { let shownImages = null; store.subscribe(() => { const im = S().images; if (S().ready && shownImages && im !== shownImages && im.length !== shownImages.length) backup.changed(true); shownImages = im; }); }
 const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text), pickPoint: (text) => guides.pickPoint(text) });

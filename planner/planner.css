@@ -553,3 +553,5 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
   .unsavedpill { font-size: 0; width: 28px; min-height: 28px; padding: 0; border: 0; background: none; margin-left: -6px; }
   .unsavedpill::before { width: 10px; height: 10px; margin: 0; }
 }
+.pwsheet { display: grid; gap: 10px; }
+.pwsheet .pwerr { margin: 0; color: var(--bad); min-height: 1.2em; font-size: .9em; }

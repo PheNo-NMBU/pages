@@ -634,13 +634,32 @@ with server() as url, browser() as b:
             page.wait_for_selector('.choice[data-key="start"]')
             shot(page, f'{device}-start-copy')
             close_sheets(page)
+            # viewing the master is read only: a change is refused, and nothing is written anywhere
+            page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+            assert page.evaluate("window.planner.setWs(window.planner.M.addGroup(window.planner.store.get().ws, 'Mine', 'g-mine'))") is False
+            page.wait_for_selector('.toast #ro-copy')
+            shot(page, f'{device}-read-only')
+            assert not page.evaluate("window.planner.store.get().ws.groups.some(g => g.name === 'Mine')")
+            assert page.evaluate("(async () => { try { await (await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test')).getDirectoryHandle('users'); return true; } catch { return false; } })()") is False, 'no copy starts by itself'
+            # showing and hiding still works while viewing
+            assert page.evaluate("(() => { const ws = window.planner.store.get().ws; return window.planner.setWs({ ...ws, groups: ws.groups.map((g, i) => i === 0 ? { ...g, visible: !g.visible } : g) }); })()") is not False
+            page.evaluate("document.querySelector('#shared-status').textContent = ''")
+            page.click('.toast #ro-copy')
+            if page.evaluate("!!document.querySelector('#name-input')") or page.wait_for_selector('#name-input', timeout=3000):
+                page.fill('#name-input', 'me')
+                page.click('#name-save')
+            page.wait_for_function("document.querySelector('#where-pill').textContent === 'My copy'", timeout=60000)
             page.evaluate("document.querySelector('#shared-status').textContent = ''")
             page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs(window.planner.M.addGroup(ws, 'Mine', 'g-mine')); })()")
             page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to your own copy')", timeout=60000)
-            page.wait_for_function("document.querySelector('#where-pill').textContent === 'My copy'")
             assert 'Mine' not in [g['name'] for g in page.evaluate(SHARED_JSON)['workspace']['workspace']['groups']]
             mine = page.evaluate("(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test')).getDirectoryHandle('users'); const f = await (await d.getFileHandle('me.json')).getFile(); return JSON.parse(await f.text()).workspace.workspace.groups.map(g => g.name); })()")
             assert 'Mine' in mine, mine
+            # in one's own copy the master's seasons stay as they are; one's own can be changed
+            master_gid = page.evaluate("window.planner.store.get().ws.groups.find(g => g.id !== 'g-mine').id")
+            assert page.evaluate(f"(() => {{ const ws = window.planner.store.get().ws; return window.planner.setWs({{ ...ws, groups: ws.groups.map(g => g.id === '{master_gid}' ? {{ ...g, name: 'Renamed' }} : g) }}); }})()") is False
+            page.wait_for_selector('.toast >> text=belongs to the master')
+            assert page.evaluate("(() => { const ws = window.planner.store.get().ws; return window.planner.setWs({ ...ws, groups: ws.groups.map(g => g.id === 'g-mine' ? { ...g, name: 'Mine' } : g) }); })()") is not False
             shot(page, f'{device}-my-copy')
             assert page.evaluate("window.planner.backup.viewMaster()")
             page.wait_for_function("!window.planner.store.get().ws.groups.some(g => g.name === 'Mine') && document.querySelector('#where-pill').textContent === 'Master (view)'")
@@ -651,10 +670,42 @@ with server() as url, browser() as b:
             assert 'Start my own copy' in page.inner_text('#copies-how')
             close_sheets(page)
             # back to editing: the master is shown again, the copy stays
+            # the first editor sets the editor password; from then on the master is edited only with it
             page.click('#where-pill')
             page.click('.choice[data-key="edit"]')
             page.click('#confirm-yes')
+            page.wait_for_selector('#pw-again')
+            page.fill('#pw-input', 'field2026')
+            page.fill('#pw-again', 'field2027')
+            page.click('#pw-ok')
+            assert 'do not match' in page.inner_text('#pw-error')
+            page.fill('#pw-again', 'field2026')
+            shot(page, f'{device}-set-password')
+            page.click('#pw-ok')
             page.wait_for_function("document.querySelector('#where-pill').textContent === 'Editing master' && !window.planner.store.get().ws.groups.some(g => g.name === 'Mine')", timeout=60000)
+            close_sheets(page)
+            lock = page.evaluate("(async () => JSON.parse(await (await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test')).getFileHandle('editor.json')).getFile()).text()))()")
+            assert lock['hash'] and 'field2026' not in json.dumps(lock), lock
+            # another browser (no key): back to viewing, and a wrong password does not open the master
+            page.evaluate("localStorage.removeItem('planner-editor-key'); window.planner.backup.paintWhere()")
+            page.wait_for_function("document.querySelector('#where-pill').textContent === 'Master (view)'")
+            page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+            page.click('#where-pill')
+            page.click('.choice[data-key="edit"]')
+            page.click('#confirm-yes')
+            page.wait_for_selector('#pw-input')
+            assert page.evaluate("!document.querySelector('#pw-again')")
+            page.fill('#pw-input', 'wrong')
+            page.click('#pw-ok')
+            page.wait_for_selector('.toast >> text=not the editor password')
+            assert page.inner_text('#where-pill') == 'Master (view)'
+            page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+            page.click('#where-pill')
+            page.click('.choice[data-key="edit"]')
+            page.click('#confirm-yes')
+            page.fill('#pw-input', 'field2026')
+            page.click('#pw-ok')
+            page.wait_for_function("document.querySelector('#where-pill').textContent === 'Editing master'", timeout=60000)
             close_sheets(page)
             page.evaluate("document.querySelector('#shared-status').textContent = ''")
             page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs({ ...ws, groups: ws.groups.filter((g) => g.id !== 'g-auto') }); })()")
