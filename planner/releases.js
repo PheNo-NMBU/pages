@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.62.0', date: '2026-12-17T16:45:00Z', items: [
+    { text: 'Tractors: keep a list in the trial builder; picking one fills in the machine and the way between rows.', guide: '' },
+    { text: 'Farms: give a farm a boundary layer, and the machine export fills in the farm the fields lie in. You can still type another.', guide: '' },
+    { text: 'Where am I (map button): your position, whether it is an RTK fix or plain GPS, and the plot you stand in.', guide: '' },
+  ] },
   { version: '0.61.0', date: '2026-12-17T16:00:00Z', items: [
     { text: 'Copies of colleagues: only layers that are new or changed in the copy are offered; a changed one replaces the master\'s layer.', guide: '' },
     { text: 'Trial design: Ground control points around the plots, one outside each corner and more along long sides. Add them to a trial later too.', guide: '' },

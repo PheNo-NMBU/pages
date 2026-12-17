@@ -41,6 +41,8 @@ import { lastPressed, pickColour } from './swatches.js';
 import { popMenu } from './popmenu.js';
 import { decorateChoices, iconFor } from './menuicons.js';
 import * as H from '../history.js';
+import { normalizeFarms } from '../farms.js';
+import { setupHere } from './here.js';
 import * as TL from '../timeline.js';
 import { noteTitle } from '../notes.js';
 import { DRAWN_SOURCE } from '../drawing.js';
@@ -1415,6 +1417,32 @@ async function takeFields(parsed, ids) {
   return n;
 }
 
+/** The farms: a name and the layer whose areas are its boundary. Resolves when closed. */
+function farmsSheet() {
+  return new Promise((resolve) => {
+    const ws = S().ws, list = normalizeFarms(ws.farms).map((f) => ({ ...f }));
+    const areas = Object.values(ws.fields).filter((f) => !f.trial && f.layers?.some((l) => l.kind === 'plots')).sort((a, b) => a.name.localeCompare(b.name));
+    const box = h('div', { id: 'farm-list', class: 'trlist' }), err = h('p', { class: 'pwerr', id: 'farm-error', role: 'alert' });
+    const paint = () => box.replaceChildren(...list.map((f, i) => h('div', { class: 'farmrow', 'data-i': String(i) },
+      h('label', { class: 'trcell' }, h('span', { class: 'trlab' }, 'Name'), h('input', { class: 'textfield', type: 'text', value: f.name, 'aria-label': 'Farm name', placeholder: 'Farm name', 'data-key': 'name', oninput: (e) => { f.name = e.target.value; err.textContent = ''; } })),
+      h('label', { class: 'trcell' }, h('span', { class: 'trlab' }, 'Boundary'), h('select', { class: 'textfield', 'aria-label': 'Boundary layer', 'data-key': 'boundary', onchange: (e) => { f.boundary = e.target.value || null; } },
+        h('option', { value: '' }, 'No boundary (a name only)'), ...areas.map((a) => h('option', { value: a.id, selected: a.id === f.boundary ? true : null }, a.name)))),
+      h('button', { class: 'iconbtn', 'aria-label': `Remove ${f.name || 'this farm'}`, onclick: () => { list.splice(i, 1); paint(); } }, '✕'))));
+    paint();
+    const save = () => {
+      const names = new Set();
+      for (const f of list) { const n = f.name.trim().toLowerCase(); if (!n) { err.textContent = 'Each farm needs a name.'; return; } if (names.has(n)) { err.textContent = `There are two farms named "${f.name.trim()}".`; return; } names.add(n); }
+      const clean = normalizeFarms(list.map((f, i) => ({ ...f, id: f.id || `farm-${Date.now().toString(36)}-${i}` })));
+      if (JSON.stringify(clean) !== JSON.stringify(normalizeFarms(S().ws.farms))) setWs({ ...S().ws, farms: clean });
+      sheet.close();
+    };
+    const sheet = openSheet({ title: 'Farms', onClose: () => resolve(),
+      body: [h('p', { class: 'muted' }, 'A farm\'s boundary is a layer of areas, such as an outline you drew or imported. A field whose middle lies inside it belongs to that farm, and the machine export fills in the farm by itself. You can still type another farm there.'), box, err,
+        h('button', { class: 'btn', id: 'farm-add', onclick: () => { list.push({ id: '', name: '', boundary: null }); paint(); box.querySelector('.farmrow:last-child input')?.focus(); } }, 'Add a farm')],
+      foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'farm-save', onclick: save }, 'Save')] });
+  });
+}
+
 /** Layers of a colleague's copy in the place of the master's: [[id in the copy, id in the master], ...]. */
 async function replaceFields(parsed, pairs) {
   let ws = S().ws, n = 0;
@@ -2174,7 +2202,7 @@ const guides = setupGuides({ S, setWs, mapview, toast, ask, confirmSheet, nameSh
 mapview.setSnap(loadPref('snap', null));
 const draw = setupDraw({ S, setWs, store, mapview, toast, ask, shapes: () => shapes, updateLayer, addDrawnField, closeLayerSheet, snapSheet });
 const table = setupTable({ S, toast, ask, nameSheet, confirmSheet, shapes: () => shapes, mapview, updateLayer, setLayerStyle, moveShapes });
-const exporter = setupExport({ S, toast, shapes: () => shapes, background: () => S().backgrounds.find((b) => b.id === S().ws.background) || null });   // open(null, {fields, name}) exports fields of several seasons as one set
+const exporter = setupExport({ S, toast, farmsSheet: () => farmsSheet(), shapes: () => shapes, background: () => S().backgrounds.find((b) => b.id === S().ws.background) || null });   // open(null, {fields, name}) exports fields of several seasons as one set
 const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw, shiftImage: (id) => mapTools.shiftImage(id), unshiftImage: (id) => mapTools.unshiftImage(id) });
 // which orthomosaic is under the pointer: its date, place and drone from the name, and the field there
 {
@@ -2217,14 +2245,16 @@ const backup = setupBackup({ replaceFields, askPassword: passwordSheet, onSaved:
 roleNow = () => backup.role();
 onSharedChange = () => backup.changed();
 { let shownImages = null; store.subscribe(() => { const im = S().images; if (S().ready && shownImages && im !== shownImages && im.length !== shownImages.length) backup.changed(true); shownImages = im; }); }
-const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text, opts) => guides.pickLine(text, opts), pickPoint: (text) => guides.pickPoint(text) });
+const trials = setupTrials({ beforeStake: () => window.planner?.here?.stop(), protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text, opts) => guides.pickLine(text, opts), pickPoint: (text) => guides.pickPoint(text) });
 store.subscribe(render);
 // every menu and sheet: an icon tile beside each choice, the title in bold, the line under it quieter
 new MutationObserver(() => decorateChoices(document.getElementById('sheets'))).observe(document.getElementById('sheets'), { childList: true, subtree: true });
 render();
 const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => whatsNewSheet(RELEASES, 'What is new, release by release'),
   sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
-window.planner = { undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
+const here = setupHere({ mapview, toast, S, shapes: () => shapes, beforeStart: () => trials.stopStake() });
+$('#btn-here').addEventListener('click', () => here.toggle());
+window.planner = { here, farmsSheet, undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

@@ -72,6 +72,32 @@ with server() as base, browser() as b:
         page.fill('#tb-name', 'Oats 2027')
         shot(page, f'trial-builder-changed-{device}')
 
+        # tractors: kept with the seasons; one fills in the machine and the way between rows
+        way_was, machine_was = page.input_value('#tb-way'), page.get_attribute('#tb-machine', 'aria-pressed')
+        page.select_option('#tb-tractor', '+manage')
+        page.wait_for_selector('#tr-add')
+        page.click('#tr-add')
+        row = '#tr-list .trrow:last-child'
+        page.fill(f'{row} [data-key="name"]', 'Fendt 3 m')
+        page.fill(f'{row} [data-key="width"]', 'wide')
+        page.click('#tr-save')
+        assert 'working width' in page.inner_text('#tr-error')
+        page.fill(f'{row} [data-key="width"]', '3')
+        page.fill(f'{row} [data-key="sections"]', '2')
+        page.fill(f'{row} [data-key="way"]', '1,25')
+        shot(page, f'trial-tractors-{device}')
+        page.click('#tr-save')
+        page.wait_for_function("(planner.store.get().ws.tractors || []).length === 1")
+        page.wait_for_function("[...document.querySelectorAll('#tb-tractor option')].some(o => o.value === 'Fendt 3 m')")
+        page.select_option('#tb-tractor', 'Fendt 3 m')
+        assert page.input_value('#tb-machineWidth') == '3' and page.input_value('#tb-sections') == '2' and page.input_value('#tb-way') == '1.25'
+        assert page.get_attribute('#tb-machine', 'aria-pressed') == 'true'
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        page.fill('#tb-way', way_was)
+        if machine_was != 'true':
+            page.click('#tb-machine')
+        page.wait_for_function("document.querySelectorAll('#tb-preview polygon').length === 48")
+
         print('save as a design of my own', flush=True) if TRACE else None
         # save as a design of my own
         page.click('#tb-save')
@@ -453,6 +479,16 @@ with server() as base, browser() as b:
         page.click('#mc-kind [data-key="trimble"]')
         assert page.is_disabled('#mc-tmx'), 'no machine in this design'
         page.fill('#mc-client', 'Northlab')
+        # farms: kept with the seasons and offered in the Farm box; a typed farm still goes
+        page.click('#mc-farms-manage')
+        page.click('#farm-add')
+        page.click('#farm-save')
+        assert 'needs a name' in page.inner_text('#farm-error')
+        page.fill('#farm-list .farmrow:last-child [data-key="name"]', 'Lindmark')
+        shot(page, f'trial-farms-{device}')
+        page.click('#farm-save')
+        page.wait_for_function("(planner.store.get().ws.farms || []).some(f => f.name === 'Lindmark')")
+        page.wait_for_selector('#mc-farms option[value="Lindmark"]', state='attached')
         page.fill('#mc-farm', 'Lindmark')
         page.click('#mc-outlines')
         page.click('#xp-bounds [data-key="selected"]')
@@ -619,6 +655,23 @@ with server() as base, browser() as b:
         assert page.get_attribute('#stake-acc', 'data-level') == 'ok'
         page.click('#stake-stop')
         assert page.locator('#stake').count() == 0 and page.evaluate(f"{DEBUG}.here") == []
+
+        # where am I: the position, what kind of fix it is, and the plot one stands in
+        inplot = page.evaluate("""async id => { const { transformer } = await import('./crs.js'); const f = planner.store.get().ws.fields[id];
+          const ring = planner.shapes()[id][0].features[0].coords, x = ring.reduce((a, c) => a + c[0], 0) / ring.length, y = ring.reduce((a, c) => a + c[1], 0) / ring.length;
+          return [transformer(f.trial.record.zone, 4326)([x, y]), planner.shapes()[id][0].features[0].label]; }""", fid)
+        ctx.set_geolocation({'longitude': inplot[0][0], 'latitude': inplot[0][1], 'accuracy': 0.02})
+        page.click('#btn-here')
+        page.wait_for_function("document.querySelector('#here-fix')?.textContent === 'RTK fix'")
+        page.wait_for_function(f"(document.querySelector('#here-in')?.textContent || '').includes('plot {inplot[1]}')")
+        assert page.get_attribute('#btn-here', 'aria-pressed') == 'true'
+        page.wait_for_timeout(300)
+        shot(page, f'where-am-i-{device}')
+        ctx.set_geolocation({'longitude': spot[0], 'latitude': spot[1], 'accuracy': 4.6})
+        page.wait_for_function("document.querySelector('#here-fix')?.textContent === 'GPS only'")
+        page.wait_for_function("(document.querySelector('#here-in')?.textContent || '').startsWith('Not inside')")
+        page.click('#here-stop')
+        assert page.locator('#here').count() == 0 and page.get_attribute('#btn-here', 'aria-pressed') == 'false'
 
         print('fill the field: the largest grid inside the outline, undone again', flush=True) if TRACE else None
         # fill the field: the largest grid inside the outline, undone again

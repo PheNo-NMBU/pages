@@ -747,6 +747,8 @@ export function createMapView(target, cb = {}) {
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
+    /** Keep a point in the middle of the map; from far out, come close enough to see plots. */
+    centerOn(p) { const v = map.getView(); if (!(v.getResolution() <= 2)) v.setResolution(0.25); v.setCenter(p); },
     /** The fields with a shape layer shown on the map now. */
     shownFields() { const out = new Set(); for (const v of vectorLayers.values()) if (v.layer.getVisible()) out.add(v.fieldId); return out; },
     /** Call fn() whenever the view stops moving; returns a function that stops it. */
