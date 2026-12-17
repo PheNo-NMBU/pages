@@ -81,7 +81,7 @@ with server() as url, browser() as b:
         shot(page, f'satellite-passes-{device}')
         page.click('#sat-passes [data-date="2026-06-14"]')
         page.wait_for_function("planner.store.get().ws.background === 'satellite'")
-        assert page.locator('#sat-passes [data-date="2026-06-14"][aria-pressed="true"]').count() == 1
+        page.wait_for_selector('#sat-passes [data-date="2026-06-14"][aria-pressed="true"]')      # Settings redraws after the change
         close_sheets(page)
         page.wait_for_timeout(700)
         wms = [u for u in asked if '/ogc/wms/inst-test-1' in u]
