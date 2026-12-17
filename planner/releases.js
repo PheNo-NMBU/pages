@@ -7,6 +7,9 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.63.0', date: '2026-12-17T22:30:00Z', items: [
+    { text: 'Tap a polygon, then Use as a farm boundary: it is copied into the farm\'s own layer in the group Farms, to keep and edit apart.', guide: '' },
+  ] },
   { version: '0.62.0', date: '2026-12-17T16:45:00Z', items: [
     { text: 'Tractors: keep a list in the trial builder; picking one fills in the machine and the way between rows.', guide: '' },
     { text: 'Farms: give a farm a boundary layer, and the machine export fills in the farm the fields lie in. You can still type another.', guide: '' },
