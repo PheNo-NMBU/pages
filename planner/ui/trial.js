@@ -7,7 +7,7 @@ import { timeStamp } from '../../mgis2x/exporter.js';
 import { TrialError, machineWidthMismatch, parseDesigns, serializeDesigns, valuesToText } from '../trial/design.js';
 import { designFromForm, formFromDesign } from '../trial/form.js';
 import { trialSummary, trialSvg } from '../trial/preview.js';
-import { CORNERS, EDGES, alignToLine, alignToTwoLines, axesOf, corners, turnPoint } from '../trial/place.js';
+import { CORNERS, EDGES, alignToLine, alignToTwoLines, axesOf, corners, turnParallel, turnPoint } from '../trial/place.js';
 import { MAX_PLOTS, designProblems, effectivePattern, makeRecord, normalizeDesign, recordAtCorner, trialFromRecord } from '../trial/record.js';
 import { STARTER_DESIGNS } from '../trial/starter.js';
 import { LAYOUTS, OWN_DEFAULT, readPlotData, sizesText } from '../trial/import.js';
@@ -132,7 +132,7 @@ export function setupTrials(app) {
     };
     const section = (title, note, ...kids) => h('section', { class: 'tb-sec' }, h('h3', {}, title), note ? h('p', { class: 'muted' }, note) : null, ...kids);
 
-    const machineBox = h('div', { class: 'tb-grid' }), maintBox = h('div', { class: 'tb-grid' }), sprayBox = section('Spray lane', 'The lane the sprayer drives in, beside the plots.'), blockBox = h('div', { class: 'tb-grid' });
+    const machineBox = h('div', { class: 'tb-grid' }), maintBox = h('div', { class: 'tb-grid' }), gcpBox = h('div', { class: 'tb-grid' }), sprayBox = section('Spray lane', 'The lane the sprayer drives in, beside the plots.'), blockBox = h('div', { class: 'tb-grid' });
     const fitBtn = h('button', { class: 'btn small', id: 'tb-fit', hidden: true, onclick: () => { const need = machineWidthMismatch(design.pattern); if (need !== null) { form.width = valuesToText(need); els.width.el.value = form.width; update(); } } }, 'Set the plot width to fit');
     const machineNote = h('div', { class: 'pwarn', id: 'tb-machine-note' });
     const drawing = h('div', { class: 'tb-draw', id: 'tb-drawing' }), preview = h('div', { class: 'tb-prev', id: 'tb-preview' }, drawing), summary = h('div', { class: 'tb-sum', id: 'tb-summary' }), message = h('div', { class: 'note bad', id: 'tb-message', hidden: true });
@@ -219,10 +219,12 @@ export function setupTrials(app) {
       section('Machine', 'Guidance lines follow the passes of the machine.', h('div', { class: 'seg' }, toggle('machine', 'Plots follow a machine')), machineBox, machineNote, fitBtn),
       section('Maintenance lines', 'Extra lines beside the rows and columns, for mowing or spraying the ways.', h('div', { class: 'seg' }, toggle('maint', 'Maintenance lines')), maintBox),
       sprayBox,
+      section('Ground control points', 'Points for the drone: one outside each corner, as far from both sides as set, and more along a side longer than the spacing.', h('div', { class: 'seg' }, toggle('gcp', 'GCPs around the plots')), gcpBox),
       section('Plot data', 'Optional. Labels and attributes for the plots, from a spreadsheet or a seeder file.', dataStatus,
         h('div', { class: 'row' }, dataBtn, dataOff)));
     machineBox.append(input('machineName', 'Machine name', { mode: 'text', width: 'wide' }), input('machineWidth', 'Working width', { unit: 'm' }), input('sections', 'Sections', { mode: 'numeric' }));
     maintBox.append(input('maintDistance', 'Distance to plots', { unit: 'm' }), h('div', { class: 'seg wide' }, toggle('maintInside', 'Also where the gap is narrower')));
+    gcpBox.append(input('gcpDistance', 'Distance from the plots', { unit: 'm' }), input('gcpSpacing', 'Most between two GCPs', { unit: 'm', help: 'Empty or 0: the corners only' }));
     sprayBox.append(h('div', { class: 'tb-grid' }, input('runIn', 'Run-in before row 1', { unit: 'm' }), input('runOut', 'Run-out after the last row', { unit: 'm' }), input('lane', 'Lane to plots', { unit: 'm' })));
 
     // ---- the drawing: fills its box, and zooms and pans ----
@@ -277,7 +279,7 @@ export function setupTrials(app) {
       view.k = 1;
       current = name;
       for (const [key, { el }] of Object.entries(els)) el.value = form[key] ?? '';
-      for (const key of ['machine', 'maint', 'maintInside']) $(`#tb-${key}`, formEl)?.setAttribute('aria-pressed', String(!!form[key]));
+      for (const key of ['machine', 'maint', 'maintInside', 'gcp']) $(`#tb-${key}`, formEl)?.setAttribute('aria-pressed', String(!!form[key]));
       $('#tb-num-first', formEl).value = form.numbering.first; $('#tb-num-step', formEl).value = form.numbering.step;
       for (const id of ['tb-kind', 'tb-num-start', 'tb-num-by', 'tb-num-serp']) {
         const value = { 'tb-kind': form.kind, 'tb-num-start': form.numbering.start, 'tb-num-by': form.numbering.by, 'tb-num-serp': form.numbering.serpentine ? 'yes' : 'no' }[id];
@@ -302,7 +304,7 @@ export function setupTrials(app) {
 
     function update() {
       for (const { el, err } of Object.values(els)) { el.removeAttribute('aria-invalid'); err.hidden = true; }
-      machineBox.hidden = !form.machine; maintBox.hidden = !form.maint; sprayBox.hidden = form.kind !== 'spray';
+      machineBox.hidden = !form.machine; maintBox.hidden = !form.maint; gcpBox.hidden = !form.gcp; sprayBox.hidden = form.kind !== 'spray';
       design = null; problem = null;
       let built = null;
       try {
@@ -586,6 +588,28 @@ export function setupTrials(app) {
       s.el.classList.add('side');
       run(false);
     }
+    /** Turn the trial where it is until an edge runs parallel to a line or a side of a field. */
+    async function turnAlong() {
+      const line = await app.pickLine('Tap a line, or a side of a field: the trial turns where it is until it runs parallel to it.', { edges: true, except: fieldId });
+      const st = state();
+      if (!line || !st) return;
+      const t0 = trialFromRecord(st.tr.design, st.tr.record, { lines: false });
+      const opt = { edge: 'bottom', pivot: 'corner' };
+      const run = (merge = true) => { try { placed(turnParallel(t0, line, { edge: opt.edge, corner: st.tr.record.corner, pivot: opt.pivot }), 'Turned parallel to a line', merge); } catch (e) { toast(e.message, 'bad'); } };
+      const radio = (label, id, options, key) => {
+        const wrap = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label, id });
+        const paint = () => wrap.replaceChildren(...options.map(([k, text]) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(opt[key] === k), 'data-key': String(k), onclick: () => { opt[key] = k; paint(); run(); } }, text)));
+        paint();
+        return h('div', { class: 'field' }, h('div', { class: 'lab' }, label), wrap);
+      };
+      const s = openSheet({ title: 'Parallel, in place', body: [
+        radio('Which edge runs parallel', 'tp-edge', [['bottom', 'The rows (row 1 edge)'], ['left', 'The columns (column 1 edge)']], 'edge'),
+        radio('Turns around', 'tp-pivot', [['corner', `Its anchor corner (${ANCHOR_NAMES[st.tr.record.corner] || st.tr.record.corner})`], ['middle', 'Its middle']], 'pivot'),
+        h('p', { class: 'muted' }, 'The trial only turns; it does not move to the line. Undo brings it back.') ],
+      foot: [h('button', { class: 'btn primary', id: 'tp-done', onclick: () => s.close() }, 'Done')] });
+      s.el.classList.add('side');
+      run(false);
+    }
     async function alignTwo() {
       const first = await app.pickLine('Tap the first line: the rows will run along it.');
       if (!first) return;
@@ -647,7 +671,7 @@ export function setupTrials(app) {
           field('pos-bearing', 'Bearing of the rows (°, clockwise from north)', (rec.bearing_udeg / 1e6).toFixed(6), (v) => ({ bearing_udeg: ((Math.round(v * 1e6) % 360000000) + 360000000) % 360000000 }), 'Turned')),
         h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Turn around this corner'), h('div', { class: 'seg', id: 'pos-turn' }, [-90, -10, -1, -0.1, 0.1, 1, 10, 90].map(turn))),
         final || !onMap ? null : h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Lay it along lines on the map'), h('div', { class: 'row' },
-          h('button', { class: 'btn', id: 'pos-align1', onclick: alignOne }, 'Along one line…'), h('button', { class: 'btn', id: 'pos-align2', onclick: alignTwo }, 'Into the corner of two lines…'))),
+          h('button', { class: 'btn', id: 'pos-parallel', onclick: turnAlong }, 'Parallel, in place…'), h('button', { class: 'btn', id: 'pos-align1', onclick: alignOne }, 'Along one line…'), h('button', { class: 'btn', id: 'pos-align2', onclick: alignTwo }, 'Into the corner of two lines…'))),
         h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Typed sizes are'),
           h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Typed sizes are', id: 'pos-ground' }, [{ key: true, label: 'Metres on the ground' }, { key: false, label: 'Metres in the map grid (as MiniGIS)' }].map((o) =>
             h('button', { class: 'chip', role: 'radio', 'aria-checked': String(o.key === rec.ground), disabled: final, onclick: () => apply({ ground: o.key }, o.key ? 'Sizes set to ground metres' : 'Sizes set to grid metres') }, o.label)))),

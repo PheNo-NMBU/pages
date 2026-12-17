@@ -24,6 +24,7 @@ export function formFromDesign(design) {
     runIn: valuesToText(p.irrigation_pre_bed_start), runOut: valuesToText(p.irrigation_pre_bed_end), lane: valuesToText(p.irrigation_distance_to_swath),
     rowsPerBlock: d.rows_per_block ? String(d.rows_per_block) : '', blockGap: d.block_gap ? valuesToText(d.block_gap) : '',
     numbering: { ...d.numbering, first: String(d.numbering.first), step: String(d.numbering.step) },
+    gcp: !!d.gcp, gcpDistance: valuesToText(d.gcp ? d.gcp.distance : 2), gcpSpacing: d.gcp?.spacing ? valuesToText(d.gcp.spacing) : '',
   };
 }
 
@@ -71,6 +72,12 @@ export function designFromForm(f) {
   const n = f.numbering || DEFAULT_NUMBERING;
   const design = normalizeDesign({ pattern: p, rows_per_block: number('rowsPerBlock', 'Rows per block', { whole: true, empty: 0 }), block_gap: number('blockGap', 'Gap between blocks', { empty: 0 }),
     numbering: { ...n, first: Number(text(n.first) || 1), step: Number(text(n.step) || 1) } });
+  if (f.gcp) {
+    const distance = number('gcpDistance', 'GCP distance from the plots', { empty: 0 }), spacing = number('gcpSpacing', 'Most between GCPs', { empty: 0 });
+    if (distance < 0) fail('gcpDistance', 'GCP distance from the plots', 'type 0 or more.');
+    if (spacing < 0) fail('gcpSpacing', 'Most between GCPs', 'type 0 or more.');
+    design.gcp = { distance, spacing };
+  }
   if (design.rows_per_block < 0 || !Number.isFinite(design.numbering.first)) fail('rowsPerBlock', 'Rows per block', 'type a whole number.');
   return design;
 }

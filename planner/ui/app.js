@@ -1415,6 +1415,28 @@ async function takeFields(parsed, ids) {
   return n;
 }
 
+/** Layers of a colleague's copy in the place of the master's: [[id in the copy, id in the master], ...]. */
+async function replaceFields(parsed, pairs) {
+  let ws = S().ws, n = 0;
+  const fields = { ...ws.fields };
+  for (const [cid, mid] of pairs) {
+    const f = parsed.workspace.fields[cid], was = fields[mid];
+    if (!f || !was) continue;
+    if (protectedName(mid)) { tellProtected(protectedName(mid)); continue; }
+    fields[mid] = { ...f, id: mid, visible: was.visible };
+    if (!f.trial) { shapes[mid] = structuredClone(parsed.shapes[cid] || []); await dbPut('fields', { id: mid, layers: shapes[mid] }); }
+    mapview.dropField(mid);
+    n++;
+  }
+  if (!n) return 0;
+  ws = { ...ws, fields };
+  addTrialShapes(ws);
+  store.set({ shapesVersion: S().shapesVersion + 1 });
+  setWs(ws, { style: true });
+  contentChange();
+  return n;
+}
+
 /** Ask where a copy should go, then copy. */
 async function copyFieldsAsk(ids, title, fromGroup) {
   const key = await ask(title, [...S().ws.groups.map((x) => ({ key: x.id, label: x.name, sub: x.id === fromGroup?.id ? 'the same season' : `${x.fields.length} field${x.fields.length === 1 ? '' : 's'}` })), { key: '+new', label: 'A new season…' }]);
@@ -2186,7 +2208,7 @@ const printer = setupPrint({ S, mapview, toast });
 const notes = setupNotes({ S, setWs, mapview, toast, ask, confirmSheet, tools: mapTools, latestSeasonId: () => M.latestSeason(S().ws)?.id });
 const shapeTools = setupShapeTools({ S, mapview, toast, ask, confirmSheet, tools: mapTools, shapes: () => shapes, updateLayer, toZone, fromZone });
 images.bind($('#panel'));
-const backup = setupBackup({ askPassword: passwordSheet, onSaved: () => markSaved(), onRole: () => { document.body.dataset.role = roleNow(); }, S, toast, confirmSheet, myName, askName: async () => { const n = await nameSheet('Your name, for your own copy', myName()); if (!n) return null; savePref('me', n.trim()); return n.trim(); }, ask, takeFields, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
+const backup = setupBackup({ replaceFields, askPassword: passwordSheet, onSaved: () => markSaved(), onRole: () => { document.body.dataset.role = roleNow(); }, S, toast, confirmSheet, myName, askName: async () => { const n = await nameSheet('Your name, for your own copy', myName()); if (!n) return null; savePref('me', n.trim()); return n.trim(); }, ask, takeFields, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
   prefs: () => { const sat = loadPref('satellite', null); return { theme: S().theme, size: S().size, motion: S().motion, ...(sat ? { satellite: { ...sat, key: '' } } : {}) }; },
   applyPrefs: (p) => {
     for (const k of ['theme', 'size', 'motion']) if (typeof p?.[k] === 'string') { store.set({ [k]: p[k] }); savePref(k, p[k]); }
@@ -2195,7 +2217,7 @@ const backup = setupBackup({ askPassword: passwordSheet, onSaved: () => markSave
 roleNow = () => backup.role();
 onSharedChange = () => backup.changed();
 { let shownImages = null; store.subscribe(() => { const im = S().images; if (S().ready && shownImages && im !== shownImages && im.length !== shownImages.length) backup.changed(true); shownImages = im; }); }
-const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text), pickPoint: (text) => guides.pickPoint(text) });
+const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text, opts) => guides.pickLine(text, opts), pickPoint: (text) => guides.pickPoint(text) });
 store.subscribe(render);
 // every menu and sheet: an icon tile beside each choice, the title in bold, the line under it quieter
 new MutationObserver(() => decorateChoices(document.getElementById('sheets'))).observe(document.getElementById('sheets'), { childList: true, subtree: true });

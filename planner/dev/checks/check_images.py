@@ -668,6 +668,15 @@ with server() as url, browser() as b:
             page.evaluate("window.planner.backup.copiesSheet()")
             page.wait_for_selector('[data-copy="me"]')
             assert 'Start my own copy' in page.inner_text('#copies-how')
+            # putting a copy into the master offers only what is new or changed there; the rest on asking
+            page.click('[data-copy="me"]')
+            page.wait_for_selector('#take-list')
+            shown = page.locator('#take-list input[type=checkbox]').count()
+            assert shown == 0 and page.locator('#take-none').count() == 1, shown
+            page.click('#take-all')
+            in_copy = page.evaluate("(async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test')).getDirectoryHandle('users'); const f = await (await d.getFileHandle('me.json')).getFile(); return Object.keys(JSON.parse(await f.text()).workspace.workspace.fields).length; })()")
+            assert page.locator('#take-list input[data-state="same"]').count() == in_copy, in_copy
+            shot(page, f'{device}-take-from-copy')
             close_sheets(page)
             # back to editing: the master is shown again, the copy stays
             # the first editor sets the editor password; from then on the master is edited only with it

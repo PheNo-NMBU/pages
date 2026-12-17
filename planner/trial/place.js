@@ -92,6 +92,25 @@ export function alignToLine(t, line, { edge = 'bottom', start = null, offset = 0
   return { trial: place(t, [px, py], angle, corner), corner, position: [px, py], angle, skew: 0 };
 }
 
+/**
+ * Turn a placed trial so that one of its edges runs parallel to a line, without moving it away: it turns around its
+ * anchor corner (pivot 'corner') or its middle (pivot 'middle'), by the smallest turn that makes the edge parallel.
+ * @returns {{trial, corner, position, angle, by}} by: the turn in degrees
+ */
+export function turnParallel(t, line, { edge = 'bottom', corner = 'bl', pivot = 'corner' } = {}) {
+  if (!EDGES[edge]) throw new TrialError(`Unknown edge "${edge}".`);
+  checkCorner(corner);
+  const dir = bearing(line[0], line[1]);
+  // the line has two directions: take the one that turns the trial least
+  const options = [dir, dir + 180].map((d) => norm(d - EDGE_ANGLE[edge]));
+  const turn = (a) => { const d = ((a - t.angle) % 360 + 540) % 360 - 180; return d; };
+  const angle = Math.abs(turn(options[0])) <= Math.abs(turn(options[1])) ? options[0] : options[1], by = turn(angle);
+  const c = corners(t), around = pivot === 'middle' ? [(c.bl[0] + c.tr[0]) / 2, (c.bl[1] + c.tr[1]) / 2] : c[corner];
+  const turned = rotate(t, by, around);
+  const position = corners(turned)[corner];
+  return { trial: turned, corner, position, angle: norm(turned.angle), by };
+}
+
 /** Where two endless lines cross. */
 export function intersection([[x1, y1], [x2, y2]], [[x3, y3], [x4, y4]]) {
   const den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);

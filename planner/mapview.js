@@ -314,13 +314,21 @@ export function createMapView(target, cb = {}) {
       return;
     }
     let best = null;
-    map.forEachFeatureAtPixel(e.pixel, (f, layer) => {
-      const g = f.getGeometry();
-      if (g.getType() !== 'LineString') return false;
-      const seg = nearestSegment(g.getCoordinates(), e.coordinate);
-      if (seg && (!best || seg.distance < best.distance)) best = seg;
+    // with edges: the side of an area (a field's outline, a plot) counts as a line too
+    const edges = !!mode.edges, except = mode.except || null;
+    const rings = (g) => (g.getType() === 'LineString' ? [g.getCoordinates()] : !edges ? [] : g.getType() === 'Polygon' ? g.getCoordinates() : g.getType() === 'MultiPolygon' ? g.getCoordinates().flat() : []);
+    map.forEachFeatureAtPixel(e.pixel, (f) => {
+      for (const ring of rings(f.getGeometry())) {
+        const seg = nearestSegment(ring, e.coordinate);
+        if (seg && (!best || seg.distance < best.distance)) best = seg;
+      }
       return false;
-    }, { hitTolerance: e.originalEvent?.pointerType === 'touch' ? 18 : 10, layerFilter: (l) => l === guideLayer || ['lines', 'ab'].includes(vectorLayers.get(`${l.get('ref')?.fieldId}:${l.get('ref')?.n}`)?.kind) });
+    }, { hitTolerance: e.originalEvent?.pointerType === 'touch' ? 18 : 10, layerFilter: (l) => {
+      if (l === guideLayer) return true;
+      const ref = l.get('ref'), kind = vectorLayers.get(`${ref?.fieldId}:${ref?.n}`)?.kind;
+      if (!kind || (except && ref.fieldId === except)) return false;
+      return ['lines', 'ab'].includes(kind) || (edges && kind === 'plots');
+    } });
     if (!best) { mode.onMiss?.(); return; }
     const m = mode;
     stopMode();

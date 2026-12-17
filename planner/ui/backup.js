@@ -3,6 +3,7 @@ import { download, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import { timeStamp } from '../../mgis2x/exporter.js';
 import * as B from '../backup.js';
+import { copyAgainstMaster } from '../history.js';
 import { dbDelete, dbGet, dbPut } from '../db.js';
 import { MGIS_CHOICES, buildMgisExport } from '../mgiswrite.js';
 import { transformer } from '../crs.js';
@@ -438,28 +439,42 @@ export function setupBackup(app) {
       ...list.map((c) => h('button', { class: 'choice', 'data-copy': c.name, onclick: () => { sheet.close(); takeSheet(c); } },
         h('span', {}, h('div', {}, `${c.name}${c.mine ? ' (you)' : ''}`), h('div', { class: 'sub' }, `Saved ${when(c.parsed.saved)} · ${Object.keys(c.parsed.workspace.fields).length} layers`))))] });
   }
-  function takeSheet(c) {
+  async function takeSheet(c) {
     const ws = c.parsed.workspace, boxes = [];
-    const body = [h('p', { class: 'muted' }, 'Tick the layers to add to the master. Each goes into the season of the same name (made when the master has none); the copy is not changed.')];
-    for (const g of ws.groups) {
-      if (!g.fields.length) continue;
-      body.push(h('h3', {}, g.name));
-      for (const id of g.fields) {
-        const f = ws.fields[id];
-        if (!f) continue;
-        const box = h('input', { type: 'checkbox', 'data-field': id });
-        boxes.push(box);
-        body.push(h('label', { class: 'checkrow' }, box, ` ${f.name}`));
+    // what in the copy is new or changed against the master as it lies in the folder now
+    let states = {};
+    try { states = copyAgainstMaster(c.parsed, B.parseBackup(await (await (await (await shared()).handle.getFileHandle(B.BACKUP_FILE)).getFile()).text())); } catch { /* no master to compare with: all are offered */ }
+    const TAGS = { new: 'New', changed: 'Changed in the copy', older: 'Changed since in the master', same: 'The same as the master' };
+    const showAll = h('button', { class: 'chip', id: 'take-all', 'aria-pressed': 'false', onclick: () => { const on = showAll.getAttribute('aria-pressed') !== 'true'; showAll.setAttribute('aria-pressed', String(on)); paint(); } }, 'Show the unchanged too');
+    const list = h('div', { id: 'take-list' });
+    const body = [h('p', { class: 'muted' }, 'Only the layers that are new in the copy, or changed there since the master, are shown. A new one goes into the season of the same name; a changed one replaces the master\'s layer. The copy is not changed.'), showAll, list];
+    function paint() {
+      const all = showAll.getAttribute('aria-pressed') === 'true', kids = [];
+      boxes.length = 0;
+      for (const g of ws.groups) {
+        const ids = g.fields.filter((id) => ws.fields[id] && (all || ['new', 'changed'].includes(states[id]?.state || 'new')));
+        if (!ids.length) continue;
+        kids.push(h('h3', {}, g.name));
+        for (const id of ids) {
+          const st = states[id]?.state || 'new', box = h('input', { type: 'checkbox', 'data-field': id, 'data-state': st });
+          boxes.push(box);
+          kids.push(h('label', { class: 'checkrow' }, box, ` ${ws.fields[id].name} `, h('span', { class: `tag take-${st}` }, TAGS[st])));
+        }
       }
+      if (!kids.length) kids.push(h('p', { class: 'muted', id: 'take-none' }, 'Nothing in this copy is new or changed against the master.'));
+      list.replaceChildren(...kids);
     }
+    paint();
     const go = h('button', { class: 'btn primary', id: 'take-go', onclick: async () => {
-      const ids = boxes.filter((b) => b.checked).map((b) => b.dataset.field);
-      if (!ids.length) return;
+      const picked = boxes.filter((b) => b.checked);
+      if (!picked.length) return;
       if (mode() !== 'edit') { await setMode('edit'); if (mode() !== 'edit') return; }
       sheet.close();
-      const n = await app.takeFields(c.parsed, ids);
-      toast(`${n} layer${n === 1 ? '' : 's'} from the copy of ${c.name} added to the master.`);
-    } }, 'Add to the master');
+      const replace = picked.filter((b) => ['changed', 'older', 'same'].includes(b.dataset.state) && states[b.dataset.field]?.master).map((b) => [b.dataset.field, states[b.dataset.field].master]);
+      const add = picked.filter((b) => !replace.some(([id]) => id === b.dataset.field)).map((b) => b.dataset.field);
+      const n = (add.length ? await app.takeFields(c.parsed, add) : 0) + (replace.length ? await app.replaceFields(c.parsed, replace) : 0);
+      toast(`${n} layer${n === 1 ? '' : 's'} from the copy of ${c.name} put into the master.`);
+    } }, 'Put into the master');
     const sheet = openSheet({ title: `The copy of ${c.name}`, body, foot: [go] });
   }
   /** Always at the top: where the work is saved now, and whether it is the master or a copy. */

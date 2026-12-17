@@ -296,6 +296,22 @@ with server() as base, browser() as b:
         assert abs(r['origin_e_mm'] / 1000 - g1['a'][0]) < 0.001 and abs(r['origin_n_mm'] / 1000 - g1['a'][1]) < 0.001, 'a corner sits where the lines meet'
         page.wait_for_timeout(300)
         shot(page, f'trial-two-lines-{device}')
+        # parallel, in place: the trial only turns, around its anchor corner, until its rows run along the line
+        before = record(page, fid)
+        page.click('#pos-parallel')
+        m = mid(g2)
+        page.mouse.click(m[0], m[1])
+        page.wait_for_selector('#tp-edge')
+        page.wait_for_function("([id, n]) => planner.store.get().ws.fields[id].trial.versions.length === n", arg=[fid, v0 + 3])
+        r = record(page, fid)
+        want = math.degrees(math.atan2(g2['b'][0] - g2['a'][0], g2['b'][1] - g2['a'][1])) % 360
+        got = r['bearing_udeg'] / 1e6
+        assert min(abs(got - want) % 180, 180 - abs(got - want) % 180) < 1e-4, (got, want)
+        assert r['corner'] == before['corner'] and abs(r['origin_e_mm'] - before['origin_e_mm']) <= 1 and abs(r['origin_n_mm'] - before['origin_n_mm']) <= 1, 'the anchor corner stays where it was'
+        page.wait_for_timeout(500)
+        assert page.is_visible('#tp-done'), 'the parallel sheet stays open'
+        shot(page, f'trial-parallel-{device}')
+        page.click('#tp-done')
         page.locator('.sheet.side [aria-label="Close"]').click()
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
 

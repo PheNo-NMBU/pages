@@ -57,3 +57,11 @@ test('touchesMaster: a copy may add, show and hide, not change the master', asyn
   assert.equal(touchesMaster(ws, { ...ws, groups: [{ ...ws.groups[0], fields: [] }], fields: {} }, m), 'F');
   assert.equal(touchesMaster(ws, { ...ws, groups: [{ ...ws.groups[0], name: 'T' }] }, m), 'S');
 });
+
+test('copyAgainstMaster: new, changed, same and older', async () => {
+  const { copyAgainstMaster } = await import('../history.js');
+  const master = { workspace: { log: [{ at: '2026-12-01T00:00:00Z', what: 'Added "B"' }, { at: '2026-12-05T00:00:00Z', what: 'Changed "C"' }], groups: [{ id: 'g', name: 'S', fields: ['a', 'b', 'c'] }], fields: { a: { id: 'a', name: 'A' }, b: { id: 'b', name: 'B' }, c: { id: 'c', name: 'C' } } }, shapes: { a: [1], b: [1], c: [1] } };
+  const copy = { workspace: { log: [{ at: '2026-12-01T00:00:00Z', what: 'Added "B"' }], groups: [{ id: 'g', name: 'S', fields: ['a', 'b', 'c', 'n'] }], fields: { a: { id: 'a', name: 'A', visible: false }, b: { id: 'b', name: 'B' }, c: { id: 'c', name: 'C' }, n: { id: 'n', name: 'N' } } }, shapes: { a: [1], b: [2], c: [2], n: [1] } };
+  const r = copyAgainstMaster(copy, master);
+  assert.deepEqual([r.a.state, r.b.state, r.c.state, r.n.state], ['same', 'changed', 'older', 'new']);
+});

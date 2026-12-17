@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.61.0', date: '2026-12-17T16:00:00Z', items: [
+    { text: 'Copies of colleagues: only layers that are new or changed in the copy are offered; a changed one replaces the master\'s layer.', guide: '' },
+    { text: 'Trial design: Ground control points around the plots, one outside each corner and more along long sides. Add them to a trial later too.', guide: '' },
+    { text: 'Position of a trial: Parallel, in place turns it to run along a line or a side of a field without moving it.', guide: '' },
+  ] },
   { version: '0.60.0', date: '2026-12-17T15:00:00Z', items: [
     { text: 'Viewing the master is read only: nothing changes until you start your own copy. In your copy, the master layers stay as they are.', guide: '' },
     { text: 'Editor password: editing the master asks for it. The first editor sets it; Editor password in the top label changes it.', guide: '' },

@@ -83,6 +83,29 @@ export function touchesMaster(prev, next, master) {
 }
 
 /**
+ * How each layer of a colleague's copy stands against the master: 'new' (not in the master), 'changed' (in both,
+ * different, and changed in the copy since; a layer only the master changed later is 'older'), or 'same'.
+ * @param copy, master parsed backups ({ workspace, shapes })
+ */
+export function copyAgainstMaster(copy, master) {
+  const out = {}, mws = master?.workspace || { fields: {}, groups: [] };
+  const key = (ws, id) => `${(ws.groups || []).find((g) => g.fields.includes(id))?.name || ''}|${ws.fields[id]?.name || ''}`;
+  const byName = new Map(Object.keys(mws.fields || {}).map((id) => [key(mws, id), id]));
+  for (const [id, f] of Object.entries(copy.workspace.fields || {})) {
+    const mid = mws.fields?.[id] ? id : byName.get(key(copy.workspace, id));
+    if (!mid) { out[id] = { state: 'new' }; continue; }
+    const m = mws.fields[mid];
+    const same = JSON.stringify(omit(f, VIEW_ONLY.field)) === JSON.stringify(omit(m, VIEW_ONLY.field)) && JSON.stringify(copy.shapes?.[id] || []) === JSON.stringify(master.shapes?.[mid] || []);
+    if (same) { out[id] = { state: 'same', master: mid }; continue; }
+    // the log says when each side last changed it: the master changed it after the copy did, so the copy is behind
+    const lastAbout = (ws, name) => (ws.log || []).reduce((t, e) => (e.what.includes(`"${name}"`) ? Math.max(t, Date.parse(e.at) || 0) : t), 0);
+    const older = lastAbout(mws, m.name) > lastAbout(copy.workspace, f.name);
+    out[id] = { state: older ? 'older' : 'changed', master: mid };
+  }
+  return out;
+}
+
+/**
  * The workspace with these lines written down.
  * @param who the name of the person, or '' @param when Date
  */
