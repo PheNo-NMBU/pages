@@ -188,9 +188,13 @@ with server() as url, browser() as b:
         assert np.array_equal(got[..., :3], noise[1024:1536, 1536:2048]) and (got[..., 3] == 255).all(), 'a tile differs from the file'
         # ... and so is what the screen shows at one screen pixel per image pixel
         cx, cy = 1500, 1100
+        clear_toasts(page)          # the notes of the background work lie over the middle of the map on a short screen
         page.evaluate(f"""(() => {{ const v = window.planner.mapview.map.getView(), s = window.planner.mapview.map.getSize();
             v.setResolution(0.01); v.setCenter([600200 + {cx} * 0.01 + (s[0] % 2) * 0.005, 6615400 - {cy} * 0.01 - (s[1] % 2) * 0.005]); }})()""")
         page.wait_for_timeout(1500)
+        page.wait_for_function(f"{DEBUG}.tiles.asked === {DEBUG}.tiles.done", timeout=30000)
+        page.wait_for_timeout(300)
+        clear_toasts(page)
         box = page.locator('#map').bounding_box()
         im = np.asarray(Image.open(io.BytesIO(page.screenshot())).convert('RGB'))
         px0 = page.evaluate("window.planner.mapview.map.getPixelFromCoordinate([600200 + 1400 * 0.01, 6615400 - 1000 * 0.01])")
