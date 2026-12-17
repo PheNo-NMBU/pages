@@ -43,6 +43,7 @@ import { decorateChoices, iconFor } from './menuicons.js';
 import * as H from '../history.js';
 import { normalizeFarms } from '../farms.js';
 import { setupHere } from './here.js';
+import { setupTimebar } from './timebar.js';
 import * as TL from '../timeline.js';
 import { noteTitle } from '../notes.js';
 import { DRAWN_SOURCE } from '../drawing.js';
@@ -57,7 +58,7 @@ export { APP_VERSION };   // the version lives in releases.js, with what changed
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
-  ws: M.emptyWorkspace(), images: [], expanded: new Set(), openFields: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, searchScope: 'all', imagesCompact: loadPref('imagesCompact', true), fieldNames: loadPref('fieldNames', false), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
+  ws: M.emptyWorkspace(), images: [], expanded: new Set(), openFields: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, searchScope: 'all', imagesCompact: loadPref('imagesCompact', true), fieldNames: loadPref('fieldNames', false), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false, timeView: null,
   theme: loadPref('theme', 'device'), size: loadPref('size', 'auto'), motion: loadPref('motion', 'full'),
 });
 const S = () => store.get();
@@ -692,9 +693,12 @@ function render() {
   $('#btn-fit').hidden = !(ws.groups.length || s.images.length);
 
   mapview.setZone(ws.zone || 25832);
-  const bg = s.backgrounds.find((b) => b.id === ws.background);
-  if (render.bg !== (bg?.id || 'none')) { render.bg = bg?.id || 'none'; mapview.setBackground(bg || null); }
-  mapview.syncImages(s.images.filter((r) => r.status === 'ready'), images.tiles);
+  // while the slider of Through time is open it picks the Sentinel-2 picture and the orthomosaics shown (timebar.js)
+  const tv = s.timeView, bg = tv?.bg || s.backgrounds.find((b) => b.id === ws.background);
+  const bgKey = tv?.bg ? `time|${tv.bg.url}|${JSON.stringify(tv.bg.wms?.params || {})}` : (bg?.id || 'none');
+  if (render.bg !== bgKey) { render.bg = bgKey; mapview.setBackground(bg || null); }
+  const readyImages = s.images.filter((r) => r.status === 'ready');
+  mapview.syncImages(tv ? readyImages.map((r) => ({ ...r, visible: tv.ids.includes(r.id) })) : readyImages, images.tiles);
   mapview.syncVectors(ws, shapes, s.styleVersion);
   mapview.syncGuides(shownGuides(ws));
   mapview.syncNotes(shownNotes(ws));
@@ -1995,6 +1999,19 @@ function openLayerSheet() {
   panel.innerHTML = panelHtml();
 }
 
+/** The Sentinel-2 passes over `bbox` (web mercator) between two dates, through the source's WFS: [{date, cloud}], newest first. */
+async function fetchPasses(pref, bbox, from, to) {
+  let feats = [];
+  for (let offset = 0; offset < 2000; offset += 100) {
+    const res = await fetch(passesUrl(pref, bbox, from, to, offset));
+    if (!res.ok) throw new Error(res.status === 401 || res.status === 403 || res.status === 400 ? 'the instance id was not accepted' : `the service answered ${res.status}`);
+    const got = (await res.json())?.features || [];
+    feats = feats.concat(got);
+    if (got.length < 100) break;
+  }
+  return passesFrom(feats);
+}
+
 /** Settings: where satellite pictures come from. The choice and its key stay in this browser. */
 let satDraft = null, satFound = null;      // satFound: {for, passes?, mosaics?, note} — what was last listed, kept while Settings is open
 function satelliteSettings(redraw) {
@@ -2047,15 +2064,7 @@ function satelliteSettings(redraw) {
     const to = new Date(), from = new Date(Date.UTC(to.getUTCFullYear() - 1, to.getUTCMonth(), to.getUTCDate()));
     const iso = (t) => t.toISOString().slice(0, 10);
     try {
-      let feats = [];
-      for (let offset = 0; offset < 1000; offset += 100) {
-        const res = await fetch(passesUrl(d, bbox, iso(from), iso(to), offset));
-        if (!res.ok) throw new Error(res.status === 401 || res.status === 403 || res.status === 400 ? 'the instance id was not accepted' : `the service answered ${res.status}`);
-        const got = (await res.json())?.features || [];
-        feats = feats.concat(got);
-        if (got.length < 100) break;
-      }
-      const passes = passesFrom(feats);
+      const passes = await fetchPasses(d, bbox, iso(from), iso(to));
       satFound = { for: foundKey(), passes, note: passes.length ? `${passes.length} dates with at most ${cloudLimit(d)} % cloud. Tap a date or a month to show it.` : `No pictures with at most ${cloudLimit(d)} % cloud. Raise the cloud limit and look again.` };
     } catch (ex) {
       satFound = { for: foundKey(), passes: [], note: `The pictures could not be listed (${ex.message || 'no answer'}). Check the instance id.` };
@@ -2326,7 +2335,8 @@ const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => what
   sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
 const here = setupHere({ mapview, toast, S, shapes: () => shapes, beforeStart: () => trials.stopStake() });
 $('#btn-here').addEventListener('click', () => here.toggle());
-window.planner = { here, farmsSheet, undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
+const timebar = setupTimebar({ S, store, mapview, satPref: () => ({ ...EMPTY_SATELLITE, ...loadPref('satellite', EMPTY_SATELLITE) }), fetchPasses });
+window.planner = { here, timebar, farmsSheet, undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

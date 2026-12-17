@@ -11,6 +11,7 @@ export const RELEASES = [
     { text: 'Sentinel-2 from Copernicus, free: find the pictures over your fields by date and cloud, and show one date or the clearest of a month.', guide: 'satellite' },
     { text: 'New satellite sources: a cloud-free Sentinel-2 picture of 2025 (no account) and Planet basemaps, with a list of your mosaics.', guide: 'satellite' },
     { text: 'Esri takes an access token. Google and Bing addresses are refused, and a pasted address with spaces around it now works.', guide: 'satellite' },
+    { text: 'Through time (map button): slide along the dates of your orthomosaics and the Sentinel-2 pictures; your own switches come back after.', guide: 'satellite' },
   ] },
   { version: '0.62.0', date: '2026-12-17T16:45:00Z', items: [
     { text: 'Tractors: keep a list in the trial builder; picking one fills in the machine and the way between rows.', guide: '' },

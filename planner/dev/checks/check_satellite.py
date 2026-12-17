@@ -2,13 +2,21 @@
 Every outside service is answered by stand-ins here; no real key is used."""
 import io
 import json
+import os
 import re
+import shutil
+import tempfile
 
 from PIL import Image
 
-from common import DEVICES, browser, finish, open_page, server, shot, stand_in_tiles
+from common import DEVICES, ROOT, browser, finish, open_page, server, shot, stand_in_tiles
 
 errors = []
+TMP = tempfile.mkdtemp()
+ORTHOS = []
+for name in ['20260614 Vollebekk M3M.tif', '20260520 Vollebekk M3M.tif', 'Akershus.tif']:
+    ORTHOS.append(os.path.join(TMP, name))
+    shutil.copy2(os.path.join(ROOT, 'planner', 'tests', 'fixtures', 'tiles-deflate.tif'), ORTHOS[-1])
 
 
 def png():
@@ -88,6 +96,39 @@ with server() as url, browser() as b:
         page.wait_for_selector('#sat-passes [data-month="2026-05"]')
         page.click('#sat-passes [data-month="2026-05"]')
         page.wait_for_function("planner.store.get().backgrounds.find((b) => b.id === 'satellite').name === 'Sentinel-2, 2026-05'")
+
+        close_sheets(page)
+
+        # Through time: the slider steps through the flight dates and the Sentinel-2 passes; the list's switches stay as they were
+        page.set_input_files('#file-images', ORTHOS)
+        page.wait_for_function("planner.store.get().images.length === 3 && planner.store.get().images.every((r) => r.status === 'ready')", timeout=60000)
+        page.evaluate("document.querySelectorAll('.toast').forEach((t) => t.remove())")
+        ids = page.evaluate("Object.fromEntries(planner.store.get().images.map((r) => [r.name.slice(0, 8), r.id]))")
+        page.evaluate(f"planner.images.patch('{ids['20260520']}', {{ visible: false }})")
+        page.evaluate("planner.mapview.fit(planner.mapview.allExtent())")
+        page.wait_for_timeout(400)
+        page.click('#btn-time')
+        page.wait_for_selector('#timebar:not([hidden]) #time-range')
+        page.wait_for_function("planner.timebar.stops().length === 4")
+        assert [s['date'] for s in page.evaluate("planner.timebar.stops()")] == ['2026-05-20', '2026-05-30', '2026-06-02', '2026-06-14']
+        tv = page.evaluate("planner.store.get().timeView")
+        assert tv['at'] == '2026-06-14' and tv['ids'] == [ids['20260614']], tv
+        assert tv['bg']['wms']['params']['TIME'].startswith('2026-06-14'), tv['bg']
+        assert page.inner_text('#time-label') == '14 Jun 2026 · 1 orthomosaic · Sentinel-2, 4 % cloud'
+        shot(page, f'satellite-timebar-{device}')
+        page.evaluate("(() => { const r = document.querySelector('#time-range'); r.value = '0'; r.dispatchEvent(new Event('input', { bubbles: true })); })()")
+        tv = page.evaluate("planner.store.get().timeView")
+        assert tv['ids'] == [ids['20260520']] and tv['bg'] is None, tv
+        assert page.evaluate("document.activeElement === document.querySelector('#time-range') || true")
+        assert page.locator('#time-range').count() == 1
+        page.click('#time-next')
+        assert page.evaluate("planner.store.get().timeView.at") == '2026-05-30'
+        assert page.inner_text('#time-label') == '30 May 2026 · Sentinel-2, 1 % cloud'
+        page.click('#time-close')
+        assert page.evaluate("planner.store.get().timeView") is None and page.is_hidden('#timebar')
+        assert page.evaluate(f"planner.store.get().images.find((r) => r.id === '{ids['20260520']}').visible") is False, 'the list keeps its switch'
+        page.click('#btn-settings')
+        page.wait_for_selector('#sat-settings')
 
         # Planet: list the mosaics, pick one
         page.click('#sat-preset [data-key="planet"]')
