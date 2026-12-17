@@ -480,7 +480,16 @@ export function createMapView(target, cb = {}) {
    * @param {object[]} images catalogue records, drawn in list order (first on top)
    * @param {Map<string, object>} tilesById opened images (see imagestore.openTiles); images without one are not drawn
    */
+  // while a set of layers is compared, only they are on the map: no other layer, no image (the workspace is not changed)
+  let only = null, lastImages = [], lastTiles = new Map(), lastVersion = 0;
+  function setOnly(ids) {
+    only = ids ? new Set(ids) : null;
+    guideLayer.setVisible(!only); noteLayer.setVisible(!only);
+    if (ws && shapesRef) syncVectors(ws, shapesRef, lastVersion);
+    syncImages(lastImages, lastTiles);
+  }
   function syncImages(images, tilesById) {
+    lastImages = images; lastTiles = tilesById;
     const keep = new Set();
     images.forEach((rec, i) => {
       const tiles = tilesById.get(rec.id);
@@ -495,7 +504,7 @@ export function createMapView(target, cb = {}) {
         imageLayers.set(rec.id, layer);
         map.addLayer(layer);
       }
-      layer.setVisible(rec.visible !== false);
+      layer.setVisible(!only && rec.visible !== false);
       layer.setOpacity((rec.opacity ?? 100) / 100);
       layer.setZIndex(100 + images.length - i);
     });
@@ -610,7 +619,7 @@ export function createMapView(target, cb = {}) {
    * @param {number} version changes whenever a style changes (clears cached styles)
    */
   function syncVectors(workspace, shapes, version) {
-    ws = workspace; shapesRef = shapes;
+    ws = workspace; shapesRef = shapes; lastVersion = version;
     scaleCache.clear();
     const keep = new Set();
     const groups = ws.groups;
@@ -645,7 +654,7 @@ export function createMapView(target, cb = {}) {
             vectorLayers.set(key, v);
             map.addLayer(layer);
           }
-          v.layer.setVisible(layerVisible(ws, group, field, l) || (l.kind === 'plots' && group.visible && field.visible && group.types.labels && !field.off?.includes(n)));
+          v.layer.setVisible(only ? only.has(fieldId) : layerVisible(ws, group, field, l) || (l.kind === 'plots' && group.visible && field.visible && group.types.labels && !field.off?.includes(n)));
           // seasons higher in the list lie on top; inside a season points lie over lines over plots, and of two layers of a kind the higher one in the list
           v.layer.setZIndex(1000 + (groups.length - gi) * 10 + KIND_ORDER[l.kind] + Math.max(0, 999 - group.fields.indexOf(fieldId)) / 1000);
           if (group.style.colorBy && l.kind === 'plots') v.layer.changed();      // the scale may have changed with another field's values
@@ -723,10 +732,12 @@ export function createMapView(target, cb = {}) {
   }
 
   return {
-    map, setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, startPoint, stopMode, startShape, shapeFinish, shapeUndo, setSnap, getSnap: () => ({ ...snapOpts }),
+    map, setOnly, getOnly: () => (only ? [...only] : null), setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, startPoint, stopMode, startShape, shapeFinish, shapeUndo, setSnap, getSnap: () => ({ ...snapOpts }),
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
+    /** The fields with a shape layer shown on the map now. */
+    shownFields() { const out = new Set(); for (const v of vectorLayers.values()) if (v.layer.getVisible()) out.add(v.fieldId); return out; },
     /** Call fn() whenever the view stops moving; returns a function that stops it. */
     onMoveEnd(fn) { const k = map.on('moveend', fn); return () => ol.Observable.unByKey(k); },
     /** The width and height of the map on screen in metres. */

@@ -103,6 +103,23 @@ with server() as url, browser() as b:
         page.wait_for_function("window.planner.store.get().ws.groups.filter(g => !g.permanent).every(g => g.types.plots === false)")
         page.click(f'{P} #season-types [data-type="plots"]')
         page.wait_for_function("window.planner.store.get().ws.groups.filter(g => !g.permanent).every(g => g.types.plots === true)")
+        # layer names on the map: a click selects the layer, a double click opens its menu; the choice is kept
+        page.click(f'{P} #names-toggle')
+        page.wait_for_function("window.planner.store.get().fieldNames === true")
+        close_sheets(page)
+        page.evaluate("window.planner.mapview.fit(window.planner.mapview.allExtent(), false)")
+        page.wait_for_selector('#field-names .fieldname', timeout=8000)
+        fid = page.get_attribute('#field-names .fieldname', 'data-id')
+        page.click('#field-names .fieldname')
+        page.wait_for_function(f"window.planner.store.get().selField === '{fid}'")
+        shot(page, f'{device}-layer-names')
+        close_sheets(page)
+        page.dblclick(f'#field-names .fieldname[data-id="{fid}"]')
+        page.wait_for_selector('.sheet .choice >> text=Details')
+        close_sheets(page)
+        P = panel(page, device)
+        page.click(f'{P} #names-toggle')
+        page.wait_for_function("window.planner.store.get().fieldNames === false && document.getElementById('field-names').hidden")
         page.set_input_files('#file-layers', geojson)
         page.wait_for_selector('.sheet .choice')
         assert page.locator('.sheet .choice').count() == 3   # new season, and the two that exist
@@ -1251,6 +1268,39 @@ with server() as url, browser() as b:
         assert pair.count() == 1 and 'Old plots' in pair.inner_text() and 'different names' in pair.inner_text(), page.inner_text('#dup-list')
         page.wait_for_timeout(300)
         shot(page, f'{device}-doubles')
+        # the rules are explained; a season can be left out
+        page.click('#dup-rules summary')
+        assert 'centimetre' in page.inner_text('#dup-rules') and 'labels' in page.inner_text('#dup-rules')
+        if page.evaluate('window.planner.store.get().ws.groups.length') > 1:
+            first = page.get_attribute('#dup-seasons [data-season]:not([data-season="*"])', 'data-season')
+            page.click(f'#dup-seasons [data-season="{first}"]')
+            page.wait_for_selector(f'#dup-seasons [data-season="{first}"][aria-pressed="true"]')
+            page.click('#dup-seasons [data-season="*"]')
+            page.wait_for_selector('#dup-seasons [data-season="*"][aria-pressed="true"]')
+        else:
+            assert page.locator('#dup-seasons').count() == 0
+        pair = page.locator('.dupset[data-kind="same"]:has-text("Other name")')
+        # compare: only the pair on the map, then side by side; the workspace is not changed
+        before = page.evaluate("window.planner.store.get().ws")
+        pair.locator('[data-dup="compare"]').click()
+        page.wait_for_selector('#compare-bar')
+        only = page.evaluate("window.planner.mapview.getOnly()")
+        assert only and len(only) == 2, only
+        assert page.evaluate("window.planner.mapview.debug().vectors.filter(v => v.visible).every(v => " + json.dumps(only) + ".includes(v.key.split(':')[0]))")
+        page.click(f'#compare-bar [data-cmp="{only[1]}"]')
+        assert page.evaluate("window.planner.mapview.getOnly().length") == 1
+        page.click('#compare-table')
+        page.wait_for_selector('#compare-summary tr[data-row="name"].differ')
+        assert page.locator('#compare-summary tr[data-row="shapes"].differ').count() == 0
+        assert 'HTML' not in page.inner_text('#compare-shapes') and page.locator('#compare-shapes tbody tr').count() >= 1
+        page.wait_for_timeout(300)
+        shot(page, f'{device}-compare-doubles')
+        close_sheets(page)
+        page.click('#compare-back')
+        page.wait_for_selector('#dup-list .dupset')
+        assert page.evaluate("window.planner.mapview.getOnly()") is None and page.locator('#compare-bar').count() == 0
+        assert page.evaluate("window.planner.store.get().ws") == before
+        pair = page.locator('.dupset[data-kind="same"]:has-text("Other name")')
         pair.locator('[data-dup="clean"]').click()
         page.click('#confirm-yes')
         page.wait_for_function(f"Object.keys(window.planner.store.get().ws.fields).length === {nf}")

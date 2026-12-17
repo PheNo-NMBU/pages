@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.55.0', date: '2026-12-17T10:00:00Z', items: [
+    { text: 'Each ortho says Sync folder or This browser only. Add to the sync folder copies the full .tif and its light version.', guide: '' },
+    { text: 'Layer names on the map: a toggle in the layer list. Click a name to select the layer, double click for its menu.', guide: '' },
+    { text: 'Doubles: pick the seasons, read the rules, and Compare a set alone on the map with its tables side by side.', guide: '' },
+    { text: 'Start my own copy, from the label at the top, makes a copy of your own in a shared folder for planning.', guide: '' },
+  ] },
   { version: '0.54.0', date: '2026-12-17T09:00:00Z', items: [
     { text: 'Choosing an ortho again matches it by name, size and content. A new file date after syncing no longer makes it a different file.', guide: '' },
     { text: 'Adding the full .tif of a light ortho turns it into the full one in place. The shared folder then gets the .tif too.', guide: '' },

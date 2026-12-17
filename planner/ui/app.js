@@ -55,7 +55,7 @@ export { APP_VERSION };   // the version lives in releases.js, with what changed
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
-  ws: M.emptyWorkspace(), images: [], expanded: new Set(), openFields: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, searchScope: 'all', imagesCompact: loadPref('imagesCompact', true), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
+  ws: M.emptyWorkspace(), images: [], expanded: new Set(), openFields: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, searchScope: 'all', imagesCompact: loadPref('imagesCompact', true), fieldNames: loadPref('fieldNames', false), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
   theme: loadPref('theme', 'device'), size: loadPref('size', 'auto'), motion: loadPref('motion', 'full'),
 });
 const S = () => store.get();
@@ -557,6 +557,7 @@ function panelHtml() {
     const holds = (g, key) => key === 'labels' ? g.fields.some((k) => ws.fields[k]?.layers?.length) : g.fields.some((k) => (ws.fields[k]?.layers || []).some((l) => M.switchFor(l) === key));
     const chips = M.TYPE_SWITCHES.map((t) => ({ t, with: seasons.filter((g) => holds(g, t.key)) })).filter((x) => x.with.length);
     if (chips.length && !filtering) out += `<div class="ptypes seasontypes" id="season-types" role="group" aria-label="Layer types of every season">${chips.map(({ t, with: w }) => `<button class="chip" aria-pressed="${w.every((g) => g.types[t.key])}" data-act="st-toggle" data-type="${t.key}" title="${esc(`${t.label} in every season`)}">${t.label}</button>`).join('')}</div>`;
+  if (Object.keys(ws.fields).length) out += `<div class="ptypes"><button class="chip" id="names-toggle" data-act="names-toggle" aria-pressed="${!!s.fieldNames}" title="Show the name of each layer on the map: a click selects it, a double click opens its menu">Layer names on the map</button></div>`;
   }
   if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
   out += seasons.map(groupRows).join('');
@@ -615,6 +616,43 @@ function render() {
 const legendEl = h('div', { class: 'maplegend', id: 'legend', hidden: true });
 $('#map').parentElement.append(legendEl);
 const legendOpen = { all: localStorage.getItem('planner-legend') !== 'closed', shut: new Set(), every: false };
+// ---- the name of each layer shown on the map, over the layer: a click selects it, a double click opens its menu ----
+const namesBox = document.getElementById('field-names');
+let namesAt = null, namesFrame = 0;
+function fieldNames() {
+  namesFrame = 0;
+  const on = !!S().fieldNames && S().ready;
+  namesBox.hidden = !on;
+  if (!on) { namesBox.replaceChildren(); namesAt = null; return; }
+  const ws = S().ws, shown = mapview.shownFields();
+  if (!namesAt || namesAt.ws !== ws || namesAt.v !== S().shapesVersion || namesAt.shown !== [...shown].join()) {
+    namesAt = { ws, v: S().shapesVersion, shown: [...shown].join(), list: [...shown].filter((id) => ws.fields[id]).map((id) => ({ id, name: ws.fields[id].name, ex: mapview.fieldExtent(id) })).filter((x) => x.ex) };
+  }
+  const size = mapview.map.getSize() || [0, 0], placed = [], keep = new Set();
+  for (const x of namesAt.list) {
+    const p = mapview.map.getPixelFromCoordinate([(x.ex[0] + x.ex[2]) / 2, (x.ex[1] + x.ex[3]) / 2]);
+    if (!p || p[0] < -50 || p[1] < -20 || p[0] > size[0] + 50 || p[1] > size[1] + 20) continue;
+    const w = Math.min(220, 18 + x.name.length * 7.2), box = [p[0] - w / 2, p[1] - 12, p[0] + w / 2, p[1] + 12];
+    if (placed.some((b) => b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3])) continue;      // no name over another
+    placed.push(box);
+    let el = namesBox.querySelector(`[data-id="${CSS.escape(x.id)}"]`);
+    if (!el) {
+      el = h('button', { class: 'fieldname', 'data-id': x.id, title: `${x.name}: click selects it, double click opens its menu`,
+        onclick: () => selectField(x.id),
+        ondblclick: (e) => { e.preventDefault(); e.stopPropagation(); store.set({ selField: x.id }); (S().ws.fields[x.id]?.trial ? trials.trialMenu(x.id) : fieldMenu(x.id)); } });
+      namesBox.append(el);
+    }
+    if (el.textContent !== x.name) el.textContent = x.name;
+    el.style.left = `${p[0]}px`; el.style.top = `${p[1]}px`;
+    el.setAttribute('aria-pressed', String(S().selField === x.id));
+    keep.add(el);
+  }
+  for (const el of [...namesBox.children]) if (!keep.has(el)) el.remove();
+}
+const fieldNamesSoon = () => { if (!namesFrame) namesFrame = requestAnimationFrame(fieldNames); };
+mapview.map.on('postrender', fieldNamesSoon);
+store.subscribe(fieldNamesSoon);
+
 function drawLegend() {
   const ws = S().ws, blocks = [];
   for (const g of ws.groups) {
@@ -698,6 +736,7 @@ async function panelAction(e) {
   else if (act === 'f-toggle') setWs(M.toggleField(ws, id));
   else if (act === 't-toggle') setWs(M.toggleType(ws, id, t.dataset.type));
   else if (act === 'search-scope') store.set({ searchScope: id });
+  else if (act === 'names-toggle') { const on = !S().fieldNames; store.set({ fieldNames: on }); savePref('fieldNames', on); }
   else if (act === 'st-toggle') { const on = t.getAttribute('aria-pressed') !== 'true'; setWs(ws.groups.filter((g) => !g.permanent).reduce((w, g) => M.toggleType(w, g.id, t.dataset.type, on), ws)); }
   else if (act === 'g-expand') { const ex = new Set(s.expanded); ex.has(id) ? ex.delete(id) : ex.add(id); store.set({ expanded: ex }); }
   else if (act === 'g-style') styleSheet(id);
@@ -1336,37 +1375,112 @@ async function fieldMenu(id) {
 }
 
 /** Layers that are here twice: the same shapes, or one name twice in a season. */
+let dupSeasons = null;      // the seasons the doubles are looked for in: null = all
+async function removeLayers(list) {
+  const shut = list.find((x) => protectedName(x.id));
+  if (shut) { tellProtected(protectedName(shut.id)); return false; }
+  for (const x of list) { delete shapes[x.id]; await dbDelete('fields', x.id); }
+  let ws = S().ws;
+  for (const x of list) ws = M.removeField(ws, x.id);
+  setWs(ws);
+  return true;
+}
 function duplicatesSheet() {
-  const sets = U.findDuplicates(S().ws, shapes);
+  const groups = S().ws.groups;
+  if (dupSeasons) dupSeasons = new Set([...dupSeasons].filter((id) => groups.some((g) => g.id === id)));
+  const sets = U.findDuplicates(S().ws, shapes, { groups: dupSeasons });
   let sheet = null;
   const again = () => { sheet.close(); duplicatesSheet(); };
-  const removeFields = async (list) => {
-    const shut = list.find((x) => protectedName(x.id));
-    if (shut) { tellProtected(protectedName(shut.id)); return; }
-    for (const x of list) { delete shapes[x.id]; await dbDelete('fields', x.id); }
-    let ws = S().ws;
-    for (const x of list) ws = M.removeField(ws, x.id);
-    setWs(ws);
+  const pickSeason = (id) => {
+    if (id === '*') dupSeasons = null;
+    else {
+      const now = new Set(dupSeasons || groups.map((g) => g.id));
+      if (dupSeasons) { if (now.has(id)) now.delete(id); else now.add(id); } else { now.clear(); now.add(id); }
+      dupSeasons = now.size && now.size < groups.length ? now : null;
+    }
+    again();
   };
+  const seasonsRow = h('div', { class: 'ptypes', id: 'dup-seasons', role: 'group', 'aria-label': 'Look in these seasons' },
+    h('button', { class: 'chip', 'data-season': '*', 'aria-pressed': String(!dupSeasons), onclick: () => pickSeason('*') }, 'All seasons'),
+    groups.map((g) => h('button', { class: 'chip', 'data-season': g.id, 'aria-pressed': String(!!dupSeasons?.has(g.id)), onclick: () => pickSeason(g.id) }, g.name)));
   const body = sets.length ? sets.map((set, i) => {
     const { keep, drop } = U.extras(set), plain = drop.filter((x) => !x.trial);
     const title = set.kind === 'same' ? `The same shapes ${set.fields.length} times${set.sameName ? '' : ', under different names'}` : `The name "${set.fields[0].name}" ${set.fields.length} times in "${set.fields[0].group}", with different shapes`;
     return h('div', { class: 'dupset', 'data-kind': set.kind, 'data-set': String(i) }, h('h4', {}, title),
       set.fields.map((x) => h('div', { class: 'duprow' }, h('span', { class: 'dupname' }, h('div', {}, x.name), h('div', { class: 'sub' }, `${x.group}, ${x.shapes} shape${x.shapes === 1 ? '' : 's'}${x.trial ? ', a trial made here' : ''}${set.kind === 'same' && x.id === keep.id ? ', kept' : ''}`)),
         h('button', { class: 'btn small', 'data-dup': 'zoom', onclick: () => { store.set({ selField: x.id, expanded: new Set([...S().expanded, x.groupId]) }); mapview.fit(mapview.fieldExtent(x.id)); } }, 'Show'),
-        x.trial ? null : h('button', { class: 'btn small', 'data-dup': 'remove', 'data-id': x.id, onclick: async () => { if (await confirmSheet('Remove this layer?', `"${x.name}" in "${x.group}" is removed from this app. Files are not touched.`, 'Remove')) { await removeFields([x]); again(); } } }, 'Remove'))),
-      set.kind === 'same' && plain.length ? h('button', { class: 'btn', 'data-dup': 'clean', onclick: async () => {
-        if (!(await confirmSheet(`Remove ${plain.length} double${plain.length === 1 ? '' : 's'}?`, `"${keep.name}" in "${keep.group}" stays. Removed: ${plain.map((x) => `"${x.name}" in "${x.group}"`).join(', ')}.`, 'Remove'))) return;
-        await removeFields(plain); again();
-      } }, `Keep "${keep.name}", remove the other${plain.length === 1 ? '' : ` ${plain.length}`}`) : null,
-      set.kind === 'name' ? h('button', { class: 'btn', 'data-dup': 'number', onclick: () => {
-        let ws = S().ws;
-        for (const x of set.fields.slice(1)) ws = renameField(ws, x.id, M.freeFieldName(ws, x.groupId, x.name));
-        setWs(ws); again();
-      } }, 'Number the names: (2), (3)…') : null);
-  }) : h('p', { id: 'dup-none' }, 'No layer is here twice: no two layers have the same shapes, and no season has one name twice.');
-  sheet = openSheet({ title: sets.length ? `${sets.length} set${sets.length === 1 ? '' : 's'} of doubles` : 'Doubles', body: h('div', { id: 'dup-list' }, body,
-    h('p', { class: 'muted' }, 'Shapes count as the same when every corner lies at the same place to the centimetre, whatever the names, labels and columns. A layer copied to another season on purpose shows up here too: leave it.')) });
+        x.trial ? null : h('button', { class: 'btn small', 'data-dup': 'remove', 'data-id': x.id, onclick: async () => { if (await confirmSheet('Remove this layer?', `"${x.name}" in "${x.group}" is removed from this app. Files are not touched.`, 'Remove')) { await removeLayers([x]); again(); } } }, 'Remove'))),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', 'data-dup': 'compare', title: 'Only these layers on the map, and what they hold side by side', onclick: () => { sheet.close(); compareLayers(set.fields.map((x) => x.id)); } }, 'Compare'),
+        set.kind === 'same' && plain.length ? h('button', { class: 'btn', 'data-dup': 'clean', onclick: async () => {
+          if (!(await confirmSheet(`Remove ${plain.length} double${plain.length === 1 ? '' : 's'}?`, `"${keep.name}" in "${keep.group}" stays. Removed: ${plain.map((x) => `"${x.name}" in "${x.group}"`).join(', ')}.`, 'Remove'))) return;
+          await removeLayers(plain); again();
+        } }, `Keep "${keep.name}", remove the other${plain.length === 1 ? '' : ` ${plain.length}`}`) : null,
+        set.kind === 'name' ? h('button', { class: 'btn', 'data-dup': 'number', onclick: () => {
+          let ws = S().ws;
+          for (const x of set.fields.slice(1)) ws = renameField(ws, x.id, M.freeFieldName(ws, x.groupId, x.name));
+          setWs(ws); again();
+        } }, 'Number the names: (2), (3)…') : null));
+  }) : h('p', { id: 'dup-none' }, `No layer is here twice${dupSeasons ? ' in the chosen seasons' : ''}: no two layers have the same shapes, and no season has one name twice.`);
+  const rules = h('details', { class: 'duprules', id: 'dup-rules' }, h('summary', {}, 'When layers count as doubles, and what can still differ'),
+    h('p', {}, h('b', {}, 'Same shapes. '), U.RULES.same), h('p', {}, h('b', {}, 'Same name. '), U.RULES.name), h('p', {}, h('b', {}, 'Still different? '), U.RULES.differ),
+    h('p', { class: 'muted' }, 'When you add a file, a layer is flagged as here already only when everything matches: name, system, parts, every shape, label and value.'));
+  sheet = openSheet({ title: sets.length ? `${sets.length} set${sets.length === 1 ? '' : 's'} of doubles` : 'Doubles', body: h('div', { id: 'dup-list' }, groups.length > 1 ? seasonsRow : null, rules, body,
+    h('p', { class: 'muted' }, 'A layer copied to another season on purpose shows up here too: leave it.')) });
+}
+
+/** A set of layers alone on the map, each one on or off, and what they hold side by side. Nothing in the workspace changes. */
+function compareLayers(ids) {
+  ids = ids.filter((id) => S().ws.fields[id]);
+  if (!ids.length) return;
+  closeLayerSheet();
+  document.getElementById('compare-bar')?.remove();
+  let on = new Set(ids);
+  const apply = () => { mapview.setOnly([...on]); bar.querySelectorAll('[data-cmp]').forEach((b) => b.setAttribute('aria-pressed', String(on.has(b.dataset.cmp)))); };
+  const end = (reopen) => { mapview.setOnly(null); bar.remove(); if (reopen) duplicatesSheet(); };
+  const bar = h('div', { class: 'comparebar', id: 'compare-bar', role: 'region', 'aria-label': 'Comparing layers' },
+    h('div', { class: 'cmphead' }, h('b', {}, `Comparing ${ids.length} layers`), h('span', { class: 'muted' }, 'Only these are on the map. Tap one to show or hide it.')),
+    h('div', { class: 'ptypes' }, ids.map((id) => h('button', { class: 'chip', 'data-cmp': id, title: M.groupOfField(S().ws, id)?.name || '', onclick: () => { if (on.has(id) && on.size > 1) on.delete(id); else on.add(id); apply(); } }, `${S().ws.fields[id].name} (${M.groupOfField(S().ws, id)?.name || ''})`))),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn small', id: 'compare-table', onclick: () => compareSheet(ids) }, 'Side by side…'),
+      h('button', { class: 'btn small', id: 'compare-back', onclick: () => end(true) }, 'Back to the doubles'),
+      h('button', { class: 'btn small primary', id: 'compare-done', onclick: () => end(false) }, 'Done: show everything')));
+  document.getElementById('mapwrap').append(bar);
+  apply();
+  const ex = mapview.fieldExtent(ids);
+  if (ex) mapview.fit(ex);
+}
+
+/** What each layer of the set holds, in columns: where they differ is marked; then shape by shape. */
+function compareSheet(ids) {
+  ids = ids.filter((id) => S().ws.fields[id]);
+  const c = U.compareLayers(S().ws, shapes, ids), ws = S().ws;
+  let onlyDiffer = false, sheet = null;
+  const MAX = 400;
+  const draw = () => {
+    const head = h('tr', {}, h('th', {}, ''), ids.map((id) => h('th', {}, ws.fields[id].name)));
+    const summary = h('table', { class: 'cmptable', id: 'compare-summary' }, h('thead', {}, head),
+      h('tbody', {}, c.rows.map((r) => h('tr', { class: r.differ ? 'differ' : '', 'data-row': r.key }, h('th', {}, `${r.differ ? '≠ ' : ''}${r.label}`), r.values.map((v) => h('td', {}, v))))));
+    const rows = c.shapes.filter((x) => !onlyDiffer || x.missing.some(Boolean) || new Set(x.label).size > 1 || new Set(x.attrs).size > 1);
+    const shapeTable = h('table', { class: 'cmptable', id: 'compare-shapes' },
+      h('thead', {}, h('tr', {}, h('th', {}, '#'), ids.map((id) => h('th', { colspan: 2 }, ws.fields[id].name))), h('tr', {}, h('th', {}, ''), ids.flatMap(() => [h('th', {}, 'Label'), h('th', {}, 'Values')]))),
+      h('tbody', {}, rows.slice(0, MAX).map((x, i) => {
+        const dl = new Set(x.label).size > 1, dv = new Set(x.attrs).size > 1;
+        return h('tr', { class: x.missing.some(Boolean) ? 'differ' : '' }, h('th', {}, String(i + 1)),
+          ids.flatMap((_, k) => x.missing[k] ? [h('td', { class: 'miss', colspan: 2 }, 'not in this layer')] : [h('td', { class: dl ? 'differ' : '' }, x.label[k] || '-'), h('td', { class: dv ? 'differ' : '' }, x.attrs[k] || '-')]));
+      })));
+    const d = c.differing;
+    const body = [
+      h('p', {}, d.labels + d.values + d.missing === 0 ? 'Shape by shape they hold the same labels and values.' : `Shape by shape: ${d.labels} label${d.labels === 1 ? '' : 's'} differ, ${d.values} shape${d.values === 1 ? '' : 's'} with other values, ${d.missing} shape${d.missing === 1 ? '' : 's'} not in every layer. Marked ≠ and in colour.`),
+      h('div', { class: 'tablewrap', 'data-own-touch': true }, summary),
+      h('div', { class: 'ptypes' }, h('button', { class: 'chip', id: 'compare-only-differ', 'aria-pressed': String(onlyDiffer), onclick: () => { onlyDiffer = !onlyDiffer; draw(); } }, 'Only shapes that differ')),
+      h('div', { class: 'tablewrap', 'data-own-touch': true }, shapeTable),
+      rows.length > MAX ? h('p', { class: 'muted' }, `The first ${MAX} of ${rows.length} shapes. Open a layer's Table for all of them.`) : null,
+      h('div', { class: 'row' }, ids.map((id) => h('button', { class: 'btn small', 'data-cmp-table': id, onclick: () => { sheet.close(); closeLayerSheet(); openTable(id); } }, `Table of ${ws.fields[id].name}`))),
+    ];
+    if (sheet) sheet.body.replaceChildren(...body); else { sheet = openSheet({ title: `Side by side: ${ids.length} layers`, body }); sheet.el.classList.add('wide'); }
+  };
+  draw();
 }
 
 /** What a point being drawn catches on. Kept in this browser. */
@@ -1903,6 +2017,7 @@ async function start() {
   backup.checkShared();
   backup.checkReconnect();
   backup.paintWhere();
+  backup.refreshFolder();
 }
 
 // A project sent from MGIS2X Manager with its "On map" button is added as a season.
@@ -1955,7 +2070,7 @@ const printer = setupPrint({ S, mapview, toast });
 const notes = setupNotes({ S, setWs, mapview, toast, ask, confirmSheet, tools: mapTools, latestSeasonId: () => M.latestSeason(S().ws)?.id });
 const shapeTools = setupShapeTools({ S, mapview, toast, ask, confirmSheet, tools: mapTools, shapes: () => shapes, updateLayer, toZone, fromZone });
 images.bind($('#panel'));
-const backup = setupBackup({ S, toast, confirmSheet, myName, ask, takeFields, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
+const backup = setupBackup({ S, toast, confirmSheet, myName, askName: async () => { const n = await nameSheet('Your name, for your own copy', myName()); if (!n) return null; savePref('me', n.trim()); return n.trim(); }, ask, takeFields, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
   prefs: () => { const sat = loadPref('satellite', null); return { theme: S().theme, size: S().size, motion: S().motion, ...(sat ? { satellite: { ...sat, key: '' } } : {}) }; },
   applyPrefs: (p) => {
     for (const k of ['theme', 'size', 'motion']) if (typeof p?.[k] === 'string') { store.set({ [k]: p[k] }); savePref(k, p[k]); }

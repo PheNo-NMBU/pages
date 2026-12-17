@@ -572,6 +572,21 @@ with server() as url, browser() as b:
             page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
             held = page.evaluate(SHARED_JSON)
             assert 'Auto saved' in [g['name'] for g in held['workspace']['workspace']['groups']], [g['name'] for g in held['workspace']['workspace']['groups']]
+            # each ortho says whether it lies in the sync folder; one that is not there goes in with "Add to the sync folder"
+            page.evaluate("window.planner.backup.refreshFolder()")
+            page.wait_for_function(f"{IMAGES}.find(r => r.name === {json.dumps(pick['name'])}) && window.planner.images.inFolder({IMAGES}.find(r => r.name === {json.dumps(pick['name'])})) === true")
+            page.evaluate(f"(async () => {{ const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test')).getDirectoryHandle('images'); await d.removeEntry({json.dumps(pick['name'])}); await window.planner.backup.refreshFolder(); }})()")
+            pid = page.evaluate(f"{IMAGES}.find(r => r.name === {json.dumps(pick['name'])}).id")
+            assert page.evaluate(f"window.planner.images.inFolder({IMAGES}.find(r => r.id === '{pid}'))") is False
+            P = panel(page, device)
+            page.wait_for_selector(f'{P} .pimg:has-text({json.dumps(pick["name"])}) .tag.notinfolder')
+            shot(page, f'{device}-not-in-folder')
+            close_sheets(page)
+            page.evaluate(f"window.planner.backup.addToFolder('{pid}')")
+            page.wait_for_selector('.toast >> text=is in the sync folder', timeout=60000)
+            lying = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const out = {}; const im = await d.getDirectoryHandle('images'); for await (const [m, fh] of im.entries()) if (fh.kind === 'file') out[m] = (await fh.getFile()).size; return out; })()")
+            assert lying.get(pick['name']) == pick['size'] and page.evaluate(f"window.planner.images.inFolder({IMAGES}.find(r => r.id === '{pid}'))") is True, lying
+            page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
             # a colleague saved something newer: nothing is overwritten until a choice is made
             page.evaluate(f"(async () => {{ const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const j = await {SHARED_JSON}; j.saved = new Date(Date.now() + 3600e3).toISOString(); j.workspace.workspace.groups.push({{ ...j.workspace.workspace.groups[0], id: 'g-theirs', name: 'Theirs' }}); const w = await (await d.getFileHandle('planner-backup.json')).createWritable(); await w.write(JSON.stringify(j)); await w.close(); }})()")
             page.evaluate("document.querySelector('#shared-status').textContent = ''")
@@ -601,8 +616,13 @@ with server() as url, browser() as b:
             page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
             # view mode: the master stays as it is, a change goes into a copy of one's own; the label at the top says which
             assert page.inner_text('#where-pill') == 'Editing master', page.inner_text('#where-pill')      # who shared it keeps the master
-            page.evaluate("localStorage.setItem('planner-mode', 'view'); window.planner.backup.paintWhere()")
+            page.evaluate("localStorage.setItem('planner-mode', 'view'); localStorage.setItem('planner-copyid', 'me'); window.planner.backup.paintWhere()")
             page.wait_for_function("document.querySelector('#where-pill').textContent === 'Master (view)'")
+            # a colleague starts a copy of their own on purpose from the label at the top
+            page.click('#where-pill')
+            page.wait_for_selector('.choice[data-key="start"]')
+            shot(page, f'{device}-start-copy')
+            close_sheets(page)
             page.evaluate("document.querySelector('#shared-status').textContent = ''")
             page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs(window.planner.M.addGroup(ws, 'Mine', 'g-mine')); })()")
             page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to your own copy')", timeout=60000)
@@ -617,6 +637,7 @@ with server() as url, browser() as b:
             page.wait_for_function("window.planner.store.get().ws.groups.some(g => g.name === 'Mine') && document.querySelector('#where-pill').textContent === 'My copy'")
             page.evaluate("window.planner.backup.copiesSheet()")
             page.wait_for_selector('[data-copy="me"]')
+            assert 'Start my own copy' in page.inner_text('#copies-how')
             close_sheets(page)
             # back to editing: the master is shown again, the copy stays
             page.click('#where-pill')

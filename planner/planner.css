@@ -81,6 +81,8 @@ input[type="color"] { width: calc(var(--ctl) * 1.2); height: calc(var(--ctl) * .
 
 /* trial builder */
 .tag { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); font-size: .78em; font-weight: 600; color: var(--muted); vertical-align: middle; }
+.tag.infolder { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.tag.notinfolder { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
 .sheet.wide { max-width: min(1280px, 100%); }
 @media (min-width: 700px) { .sheet.wide { width: calc(100% - var(--gap) * 4); height: 90dvh; max-height: 90dvh; } }
 .tb { display: grid; gap: calc(var(--gap) * 1.6); grid-template-columns: minmax(0, 1fr); align-items: start; }
@@ -486,3 +488,22 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 .pscope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 calc(var(--gap) * 1.4) 8px; }
 .chipselect { min-height: calc(var(--ctl) * .82); border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--fg); font: inherit; font-size: .93em; padding: 0 10px; max-width: 12em; }
 .chipselect.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); font-weight: 600; }
+
+/* layer names on the map */
+.fieldnames { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
+.fieldname { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 600 .85em/1.2 inherit; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--fg);
+  box-shadow: 0 2px 8px var(--shade); cursor: pointer; }
+.fieldname:hover, .fieldname[aria-pressed="true"] { border-color: var(--accent); outline: 2px solid var(--accent); }
+.fieldname:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* comparing a set of doubles */
+.comparebar { position: absolute; left: 50%; transform: translateX(-50%); top: var(--gap); z-index: 6; width: min(calc(100% - var(--gap) * 2 - 60px), 640px); display: grid; gap: 8px;
+  padding: 10px 12px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); border-left: 5px solid var(--accent); box-shadow: 0 8px 30px var(--shade); }
+.comparebar .cmphead { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.comparebar .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.cmptable { border-collapse: collapse; font-size: .9em; }
+.cmptable th, .cmptable td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; max-width: 320px; }
+.cmptable tr.differ > th:first-child, .cmptable td.differ { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.cmptable td.miss { color: var(--bad); font-style: italic; }
+.duprules { margin: 6px 0 10px; } .duprules p { margin: 6px 0; } .duprules summary { cursor: pointer; color: var(--accent); }

@@ -173,6 +173,43 @@ export function setupBackup(app) {
   const remember = (value) => dbPut('kv', { id: SHARED_KEY, value }).catch(() => {});
   const forget = () => dbDelete('kv', SHARED_KEY).catch(() => {});
 
+  // which pictures lie in images/ of the shared folder ('name|size'), so each ortho can say whether it is there
+  let folderFiles = null;
+  const fileKey = (name, size) => `${String(name).toLowerCase()}|${size}`;
+  async function refreshFolder() {
+    const sh = await shared();
+    let next = null;
+    try {
+      if (sh?.handle && (await sh.handle.queryPermission({ mode: 'read' })) === 'granted') {
+        next = new Set();
+        let im = null;
+        try { im = await sh.handle.getDirectoryHandle(B.IMAGE_DIR); } catch { /* no pictures there yet */ }
+        if (im) for await (const [n, e] of im.entries()) if (e.kind === 'file' && /\.tiff?$/i.test(n)) next.add(fileKey(n, (await e.getFile()).size));
+      }
+    } catch { next = null; }
+    folderFiles = next;
+    app.images.setFolder({ has: (r) => (folderFiles ? folderFiles.has(fileKey(r.name, r.size)) : null), add: addToFolder });
+  }
+  /** One picture into images/ of the shared folder: the full .tif and its light levels. */
+  async function addToFolder(id) {
+    const sh = await shared(), r = S().images.find((x) => x.id === id);
+    if (!sh?.handle || !r) { toast('There is no shared folder yet: share to one under Backup and restore.', 'warn'); return; }
+    if (!(await unlock(sh.handle, 'readwrite'))) { toast(`The folder "${sh.name}" may not be written to.`, 'bad'); return; }
+    if (!(await images.fileOf(id))) {
+      toast(`Only the light version of ${r.name} is in this browser. Choose its full .tif: it is then copied into the sync folder too.`, 'warn', true);
+      images.pick(id);
+      return;
+    }
+    const used = new Set();
+    try {
+      const out = await copyPictures(sh.handle, [{ file: `${B.IMAGE_DIR}/${B.freeFileName(used, r.name)}` }], [r], (t) => toast(t), true);
+      await refreshFolder();
+      if (out.skipped.length) return;
+      toast(`${r.name} is in the sync folder "${sh.name}": the full .tif and its light version.`, 'ok');
+      changed();
+    } catch (ex) { toast(`${r.name} could not be copied: ${ex.message}`, 'bad'); }
+  }
+
   /** The remembered folder, readable (or writable) now. Call from a tap or click: the browser may ask. */
   async function unlock(handle, mode) {
     try {
@@ -236,7 +273,19 @@ export function setupBackup(app) {
   const MODE_KEY = 'planner-mode', USERS_DIR = 'users';
   const mode = () => (localStorage.getItem(MODE_KEY) === 'edit' ? 'edit' : 'view');
   const meName = () => String(app.myName?.() || '').trim();
-  const copyName = () => `${(meName() || 'me').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60)}.json`;
+  // without a name, each browser gets a name of its own, so two colleagues without names never write the same file
+  const anonName = () => { let n = localStorage.getItem('planner-copyid'); if (!n) { n = `unnamed-${Math.random().toString(36).slice(2, 6)}`; localStorage.setItem('planner-copyid', n); } return n; };
+  const copyName = () => `${(meName() || anonName()).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60)}.json`;
+  /** Start a copy of one's own in users/ of the shared folder on purpose: asks the name first when none is set. */
+  async function startCopy() {
+    const sh = await shared();
+    if (!sh?.handle) { open(); return; }
+    if (!meName() && app.askName) { const n = await app.askName(); if (n === null) return; }
+    if (!(await unlock(sh.handle, 'readwrite'))) { toast(`The folder "${sh.name}" may not be written to.`, 'bad'); return; }
+    if (mode() === 'edit') setMode('view');
+    await saveCopy(sh);
+    toast(`Your own copy is ${USERS_DIR}/${copyName()} in "${sh.name}". Plan freely: the master is not changed, and an editor can take your layers into it.`, 'ok', true);
+  }
   async function copyFile(dir) {
     try { return await (await (await dir.getDirectoryHandle(USERS_DIR)).getFileHandle(copyName())).getFile(); } catch { return null; }
   }
@@ -254,7 +303,7 @@ export function setupBackup(app) {
       paintWhere();
     } catch (ex) {
       paintStatus(`Could not save your copy: ${ex.message}`, 'bad', [h('button', { class: 'btn small', id: 'shared-retry', onclick: () => syncNow(true) }, 'Try again')]);
-    } finally { writing = false; }
+    } finally { writing = false; refreshFolder(); }
   }
   /** Show the master; a copy of your own stays where it is, to come back to. */
   async function viewMaster() {
@@ -300,6 +349,8 @@ export function setupBackup(app) {
     const when = (t) => (t ? new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
     const sheet = openSheet({ title: 'Copies of colleagues', body: [
       h('p', { class: 'muted' }, list.length ? `Each person who changes something while viewing has a copy in ${USERS_DIR}/. Open one to take fields from it into the master${mode() === 'edit' ? '' : ' (in editor mode)'}.` : 'Nobody has a copy of their own yet.'),
+      h('p', { class: 'muted', id: 'copies-how' }, `How a colleague makes one: open this shared folder (Add, Backup and restore, Open a shared folder), set their name in Settings, then tap the label at the top and choose Start my own copy. Any change they make while viewing the master also starts it. It is saved as ${USERS_DIR}/<their name>.json and shows up here.`),
+      ...(mode() === 'view' && !list.some((c) => c.mine) ? [h('button', { class: 'btn', id: 'copies-start', onclick: () => { sheet.close(); startCopy(); } }, 'Start my own copy')] : []),
       ...list.map((c) => h('button', { class: 'choice', 'data-copy': c.name, onclick: () => { sheet.close(); takeSheet(c); } },
         h('span', {}, h('div', {}, `${c.name}${c.mine ? ' (you)' : ''}`), h('div', { class: 'sub' }, `Saved ${when(c.parsed.saved)} · ${Object.keys(c.parsed.workspace.fields).length} layers`))))] });
   }
@@ -340,6 +391,7 @@ export function setupBackup(app) {
     whereBtn.title = tip;
     whereBtn.setAttribute('aria-label', tip);
     whereBtn.dataset.kind = kind;
+    refreshFolder();
   }
   async function whereMenu() {
     const sh = await shared(), m = mode();
@@ -349,6 +401,7 @@ export function setupBackup(app) {
       { head: m === 'edit' ? 'Editor mode: changes go into the master' : sh.view === 'copy' ? 'View mode: you see your own copy' : 'View mode: you see the master' },
       ...(m === 'view' && sh.view === 'copy' ? [{ key: 'master', icon: 'open', label: 'View the master', sub: 'Your copy is kept; come back to it with Open my copy' }] : []),
       ...(m === 'view' && sh.view !== 'copy' && has ? [{ key: 'mine', icon: 'open', label: 'Open my copy', sub: `${USERS_DIR}/${copyName()}` }] : []),
+      ...(m === 'view' && sh.view !== 'copy' && !has ? [{ key: 'start', icon: 'pencil', label: 'Start my own copy…', sub: `To plan without changing the master: saved as ${USERS_DIR}/${meName() ? copyName() : '<your name>.json'}, and colleagues see it under Copies of colleagues` }] : []),
       m === 'edit' ? { key: 'view', label: 'Back to view mode', sub: 'Changes then go into a copy of your own' } : { key: 'edit', icon: 'pencil', label: 'Edit the master…', sub: 'Changes are saved into the master that everyone sees' },
       { key: 'copies', label: 'Copies of colleagues…', sub: 'Take fields from a copy into the master' },
       { key: 'versions', label: 'Earlier versions…', sub: 'Dated copies of the master' },
@@ -356,6 +409,7 @@ export function setupBackup(app) {
     ]);
     if (key === 'master') viewMaster();
     else if (key === 'mine') openMyCopy();
+    else if (key === 'start') startCopy();
     else if (key === 'edit' || key === 'view') setMode(key);
     else if (key === 'copies') copiesSheet();
     else if (key === 'versions') versionsSheet();
@@ -536,7 +590,7 @@ export function setupBackup(app) {
       paintStatus(`Saved to the shared folder "${sh.name}" at ${new Date(data.saved).toLocaleTimeString()}${r.skipped.length ? `; not copied: ${r.skipped.join(', ')}` : ''}.${lightOnly}`, r.skipped.length || lightOnly ? 'warn' : 'ok');
     } catch (ex) {
       paintStatus(`Could not save to the shared folder: ${ex.message}`, 'bad', [h('button', { class: 'btn small', id: 'shared-retry', onclick: () => syncNow(true) }, 'Try again')]);
-    } finally { writing = false; }
+    } finally { writing = false; refreshFolder(); }
   }
   /** Now and then: say when a colleague saved something newer in the shared folder. */
   async function watchShared() {
@@ -557,6 +611,7 @@ export function setupBackup(app) {
     } catch { /* the folder is not there just now */ }
   }
   setInterval(watchShared, 60000);
+  setInterval(refreshFolder, 60000);
 
   /** At the start: say so when the shared folder holds something newer. Nothing is asked and nothing is changed. */
   async function checkShared() {
@@ -847,5 +902,5 @@ export function setupBackup(app) {
     return sheet;
   }
 
-  return { paintWhere, setMode, mode, viewMaster, openMyCopy, copiesSheet, reconnect, checkReconnect, versionsSheet, lookForPictures, changed, syncNow, open, restore, restoreChosen, saveZip, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
+  return { startCopy, refreshFolder, addToFolder, paintWhere, setMode, mode, viewMaster, openMyCopy, copiesSheet, reconnect, checkReconnect, versionsSheet, lookForPictures, changed, syncNow, open, restore, restoreChosen, saveZip, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
 }
