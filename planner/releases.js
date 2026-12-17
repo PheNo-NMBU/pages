@@ -7,6 +7,9 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.53.1', date: '2026-12-17T09:15:00Z', items: [
+    { text: 'A pasted satellite tile address with a space around it now works; a space or a <placeholder> inside it is named.', guide: '' },
+  ] },
   { version: '0.53.0', date: '2026-12-16T16:00:00Z', items: [
     { text: 'Soft grey: a calm middle theme between Day and Night, easier on the eyes in long sessions. Pick it in Settings.', guide: 'tidy' },
   ] },

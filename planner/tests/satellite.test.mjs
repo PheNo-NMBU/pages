@@ -22,6 +22,16 @@ test('a satellite source becomes a background only when it is complete', () => {
   assert.match(satelliteProblem({ preset: 'nope' }), /Choose/);
 });
 
+test('a pasted tile address is forgiven its outer spaces and told what is wrong inside', () => {
+  const planet = 'https://tiles.planet.com/basemaps/v1/planet-tiles/global_monthly_2026_10_mosaic/gmap/{z}/{x}/{y}.png?api_key={key}';
+  assert.equal(satelliteProblem({ preset: 'custom_xyz', url: `  ${planet}\n`, key: 'PL' }), '');
+  assert.ok(satelliteBackground({ preset: 'custom_xyz', url: ` ${planet} `, key: 'PL' }).url.endsWith('?api_key=PL'));
+  assert.match(satelliteProblem({ preset: 'custom_xyz', url: '' }), /Paste/);
+  assert.match(satelliteProblem({ preset: 'custom_xyz', url: planet.replace('global_monthly_2026_10_mosaic', '<mosaic name>'), key: 'PL' }), /< >/);
+  assert.match(satelliteProblem({ preset: 'custom_xyz', url: planet.replace('gmap', 'g map'), key: 'PL' }), /space/);
+  assert.match(satelliteProblem({ preset: 'custom_xyz', url: 'tiles.planet.com/{z}/{x}/{y}.png' }), /https:\/\//);
+});
+
 test('the background list gains and loses the satellite entry', () => {
   const base = [{ id: 'topo', name: 'Topographic' }];
   const on = withSatellite(base, { preset: 'esri' });

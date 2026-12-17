@@ -25,8 +25,13 @@ export function satelliteProblem(pref) {
   const p = SAT_PRESETS.find((x) => x.id === pref?.preset);
   if (!p) return 'Choose a source.';
   if (p.id === 'none') return '';
-  const url = (p.custom ? pref.url : p.url) || '', key = String(pref.key || '').trim();
-  if (!/^https:\/\/[^\s/]+\/?\S*$/i.test(url)) return 'The address must start with https://';
+  const url = String((p.custom ? pref.url : p.url) || '').trim(), key = String(pref.key || '').trim();
+  if (!url) return 'Paste the address of the source.';
+  if (/^http:\/\//i.test(url)) return 'The address must start with https://, not http://';
+  if (!/^https:\/\//i.test(url)) return 'The address must start with https://';
+  if (/[<>]/.test(url)) return 'Replace the part in < > (for example <mosaic name>) with the real name, without the < >.';
+  if (/\s/.test(url)) return 'The address has a space in it. Remove it, or replace the words that are not part of the address.';
+  if (!/^https:\/\/[^/]+/i.test(url)) return 'The address needs a site name after https://';
   if (p.kind === 'xyz' && !['{z}', '{x}', '{y}'].every((t) => url.includes(t))) return 'A tile address needs {z}, {x} and {y}.';
   if (p.kind === 'wms' && !String((p.custom ? pref.layers : pref.layers || p.layers) || '').trim()) return 'Give the name of the layer.';
   if (url.includes('{key}') && !key) return `${p.keyName || 'A key'} is needed for this source.`;
