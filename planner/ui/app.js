@@ -1434,6 +1434,7 @@ function duplicatesSheet() {
     h('p', { class: 'muted' }, 'When you add a file, a layer is flagged as here already only when everything matches: name, system, parts, every shape, label and value.'));
   sheet = openSheet({ title: sets.length ? `${sets.length} set${sets.length === 1 ? '' : 's'} of doubles` : 'Doubles', body: h('div', { id: 'dup-list' }, groups.length > 1 ? seasonsRow : null, rules, body,
     h('p', { class: 'muted' }, 'A layer copied to another season on purpose shows up here too: leave it.')) });
+  sheet.el.classList.add('roomy');
 }
 
 /** A set of layers alone on the map, each one on or off, and what they hold side by side. Nothing in the workspace changes. */
@@ -1485,7 +1486,7 @@ function compareSheet(ids) {
       rows.length > MAX ? h('p', { class: 'muted' }, `The first ${MAX} of ${rows.length} shapes. Open a layer's Table for all of them.`) : null,
       h('div', { class: 'row' }, ids.map((id) => h('button', { class: 'btn small', 'data-cmp-table': id, onclick: () => { sheet.close(); closeLayerSheet(); openTable(id); } }, `Table of ${ws.fields[id].name}`))),
     ];
-    if (sheet) sheet.body.replaceChildren(...body); else { sheet = openSheet({ title: `Side by side: ${ids.length} layers`, body }); sheet.el.classList.add('wide'); }
+    if (sheet) sheet.body.replaceChildren(...body); else { sheet = openSheet({ title: `Side by side: ${ids.length} layers`, body }); sheet.el.classList.add('roomy'); }
   };
   draw();
 }

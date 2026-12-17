@@ -1318,6 +1318,9 @@ with server() as url, browser() as b:
         assert pair.count() == 1 and 'Old plots' in pair.inner_text() and 'different names' in pair.inner_text(), page.inner_text('#dup-list')
         page.wait_for_timeout(300)
         shot(page, f'{device}-doubles')
+        # the doubles take the room they need: the whole width on a phone, wide on a computer
+        w, vw = page.evaluate("[document.querySelector('.sheet.roomy').getBoundingClientRect().width, innerWidth]")
+        assert w >= min(vw - 2, 900) or (vw >= 700 and w >= vw - 120), (w, vw)
         # the rules are explained; a season can be left out
         page.click('#dup-rules summary')
         assert 'centimetre' in page.inner_text('#dup-rules') and 'labels' in page.inner_text('#dup-rules')

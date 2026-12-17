@@ -7,6 +7,9 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.57.0', date: '2026-12-17T13:00:00Z', items: [
+    { text: 'Doubles and Side by side use the whole width on a phone and a wide window on a computer.', guide: '' },
+  ] },
   { version: '0.56.0', date: '2026-12-17T12:30:00Z', items: [
     { text: 'How many plots fit: a rectangle from three taps, with plots lined up against either side.', guide: '' },
     { text: 'Measure marks stay after Done, points too; tap one for its numbers and Copy. Coordinates keep marking until Done.', guide: '' },

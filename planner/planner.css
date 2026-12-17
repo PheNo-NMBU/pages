@@ -526,3 +526,14 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 .ptypes.imgby { align-items: center; gap: 4px; }
 .ptypes.imgby .iconbtn[aria-pressed="true"], .secbtns .iconbtn[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 8px; }
 .imgsep { width: 1px; align-self: stretch; background: var(--line); margin: 4px 6px; }
+
+/* a roomy sheet: wide on a computer, the whole width and nearly the whole height on a phone; its body scrolls */
+.sheet.roomy { max-width: min(1100px, 100%); max-height: 96dvh; }
+@media (min-width: 700px) { .sheet.roomy { width: calc(100% - var(--gap) * 4); max-height: 90dvh; } }
+@media (max-width: 559px) {
+  .sheet.roomy .sheet-body { padding-left: var(--gap); padding-right: var(--gap); }
+  .duprow { flex-wrap: wrap; }
+  .duprow .dupname { flex: 1 1 100%; }
+  .duprow .btn { flex: 1 1 0; }
+  .dupset .row { flex-wrap: wrap; } .dupset .row .btn { flex: 1 1 auto; }
+}
