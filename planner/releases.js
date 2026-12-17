@@ -7,6 +7,10 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.54.0', date: '2026-12-17T09:00:00Z', items: [
+    { text: 'Choosing an ortho again matches it by name, size and content. A new file date after syncing no longer makes it a different file.', guide: '' },
+    { text: 'Adding the full .tif of a light ortho turns it into the full one in place. The shared folder then gets the .tif too.', guide: '' },
+  ] },
   { version: '0.53.0', date: '2026-12-16T16:00:00Z', items: [
     { text: 'Soft grey: a calm middle theme between Day and Night, easier on the eyes in long sessions. Pick it in Settings.', guide: 'tidy' },
   ] },

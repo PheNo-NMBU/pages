@@ -299,10 +299,13 @@ with server() as url, browser() as b:
         fc.value.set_files(fx('wgs84-utm.tif'))
         page.wait_for_selector('.toast.bad >> text=not the file')
         page.click('.toast.bad .iconbtn')
+        st = os.stat(copy)                                # synced to another computer: the date changed, the file did not
+        os.utime(copy, (st.st_atime, st.st_mtime - 3 * 86400))
         with page.expect_file_chooser() as fc:
             page.click(f'{row} [data-act="i-file"]')
         fc.value.set_files(copy)
         page.wait_for_selector('.toast >> text=is known: shown at once')
+        os.utime(copy, (st.st_atime, st.st_mtime))         # as it was: the user's files are not changed
         assert status(page, 'Field A') == 'ready' and page.locator('.sheet #prepare-status').count() == 0
         close_sheets(page)
         with page.expect_file_chooser() as fc:
@@ -738,6 +741,23 @@ with server() as url, browser() as b:
             with zipfile.ZipFile(zl) as z:
                 names = z.namelist()
             assert not any(n.lower().endswith(('.tif', '.tiff')) for n in names) and sum(n.endswith('/meta.json') for n in names) == len(prepared), names
+            # the full .tif, synced with a new date, turns a light picture into the full one in place: same entry, same order
+            close_sheets(p5)
+            on_disk = set(os.listdir(os.path.join(unpacked, 'images')))
+            was = p5.evaluate(f"(() => {{ const r = {IMAGES}.find(r => r.light && {json.dumps(sorted(on_disk))}.includes(r.name)) || {IMAGES}.find(r => r.light); return [r.id, r.name, r.order]; }})()")
+            src = os.path.join(unpacked, 'images', was[1])
+            if not os.path.exists(src):
+                src = os.path.join(tmp, was[1])
+            if os.path.exists(src):
+                synced = os.path.join(tmp, f'synced-{device}', was[1])
+                os.makedirs(os.path.dirname(synced), exist_ok=True)
+                shutil.copyfile(src, synced)
+                os.utime(synced, (1_760_000_000, 1_760_000_000))
+                p5.set_input_files('#file-images', synced)
+                p5.wait_for_function(f"(() => {{ const r = {IMAGES}.find(r => r.id === '{was[0]}'); return r && !r.light && r.status === 'ready'; }})()", timeout=120000)
+                assert p5.evaluate(f"[{IMAGES}.filter(r => r.name === {json.dumps(was[1])}).length, {IMAGES}.find(r => r.id === '{was[0]}').order]") == [1, was[2]]
+            else:
+                print('no .tif next to the light backup to test with:', src, flush=True)
             ctx5.close()
 
         # names that start with a date: the list goes by season, with a switch for each season

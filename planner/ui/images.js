@@ -12,7 +12,7 @@ import { TiffError, openTiff } from '../tiff.js';
 import { fileReader } from '../blocks.js';
 import { planLevels } from '../pyramid.js';
 import { conversionName, datumOf, transformer, zoneFor, zoneName } from '../crs.js';
-import { canRemember, copyImage, findSource, fingerprint, importLevels, keepStorage, keptCopy, keptLevels, keptVersion, listImages, openTiles, prepareImage, removeCopy,
+import { canRemember, contentPrint, copyImage, findSource, fingerprint, sameFile, importLevels, keepStorage, keptCopy, keptLevels, keptVersion, listImages, openTiles, prepareImage, removeCopy,
   removeImage, saveImage, moved, sortedImages, storageEstimate, unlockSource } from '../imagestore.js';
 
 const BYTES_PER_PIXEL = 0.5;      // measured size of a kept small level, per pixel of it
@@ -97,12 +97,22 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   const laterHint = (handle) => (handle ? '' : ' The next time you open this page, choose the file again, or use "Keep a copy in this browser" in its menu.');
 
   async function addOne(file, handle, forId, note = toast, where = '') {
-    const id = await fingerprint(file);
-    if (forId && id !== forId) { toast(`${file.name} is not the file this entry was made from (name, size, date or content differ).`, 'bad'); return; }
+    let id = await fingerprint(file);
+    const print = await contentPrint(file);
+    // the date of a file changes when it is synced or copied: the same name, size and content is the same picture
+    if (forId && id !== forId) {
+      if (!(await sameFile(find(forId), file, print))) { toast(`${file.name} is not the file this entry was made from (name, size or content differ).`, 'bad'); return; }
+      id = forId;
+    } else if (!find(id)) {
+      // the full file of a light picture takes its place, with its season, order and opacity
+      const nm = file.name.toLowerCase();
+      const same = S().images.find((r) => !r.preview && r.print === print) || S().images.find((r) => r.light && !r.print && r.size === file.size && String(r.name).toLowerCase() === nm);
+      if (same) id = same.id;
+    }
     const known = find(id), kept = await keptVersion(id);
     if (known && kept === 2) {
       await show(id, file);
-      await setImage(id, { visible: true, status: 'ready', old: false, light: false, ...(handle ? { handle } : {}), ...(where ? { where } : {}) });
+      await setImage(id, { visible: true, status: 'ready', old: false, light: false, lastModified: file.lastModified, print, ...(handle ? { handle } : {}), ...(where ? { where } : {}) });
       note(`${file.name} is ${known.light ? 'now shown at full quality' : 'known: shown at once'}.`);
       setTimeout(() => mapview.fit(mapview.imageExtent(id)), 60);
       return;
@@ -119,7 +129,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     const finish = async (done) => {
       const order = Math.min(0, ...S().images.map((r) => r.order ?? 0)) - 1;
       const copy = await keptCopy(id);
-      const rec = { ...(known || { added: new Date().toISOString(), opacity: 100, order }), id, v: 2, name: file.name, size: file.size, lastModified: file.lastModified,
+      const rec = { ...(known || { added: new Date().toISOString(), opacity: 100, order }), id, v: 2, name: file.name, size: file.size, lastModified: file.lastModified, print,
         width: done.width, height: done.height, geo: { ...done.geo, epsg, epsgInFile: tiff.geo.epsg }, bytes: done.bytes, ms: done.ms, packing: tiff.compression,
         tiled: tiff.tiled, inFile: done.inFile, made: done.made, kept: !!copy, notes: done.notes, status: 'ready', visible: true, old: false, handle: handle || known?.handle || null,
         where: where || (file.webkitRelativePath ? file.webkitRelativePath : '') || (known?.light ? '' : known?.where) || '' };

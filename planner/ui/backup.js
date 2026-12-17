@@ -139,9 +139,9 @@ export function setupBackup(app) {
    * @param fresh true: a file of the same name and size that lies there already is left as it is
    */
   async function copyPictures(dir, list, recs, say, fresh = false) {
-    const skipped = [];
+    const skipped = [], lightOnly = [];
     let copied = 0, same = 0;
-    if (!recs.length) return { copied, skipped, same };
+    if (!recs.length) return { copied, skipped, same, lightOnly };
     const imgDir = await dir.getDirectoryHandle(B.IMAGE_DIR, { create: true });
     for (let i = 0; i < recs.length; i++) {
       const target = list[i].file.split('/').pop();
@@ -150,7 +150,7 @@ export function setupBackup(app) {
       }
       await copyLevels(imgDir, target, recs[i], fresh);
       const file = await images.fileOf(recs[i].id);
-      if (!file) { if (!recs[i].light) skipped.push(recs[i].name); continue; }     // a light picture: its levels went along, the .tif lies there from another computer
+      if (!file) { (recs[i].light ? lightOnly : skipped).push(recs[i].name); continue; }     // a light picture: its levels went along, but its .tif is not in the folder
       const w = await (await imgDir.getFileHandle(target, { create: true })).createWritable();
       const reader = file.stream().getReader();
       let done = 0, last = 0;
@@ -164,7 +164,7 @@ export function setupBackup(app) {
         await w.close(); copied++;
       } catch (ex) { try { await w.abort(); } catch { /* nothing to undo */ } skipped.push(recs[i].name); toast(`${recs[i].name} could not be copied: ${ex.message}`, 'bad'); }
     }
-    return { copied, skipped, same };
+    return { copied, skipped, same, lightOnly };
   }
 
   // ---- one folder shared with colleagues (a synced OneDrive or Teams folder) -----------------------------------
@@ -532,7 +532,8 @@ export function setupBackup(app) {
       await writeText(sh.handle, B.BACKUP_FILE, content);
       await snapshot(sh.handle, content);
       await remember({ ...sh, saved: data.saved });
-      paintStatus(`Saved to the shared folder "${sh.name}" at ${new Date(data.saved).toLocaleTimeString()}${r.skipped.length ? `; not copied: ${r.skipped.join(', ')}` : ''}.`, r.skipped.length ? 'warn' : 'ok');
+      const lightOnly = r.lightOnly.length ? ` Only light here, the full .tif is not in the folder: ${r.lightOnly.join(', ')}. Add the .tif files with Add, Orthomosaics to copy them in.` : '';
+      paintStatus(`Saved to the shared folder "${sh.name}" at ${new Date(data.saved).toLocaleTimeString()}${r.skipped.length ? `; not copied: ${r.skipped.join(', ')}` : ''}.${lightOnly}`, r.skipped.length || lightOnly ? 'warn' : 'ok');
     } catch (ex) {
       paintStatus(`Could not save to the shared folder: ${ex.message}`, 'bad', [h('button', { class: 'btn small', id: 'shared-retry', onclick: () => syncNow(true) }, 'Try again')]);
     } finally { writing = false; }
