@@ -36,3 +36,13 @@ test('the log keeps who and when, and one line for a quick repeat', () => {
   assert.equal(linesAbout(ws, 'Oats')[0].by, 'Per');
   assert.match(logCsv(ws), /^when,who,what\n2026-12-16 10:00,Kari,"Changed ""Oats"""/);
 });
+
+test('contentChanged: a colour or value counts, showing and hiding does not', async () => {
+  const { contentChanged } = await import('../history.js');
+  const ws = { background: 'topo', log: [], groups: [{ id: 'g', name: 'A', visible: true, types: { plots: true }, style: { color: '#111' }, fields: ['f'] }], fields: { f: { id: 'f', name: 'F', visible: true, layers: [] } } };
+  assert.equal(contentChanged(ws, { ...ws, background: 'satellite', log: [{ what: 'x' }] }), false);
+  assert.equal(contentChanged(ws, { ...ws, groups: [{ ...ws.groups[0], visible: false, types: { plots: false } }] }), false);
+  assert.equal(contentChanged(ws, { ...ws, fields: { f: { ...ws.fields.f, visible: false, off: [1] } } }), false);
+  assert.equal(contentChanged(ws, { ...ws, groups: [{ ...ws.groups[0], style: { color: '#222' } }] }), true);
+  assert.equal(contentChanged(ws, { ...ws, fields: { f: { ...ws.fields.f, category: 'x' } } }), true);
+});

@@ -294,14 +294,15 @@ export function setupBackup(app) {
   }
   /** A viewer's change: everything is written to users/<name>.json; the master is not touched. */
   async function saveCopy(sh) {
-    if (writing) return;
+    if (writing) { lastChange = Date.now(); return; }
     writing = true;
+    const started = Date.now();
     try {
       paintStatus(`Saving to your own copy in "${sh.name}"…`);
       const content = await text(() => {}), data = JSON.parse(content);
       await copyPictures(sh.handle, data.images, sorted(), () => {}, true);      // a picture added by a viewer lies by the others
       await writeText(await sh.handle.getDirectoryHandle(USERS_DIR, { create: true }), copyName(), content);
-      app.onSaved?.(data.saved);
+      setTimeout(() => afterWrite(started));
       await remember({ ...sh, view: 'copy', copySaved: data.saved });
       paintStatus(`Saved to your own copy (${USERS_DIR}/${copyName()}) at ${new Date(data.saved).toLocaleTimeString()}. The master is unchanged.`, 'ok');
       paintWhere();
@@ -542,7 +543,9 @@ export function setupBackup(app) {
   // ---- auto-save: every change made here goes into the shared folder a few seconds later ----------------------
   // Before writing, the folder is read: when a colleague saved there after the version this page has, nothing is
   // overwritten; the user chooses between taking their version and putting this one over it.
-  let restoring = false, timer = 0, writing = false, stopped = '';
+  let restoring = false, timer = 0, writing = false, stopped = '', lastChange = 0;
+  // a change made while a save runs is not in what that save wrote: it is saved once that save is done
+  const afterWrite = (started) => { if (lastChange > started) changed(); else app.onSaved?.(); };
   const status = h('div', { class: 'sharedstatus', id: 'shared-status', hidden: true, role: 'status' });
   document.body.append(status);
   function paintStatus(text, kind = '', buttons = []) {
@@ -556,12 +559,14 @@ export function setupBackup(app) {
   function changed(byPictures = false) {
     // pictures listed by a restore are not a change; a change by the person always counts, even just after one
     if ((byPictures && restoring) || !canFolder()) return;
+    lastChange = Date.now();
     clearTimeout(timer);
     timer = setTimeout(() => { syncNow(false); }, 4000);
   }
   async function syncNow(fromTap) {
     const sh = await shared();
-    if (!sh?.handle || writing) return;
+    if (!sh?.handle) return;
+    if (writing) { lastChange = Date.now(); return; }      // saved again as soon as the save that runs now is done
     if (stopped && !fromTap) return;
     let ok = false;
     try { ok = (await sh.handle.queryPermission({ mode: 'readwrite' })) === 'granted' || (fromTap && (await sh.handle.requestPermission({ mode: 'readwrite' })) === 'granted'); } catch { ok = false; }
@@ -571,6 +576,7 @@ export function setupBackup(app) {
     }
     if (mode() === 'view') { await saveCopy(sh); return; }
     writing = true;
+    const started = Date.now();
     try {
       const there = await savedIn(sh.handle);
       if (there && B.newerThan(there, sh.saved) && fromTap !== 'mine') {
@@ -588,7 +594,7 @@ export function setupBackup(app) {
       const content = await text(() => {}), data = JSON.parse(content);
       const r = await copyPictures(sh.handle, data.images, sorted(), () => {}, true);
       await writeText(sh.handle, B.BACKUP_FILE, content);
-      app.onSaved?.(data.saved);
+      setTimeout(() => afterWrite(started));
       await snapshot(sh.handle, content);
       await remember({ ...sh, saved: data.saved });
       const lightOnly = r.lightOnly.length ? ` Only light here, the full .tif is not in the folder: ${r.lightOnly.join(', ')}. Add the .tif files with Add, Orthomosaics to copy them in.` : '';

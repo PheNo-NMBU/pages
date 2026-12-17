@@ -572,6 +572,17 @@ with server() as url, browser() as b:
             page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
             held = page.evaluate(SHARED_JSON)
             assert 'Auto saved' in [g['name'] for g in held['workspace']['workspace']['groups']], [g['name'] for g in held['workspace']['workspace']['groups']]
+            # a change the log does not name (a colour) is saved into the master too; showing and hiding is not
+            page.evaluate("document.querySelector('#shared-status').textContent = ''")
+            page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs({ ...ws, groups: ws.groups.map((g) => g.id === 'g-auto' ? { ...g, style: { ...g.style, color: '#123456' } } : g) }, { style: true }); })()")
+            page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
+            assert [g for g in page.evaluate(SHARED_JSON)['workspace']['workspace']['groups'] if g['id'] == 'g-auto'][0]['style']['color'] == '#123456'
+            assert page.evaluate("!localStorage.getItem('planner-unsaved')"), 'saved means not unsaved'
+            page.evaluate("document.querySelector('#shared-status').textContent = ''")
+            page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs({ ...ws, groups: ws.groups.map((g) => g.id === 'g-auto' ? { ...g, visible: false } : g) }); })()")
+            page.wait_for_timeout(5500)
+            assert page.evaluate("document.querySelector('#shared-status').textContent") == '', 'hiding a season is not saved'
+            page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs({ ...ws, groups: ws.groups.map((g) => g.id === 'g-auto' ? { ...g, visible: true } : g) }); })()")
             # each ortho says whether it lies in the sync folder; one that is not there goes in with "Add to the sync folder"
             page.evaluate("window.planner.backup.refreshFolder()")
             page.wait_for_function(f"{IMAGES}.find(r => r.name === {json.dumps(pick['name'])}) && window.planner.images.inFolder({IMAGES}.find(r => r.name === {json.dumps(pick['name'])})) === true")

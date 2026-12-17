@@ -45,6 +45,18 @@ export function describeChange(prev, next) {
   return [...new Set(out)];
 }
 
+// what only changes how things look on this screen: never a reason to save into the shared folder
+const VIEW_ONLY = { ws: ['log', 'background', 'guidesOff'], group: ['visible', 'types'], field: ['visible', 'off'] };
+const omit = (o, keys) => { if (!o || typeof o !== 'object') return o; const out = { ...o }; for (const k of keys) delete out[k]; return out; };
+const content = (ws) => JSON.stringify({ ...omit(ws, VIEW_ONLY.ws), groups: (ws.groups || []).map((g) => omit(g, VIEW_ONLY.group)),
+  fields: Object.fromEntries(Object.entries(ws.fields || {}).map(([id, f]) => [id, omit(f, VIEW_ONLY.field)])) });
+
+/** True when something worth keeping changed (a style, a category, a value), not only what is shown or hidden. */
+export function contentChanged(prev, next) {
+  if (!prev || !next || prev === next) return false;
+  return content(prev) !== content(next);
+}
+
 /**
  * The workspace with these lines written down.
  * @param who the name of the person, or '' @param when Date

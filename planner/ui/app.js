@@ -259,6 +259,7 @@ const myName = () => String(loadPref('me', '') || '');
 function setWs(ws, { style = false, force = false } = {}) {
   const hit = force ? '' : M.protectedChange(S().ws, ws);
   if (hit) { tellProtected(hit); return false; }
+  const kept = !force && H.contentChanged(S().ws, ws);
   if (!force && S().ready) {        // opening a file or a backup is not a change by this person
     const lines = H.describeChange(S().ws, ws);
     lastLines = lines;
@@ -271,7 +272,9 @@ function setWs(ws, { style = false, force = false } = {}) {
     const what = force ? (lastLines.length ? lastLines.join('; ') : 'Opened a file or a backup') : lastLines.join('; ');
     if (force || lastLines.length) { timeline = TL.addStep(timeline, snapshot(), what); paintUndo(); }
   }
-  if (!force && lastLines.length) { onSharedChange?.(); markUnsaved(); }      // a change made here goes into the shared folder too
+  // a change made here goes into the shared folder too: anything worth keeping, not only what the log names
+  // (a style, a category or a moved shape changes the master as much); showing and hiding stays on this screen
+  if (!force && (lastLines.length || (S().ready && kept))) contentChange();
   lastLines = [];
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => dbPut('kv', { id: 'workspace', value: S().ws }).catch(() => toast('Could not save the workspace in this browser.', 'bad')), 400);
@@ -472,6 +475,8 @@ async function saveWorkspace() {
 const UNSAVED_KEY = 'planner-unsaved';
 let unsavedTimer = 0;
 const unsavedSince = () => Number(localStorage.getItem(UNSAVED_KEY) || 0);
+/** Something worth keeping changed: save it into the shared folder soon, and show it as unsaved until then. */
+function contentChange() { onSharedChange?.(); markUnsaved(); }
 function markUnsaved() {
   if (!unsavedSince()) localStorage.setItem(UNSAVED_KEY, String(Date.now()));
   clearTimeout(unsavedTimer);
@@ -1136,6 +1141,7 @@ function updateLayer(fieldId, n, { features, columns }) {
   mapview.dropField(fieldId);
   store.set({ shapesVersion: S().shapesVersion + 1 });
   setWs({ ...S().ws, fields: { ...S().ws.fields, [fieldId]: { ...S().ws.fields[fieldId], layers } } }, { style: true });
+  contentChange();       // shapes and values live outside the workspace: their change is said here
   return true;
 }
 const setLayerStyle = (fieldId, patch) => setWs(L.setLayerStyle(S().ws, fieldId, patch), { style: true });

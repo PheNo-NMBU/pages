@@ -7,6 +7,10 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.59.0', date: '2026-12-17T14:45:00Z', items: [
+    { text: 'Fixed: in editor mode, table values, moved shapes, colours and categories are now saved into the master too.', guide: '' },
+    { text: 'A change made while a save runs is saved right after it, and Unsaved stays until it is.', guide: '' },
+  ] },
   { version: '0.58.0', date: '2026-12-17T14:30:00Z', items: [
     { text: 'Ticking rows in a table marks them on the map, and tapping shapes on the map picks their rows. Shift or Ctrl adds more.', guide: '' },
     { text: 'The table shows the middle, size and corners of the marked shape, with Copy and Copy the points.', guide: '' },
