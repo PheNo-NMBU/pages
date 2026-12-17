@@ -24,6 +24,7 @@ export function formFromDesign(design) {
     runIn: valuesToText(p.irrigation_pre_bed_start), runOut: valuesToText(p.irrigation_pre_bed_end), lane: valuesToText(p.irrigation_distance_to_swath),
     rowsPerBlock: d.rows_per_block ? String(d.rows_per_block) : '', blockGap: d.block_gap ? valuesToText(d.block_gap) : '',
     numbering: { ...d.numbering, first: String(d.numbering.first), step: String(d.numbering.step) },
+    gcp: !!d.gcp, gcpDistance: valuesToText(d.gcp ? d.gcp.distance : 2), gcpSpacing: d.gcp?.spacing ? valuesToText(d.gcp.spacing) : '',
   };
 }
 
@@ -40,7 +41,9 @@ export function designFromForm(f) {
     if (!ok) fail(field, label, whole ? 'type a whole number.' : 'type a number.');
     return Number(t.replace(',', '.'));
   };
-  const size = (field, label) => { try { return valuesFromText(f[field]); } catch (e) { return fail(field, label, e.message); } };
+  // a size whose default is nothing (a way, a path) may be left empty: that is 0
+  const ZERO_WHEN_EMPTY = new Set(['way', 'base']);
+  const size = (field, label) => { if (ZERO_WHEN_EMPTY.has(field) && !text(f[field])) return 0; try { return valuesFromText(f[field]); } catch (e) { return fail(field, label, e.message); } };
 
   const p = { name: text(f.name) || 'Trial', irrigation_experiment: f.kind === 'spray', rows: number('rows', 'Rows', { whole: true }), cols: number('cols', 'Columns', { whole: true }) };
   for (const [field, label, key] of [['width', 'Plot width', 'parcel_width'], ['length', 'Plot length', 'parcel_length'], ['way', 'Way between rows', 'way_width'], ['base', 'Path between columns', 'base_width']]) {
@@ -50,7 +53,7 @@ export function designFromForm(f) {
   p.advanced_mode = !!(p.use_parcel_width_pattern || p.use_parcel_length_pattern || p.use_base_width_pattern || p.base_width);
   if (text(f.firstWay)) {
     if (!p.use_way_width_pattern) { p.use_way_width_pattern = true; p.way_width_pattern = { name: valuesToText(p.way_width), counts_and_values: [{ count: 1, value: p.way_width, active: true }], special_value_active: false, special_value: 0 }; }
-    p.way_width_pattern = { ...p.way_width_pattern, special_value_active: true, special_value: number('firstWay', 'First line offset') };
+    p.way_width_pattern = { ...p.way_width_pattern, special_value_active: true, special_value: number('firstWay', 'First line offset', { empty: 0 }) };
   }
   if (f.machine) {
     p.use_machine_pattern = true;
@@ -58,17 +61,23 @@ export function designFromForm(f) {
   }
   if (f.maint) {
     p.maintenance_ways = true;
-    p.maintenance_ways_distance_to_parcels = number('maintDistance', 'Distance to plots');
+    p.maintenance_ways_distance_to_parcels = number('maintDistance', 'Distance to plots', { empty: 0 });
     p.maintenance_ways_allow_in_parcels = !!f.maintInside;
   }
   if (p.irrigation_experiment) {
-    p.irrigation_pre_bed_start = number('runIn', 'Run-in');
-    p.irrigation_pre_bed_end = number('runOut', 'Run-out');
-    p.irrigation_distance_to_swath = number('lane', 'Lane to plots');
+    p.irrigation_pre_bed_start = number('runIn', 'Run-in', { empty: 0 });
+    p.irrigation_pre_bed_end = number('runOut', 'Run-out', { empty: 0 });
+    p.irrigation_distance_to_swath = number('lane', 'Lane to plots', { empty: 0 });
   }
   const n = f.numbering || DEFAULT_NUMBERING;
   const design = normalizeDesign({ pattern: p, rows_per_block: number('rowsPerBlock', 'Rows per block', { whole: true, empty: 0 }), block_gap: number('blockGap', 'Gap between blocks', { empty: 0 }),
     numbering: { ...n, first: Number(text(n.first) || 1), step: Number(text(n.step) || 1) } });
+  if (f.gcp) {
+    const distance = number('gcpDistance', 'GCP distance from the plots', { empty: 0 }), spacing = number('gcpSpacing', 'Most between GCPs', { empty: 0 });
+    if (distance < 0) fail('gcpDistance', 'GCP distance from the plots', 'type 0 or more.');
+    if (spacing < 0) fail('gcpSpacing', 'Most between GCPs', 'type 0 or more.');
+    design.gcp = { distance, spacing };
+  }
   if (design.rows_per_block < 0 || !Number.isFinite(design.numbering.first)) fail('rowsPerBlock', 'Rows per block', 'type a whole number.');
   return design;
 }

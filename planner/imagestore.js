@@ -24,6 +24,26 @@ export async function fingerprint(file, name = file.name) {
   return hex(await crypto.subtle.digest('SHA-256', all)).slice(0, 24);
 }
 
+/**
+ * The same file, whatever its date: name, size and a hash of its first and last megabyte. Dates change
+ * when a file is synced or copied to another computer, so a picture is matched again by this, not by id.
+ */
+export async function contentPrint(file, name = file.name) {
+  const head = await file.slice(0, EDGE).arrayBuffer();
+  const tail = await file.slice(Math.max(0, file.size - EDGE)).arrayBuffer();
+  const label = new TextEncoder().encode(`${String(name).toLowerCase()}|${file.size}|`);
+  const all = new Uint8Array(label.length + head.byteLength + tail.byteLength);
+  all.set(label, 0); all.set(new Uint8Array(head), label.length); all.set(new Uint8Array(tail), label.length + head.byteLength);
+  return hex(await crypto.subtle.digest('SHA-256', all)).slice(0, 24);
+}
+
+/** True when this file is the one the entry was made from: same name, size and content; the date does not count. */
+export async function sameFile(rec, file, print = null) {
+  if (!rec || String(rec.name).toLowerCase() !== String(file.name).toLowerCase() || rec.size !== file.size) return false;
+  if (!rec.print) return true;            // an entry from before 0.54: name and size are all there is to go by
+  return rec.print === (print || await contentPrint(file));
+}
+
 async function storeDir(create = false) {
   const root = await navigator.storage.getDirectory();
   return root.getDirectoryHandle(STORE_DIR, { create });
@@ -65,7 +85,7 @@ export async function findSource(rec) {
     try {
       if ((await rec.handle.queryPermission({ mode: 'read' })) !== 'granted') return { locked: true };
       const file = await rec.handle.getFile();
-      if (file.size === rec.size && file.lastModified === rec.lastModified) return { file };
+      if (file.size === rec.size && (file.lastModified === rec.lastModified || await sameFile(rec, file))) return { file };
     } catch { /* moved, renamed or deleted */ }
   }
   return null;

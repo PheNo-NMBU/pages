@@ -4,10 +4,11 @@
 import { $, download, h } from '../../mgis2x/ui/dom.js';
 import { chooseFrom, openSheet, topSheet } from '../../mgis2x/ui/sheet.js';
 import { timeStamp } from '../../mgis2x/exporter.js';
+import { normalizeTractors, tractorForm, tractorProblem } from '../tractors.js';
 import { TrialError, machineWidthMismatch, parseDesigns, serializeDesigns, valuesToText } from '../trial/design.js';
 import { designFromForm, formFromDesign } from '../trial/form.js';
 import { trialSummary, trialSvg } from '../trial/preview.js';
-import { CORNERS, EDGES, alignToLine, alignToTwoLines, axesOf, corners, turnPoint } from '../trial/place.js';
+import { CORNERS, EDGES, alignToLine, alignToTwoLines, axesOf, corners, turnParallel, turnPoint } from '../trial/place.js';
 import { MAX_PLOTS, designProblems, effectivePattern, makeRecord, normalizeDesign, recordAtCorner, trialFromRecord } from '../trial/record.js';
 import { STARTER_DESIGNS } from '../trial/starter.js';
 import { LAYOUTS, OWN_DEFAULT, readPlotData, sizesText } from '../trial/import.js';
@@ -88,6 +89,31 @@ export function setupTrials(app) {
   // ---- the builder ----------------------------------------------------------------------------------------
 
   /** @param {string|null} fieldId a placed trial whose design is changed, or null for a new trial */
+  /** The tractors everyone who shares the workspace uses: add, change and remove. Resolves when closed. */
+  function tractorsSheet() {
+    return new Promise((resolve) => {
+      let list = normalizeTractors(S().ws.tractors).map((t) => ({ ...t, way: t.way ?? '' }));
+      const box = h('div', { id: 'tr-list', class: 'trlist' }), err = h('p', { class: 'pwerr', id: 'tr-error', role: 'alert' });
+      const cell = (t, key, label, mode = 'decimal') => h('label', { class: 'trcell' }, h('span', { class: 'trlab' }, label),
+        h('input', { class: 'textfield', type: 'text', inputmode: mode, value: String(t[key] ?? ''), 'aria-label': label, placeholder: label, 'data-key': key, oninput: (e) => { t[key] = e.target.value; err.textContent = ''; } }));
+      const paint = () => box.replaceChildren(
+        h('div', { class: 'trrow trhead' }, h('span', {}, 'Name'), h('span', {}, 'Working width (m)'), h('span', {}, 'Sections'), h('span', {}, 'Way between rows (m)'), h('span', {})),
+        ...list.map((t, i) => h('div', { class: 'trrow', 'data-i': String(i) }, cell(t, 'name', 'Name', 'text'), cell(t, 'width', 'Working width (m)'), cell(t, 'sections', 'Sections', 'numeric'), cell(t, 'way', 'Way between rows (m)'),
+          h('button', { class: 'iconbtn', 'aria-label': `Remove ${t.name || 'this tractor'}`, onclick: () => { list.splice(i, 1); paint(); } }, '✕'))));
+      paint();
+      const save = () => {
+        for (let i = 0; i < list.length; i++) { const p = tractorProblem(list[i], list.slice(0, i).map((x) => ({ name: String(x.name).trim() }))); if (p) { err.textContent = `${list[i].name || `Row ${i + 1}`}: ${p}`; return; } }
+        const clean = normalizeTractors(list);
+        if (JSON.stringify(clean) !== JSON.stringify(normalizeTractors(S().ws.tractors))) setWs({ ...S().ws, tractors: clean });
+        sheet.close();
+      };
+      const sheet = openSheet({ title: 'Tractors', onClose: () => resolve(),
+        body: [h('p', { class: 'muted' }, 'Kept with the seasons, so everyone who shares them has the same list. The way between rows is set from the tractor when it is given, for example its track.'), box, err,
+          h('button', { class: 'btn', id: 'tr-add', onclick: () => { list.push({ name: '', width: '', sections: '1', way: '' }); paint(); box.querySelector('.trrow:last-child input')?.focus(); } }, 'Add a tractor')],
+        foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'tr-save', onclick: save }, 'Save')] });
+    });
+  }
+
   function openBuilder(fieldId = null, where = {}) {
     const editing = fieldId ? S().ws.fields[fieldId] : null;
     // the season a new trial goes to: chosen here, shown all the time, so placing asks nothing
@@ -101,9 +127,14 @@ export function setupTrials(app) {
     if (seasonSel) seasonSel.value = startSeason();
     const seasonEl = h('label', { class: 'field tb-f wide', id: 'tb-season-field' }, h('span', { class: 'lab' }, editing ? 'Season' : 'Goes to the season'),
       editing ? h('div', { id: 'tb-season-now' }, ownGroup(fieldId)?.name || '-') : seasonSel);
-    let form = formFromDesign(editing ? editing.trial.design : { pattern: STARTER_DESIGNS[0].pattern });
+    // a new trial starts from the values of the last one made or typed here, not from the first starter design
+    const LAST_KEY = 'planner-trial-last';
+    let last = null;
+    if (!editing) { try { last = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); } catch { last = null; } }
+    let form = formFromDesign(editing ? editing.trial.design : last?.pattern ? last : { pattern: STARTER_DESIGNS[0].pattern });
     if (editing) form.name = editing.name;
-    let design = null, problem = null, current = editing ? '' : STARTER_DESIGNS[0].pattern.name;
+    let design = null, problem = null, current = editing || last?.pattern ? '' : STARTER_DESIGNS[0].pattern.name;
+    const keepLast = () => { if (!editing && design) { try { const { sizes: _s, ...d } = design; localStorage.setItem(LAST_KEY, JSON.stringify(d)); } catch { /* full storage: the starter is used */ } } };
     const els = {};
     // plot data: {columns, plots, rows, cols, source, layout} or null; sizes: lists a file gave, or null
     let plotData = editing && Object.keys(editing.trial.data?.plots || {}).length ? editing.trial.data : null, sizes = editing ? editing.trial.design.sizes : null;
@@ -127,7 +158,7 @@ export function setupTrials(app) {
     };
     const section = (title, note, ...kids) => h('section', { class: 'tb-sec' }, h('h3', {}, title), note ? h('p', { class: 'muted' }, note) : null, ...kids);
 
-    const machineBox = h('div', { class: 'tb-grid' }), maintBox = h('div', { class: 'tb-grid' }), sprayBox = section('Spray lane', 'The lane the sprayer drives in, beside the plots.'), blockBox = h('div', { class: 'tb-grid' });
+    const machineBox = h('div', { class: 'tb-grid' }), maintBox = h('div', { class: 'tb-grid' }), gcpBox = h('div', { class: 'tb-grid' }), sprayBox = section('Spray lane', 'The lane the sprayer drives in, beside the plots.'), blockBox = h('div', { class: 'tb-grid' });
     const fitBtn = h('button', { class: 'btn small', id: 'tb-fit', hidden: true, onclick: () => { const need = machineWidthMismatch(design.pattern); if (need !== null) { form.width = valuesToText(need); els.width.el.value = form.width; update(); } } }, 'Set the plot width to fit');
     const machineNote = h('div', { class: 'pwarn', id: 'tb-machine-note' });
     const drawing = h('div', { class: 'tb-draw', id: 'tb-drawing' }), preview = h('div', { class: 'tb-prev', id: 'tb-preview' }, drawing), summary = h('div', { class: 'tb-sum', id: 'tb-summary' }), message = h('div', { class: 'note bad', id: 'tb-message', hidden: true });
@@ -214,10 +245,33 @@ export function setupTrials(app) {
       section('Machine', 'Guidance lines follow the passes of the machine.', h('div', { class: 'seg' }, toggle('machine', 'Plots follow a machine')), machineBox, machineNote, fitBtn),
       section('Maintenance lines', 'Extra lines beside the rows and columns, for mowing or spraying the ways.', h('div', { class: 'seg' }, toggle('maint', 'Maintenance lines')), maintBox),
       sprayBox,
+      section('Ground control points', 'Points for the drone: one outside each corner, as far from both sides as set, and more along a side longer than the spacing.', h('div', { class: 'seg' }, toggle('gcp', 'GCPs around the plots')), gcpBox),
       section('Plot data', 'Optional. Labels and attributes for the plots, from a spreadsheet or a seeder file.', dataStatus,
         h('div', { class: 'row' }, dataBtn, dataOff)));
+    // a tractor from the list fills in the machine, and the way between rows when it has one
+    const tractorSel = h('select', { class: 'textfield', id: 'tb-tractor', 'aria-label': 'Tractor', onchange: (e) => {
+      const v = e.target.value;
+      e.target.value = '';
+      if (v === '+manage') { tractorsSheet().then(paintTractors); return; }
+      const t = normalizeTractors(S().ws.tractors).find((x) => x.name === v);
+      if (!t) return;
+      const set = tractorForm(t);
+      Object.assign(form, set);
+      for (const [k, val] of Object.entries(set)) if (els[k]) els[k].el.value = val;
+      $('#tb-machine', formEl)?.setAttribute('aria-pressed', 'true');
+      update();
+      toast(`${t.name}: working width ${t.width} m, ${t.sections} section${t.sections === 1 ? '' : 's'}${t.way != null ? `, way between rows ${t.way} m` : ''}.`);
+    } });
+    const paintTractors = () => {
+      const list = normalizeTractors(S().ws.tractors);
+      tractorSel.replaceChildren(h('option', { value: '' }, list.length ? 'Fill in from a tractor…' : 'No tractors yet'), ...list.map((t) => h('option', { value: t.name }, `${t.name} (${t.width} m${t.way != null ? `, way ${t.way} m` : ''})`)), h('option', { value: '+manage' }, 'Manage tractors…'));
+      tractorSel.value = '';
+    };
+    paintTractors();
+    machineBox.before(h('label', { class: 'field tb-f wide', id: 'tb-tractor-field' }, h('span', { class: 'lab' }, 'Tractor'), tractorSel));
     machineBox.append(input('machineName', 'Machine name', { mode: 'text', width: 'wide' }), input('machineWidth', 'Working width', { unit: 'm' }), input('sections', 'Sections', { mode: 'numeric' }));
     maintBox.append(input('maintDistance', 'Distance to plots', { unit: 'm' }), h('div', { class: 'seg wide' }, toggle('maintInside', 'Also where the gap is narrower')));
+    gcpBox.append(input('gcpDistance', 'Distance from the plots', { unit: 'm' }), input('gcpSpacing', 'Most between two GCPs', { unit: 'm', help: 'Empty or 0: the corners only' }));
     sprayBox.append(h('div', { class: 'tb-grid' }, input('runIn', 'Run-in before row 1', { unit: 'm' }), input('runOut', 'Run-out after the last row', { unit: 'm' }), input('lane', 'Lane to plots', { unit: 'm' })));
 
     // ---- the drawing: fills its box, and zooms and pans ----
@@ -272,7 +326,7 @@ export function setupTrials(app) {
       view.k = 1;
       current = name;
       for (const [key, { el }] of Object.entries(els)) el.value = form[key] ?? '';
-      for (const key of ['machine', 'maint', 'maintInside']) $(`#tb-${key}`, formEl)?.setAttribute('aria-pressed', String(!!form[key]));
+      for (const key of ['machine', 'maint', 'maintInside', 'gcp']) $(`#tb-${key}`, formEl)?.setAttribute('aria-pressed', String(!!form[key]));
       $('#tb-num-first', formEl).value = form.numbering.first; $('#tb-num-step', formEl).value = form.numbering.step;
       for (const id of ['tb-kind', 'tb-num-start', 'tb-num-by', 'tb-num-serp']) {
         const value = { 'tb-kind': form.kind, 'tb-num-start': form.numbering.start, 'tb-num-by': form.numbering.by, 'tb-num-serp': form.numbering.serpentine ? 'yes' : 'no' }[id];
@@ -297,7 +351,7 @@ export function setupTrials(app) {
 
     function update() {
       for (const { el, err } of Object.values(els)) { el.removeAttribute('aria-invalid'); err.hidden = true; }
-      machineBox.hidden = !form.machine; maintBox.hidden = !form.maint; sprayBox.hidden = form.kind !== 'spray';
+      machineBox.hidden = !form.machine; maintBox.hidden = !form.maint; gcpBox.hidden = !form.gcp; sprayBox.hidden = form.kind !== 'spray';
       design = null; problem = null;
       let built = null;
       try {
@@ -308,6 +362,7 @@ export function setupTrials(app) {
         if (p.rows * p.cols > MAX_PLOTS) throw new TrialError(`A trial can have at most ${MAX_PLOTS.toLocaleString('en-GB')} plots.`);
         built = trialFromRecord(d, makeRecord({ zone: 25832, position: [500000, 6600000], ground: false }), { data: plotData });
         design = d;
+        keepLast();
       } catch (e) {
         problem = e.message;
         if (e.field && els[e.field]) { els[e.field].el.setAttribute('aria-invalid', 'true'); els[e.field].err.textContent = e.message; els[e.field].err.hidden = false; }
@@ -580,6 +635,28 @@ export function setupTrials(app) {
       s.el.classList.add('side');
       run(false);
     }
+    /** Turn the trial where it is until an edge runs parallel to a line or a side of a field. */
+    async function turnAlong() {
+      const line = await app.pickLine('Tap a line, or a side of a field: the trial turns where it is until it runs parallel to it.', { edges: true, except: fieldId });
+      const st = state();
+      if (!line || !st) return;
+      const t0 = trialFromRecord(st.tr.design, st.tr.record, { lines: false });
+      const opt = { edge: 'bottom', pivot: 'corner' };
+      const run = (merge = true) => { try { placed(turnParallel(t0, line, { edge: opt.edge, corner: st.tr.record.corner, pivot: opt.pivot }), 'Turned parallel to a line', merge); } catch (e) { toast(e.message, 'bad'); } };
+      const radio = (label, id, options, key) => {
+        const wrap = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label, id });
+        const paint = () => wrap.replaceChildren(...options.map(([k, text]) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(opt[key] === k), 'data-key': String(k), onclick: () => { opt[key] = k; paint(); run(); } }, text)));
+        paint();
+        return h('div', { class: 'field' }, h('div', { class: 'lab' }, label), wrap);
+      };
+      const s = openSheet({ title: 'Parallel, in place', body: [
+        radio('Which edge runs parallel', 'tp-edge', [['bottom', 'The rows (row 1 edge)'], ['left', 'The columns (column 1 edge)']], 'edge'),
+        radio('Turns around', 'tp-pivot', [['corner', `Its anchor corner (${ANCHOR_NAMES[st.tr.record.corner] || st.tr.record.corner})`], ['middle', 'Its middle']], 'pivot'),
+        h('p', { class: 'muted' }, 'The trial only turns; it does not move to the line. Undo brings it back.') ],
+      foot: [h('button', { class: 'btn primary', id: 'tp-done', onclick: () => s.close() }, 'Done')] });
+      s.el.classList.add('side');
+      run(false);
+    }
     async function alignTwo() {
       const first = await app.pickLine('Tap the first line: the rows will run along it.');
       if (!first) return;
@@ -641,7 +718,7 @@ export function setupTrials(app) {
           field('pos-bearing', 'Bearing of the rows (°, clockwise from north)', (rec.bearing_udeg / 1e6).toFixed(6), (v) => ({ bearing_udeg: ((Math.round(v * 1e6) % 360000000) + 360000000) % 360000000 }), 'Turned')),
         h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Turn around this corner'), h('div', { class: 'seg', id: 'pos-turn' }, [-90, -10, -1, -0.1, 0.1, 1, 10, 90].map(turn))),
         final || !onMap ? null : h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Lay it along lines on the map'), h('div', { class: 'row' },
-          h('button', { class: 'btn', id: 'pos-align1', onclick: alignOne }, 'Along one line…'), h('button', { class: 'btn', id: 'pos-align2', onclick: alignTwo }, 'Into the corner of two lines…'))),
+          h('button', { class: 'btn', id: 'pos-parallel', onclick: turnAlong }, 'Parallel, in place…'), h('button', { class: 'btn', id: 'pos-align1', onclick: alignOne }, 'Along one line…'), h('button', { class: 'btn', id: 'pos-align2', onclick: alignTwo }, 'Into the corner of two lines…'))),
         h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Typed sizes are'),
           h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Typed sizes are', id: 'pos-ground' }, [{ key: true, label: 'Metres on the ground' }, { key: false, label: 'Metres in the map grid (as MiniGIS)' }].map((o) =>
             h('button', { class: 'chip', role: 'radio', 'aria-checked': String(o.key === rec.ground), disabled: final, onclick: () => apply({ ground: o.key }, o.key ? 'Sizes set to ground metres' : 'Sizes set to grid metres') }, o.label)))),
@@ -797,6 +874,7 @@ export function setupTrials(app) {
     let t;
     try { t = trialFromRecord(f.trial.design, f.trial.record, { data: f.trial.data, lines: false }); } catch (e) { toast(e.message, 'bad'); return; }
     stopStake();
+    app.beforeStake?.();
     const zone = f.trial.record.zone, toZone = transformer(4326, zone), toMap = transformer(zone, mapview.getZone() || zone);
     const outer = trialCorners(t), inner = plotCorners(t);
     const TARGETS = [{ key: 'near', label: 'The nearest plot corner', sub: 'Changes as you walk' }, ...outer.map((c) => ({ key: c.key, label: c.name }))];
@@ -1053,5 +1131,5 @@ export function setupTrials(app) {
   /** The map reports what was done to the frame of the trial being moved. */
   const frame = { edit: (c) => active?.edit(c), pivot: (c) => active?.pivot(c), live: (c) => active?.live(c) };
 
-  return { stakeOut, stopStake, fitSheet, fillSheet, flightSheet, load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => mine(), withLegacy, build };
+  return { tractorsSheet, stakeOut, stopStake, fitSheet, fillSheet, flightSheet, load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => mine(), withLegacy, build };
 }

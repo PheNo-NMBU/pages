@@ -30,11 +30,12 @@ export function shapeSignature(epsg, layers, meta = []) {
 /**
  * Sets of layers that are doubles of each other.
  * kind 'same': the same shapes (names may differ). kind 'name': the same name in one season with different shapes.
+ * @param groups only the layers of these groups (ids); null: every group
  * @returns {{kind: 'same'|'name', fields: {id, name, groupId, group, shapes: number, trial: boolean}[], sameName: boolean, sameGroup: boolean}[]}
  */
-export function findDuplicates(ws, shapesById) {
+export function findDuplicates(ws, shapesById, { groups = null } = {}) {
   const info = [], bySig = new Map();
-  for (const g of ws.groups) for (const id of g.fields) {
+  for (const g of ws.groups) for (const id of (groups && !groups.has(g.id) ? [] : g.fields)) {
     const f = ws.fields[id];
     if (!f) continue;
     const sig = shapeSignature(f.epsg, shapesById[id], f.layers);
@@ -104,4 +105,67 @@ export function alreadyHere(ws, shapesById, items) {
 export function extras(set) {
   const keep = set.fields.find((f) => f.trial) || set.fields[0];
   return { keep, drop: set.fields.filter((f) => f.id !== keep.id) };
+}
+
+/** The rules, in words for the sheet: when layers count as doubles, and what can still differ between them. */
+export const RULES = {
+  same: 'The same shapes: every shape lies at the same place to the centimetre, in the same coordinate system, and there are as many of them. The order of the shapes, where a plot ring starts and which end a line starts from do not count.',
+  name: 'The same name: two layers in one season have the same name (capitals and spaces do not count), but their shapes are not the same.',
+  differ: 'Layers with the same shapes can still differ in: their names, their season, the labels of the shapes, the columns and the values in them, the names of their parts, their colour and category, whether they are a trial made here, and whether they are locked. Compare them before you remove one.',
+};
+
+const shapeKey = (kind, coords) => {
+  const k = kind === 'ab' ? 'lines' : kind;
+  let pts = (coords || []).map((p) => `${Math.round(p[0] * 100)},${Math.round(p[1] * 100)}`);
+  if (k === 'plots') pts = [...pts].sort(); else if (pts.length > 1 && pts[0] > pts.at(-1)) pts = pts.reverse();
+  return `${k}:${pts.join(' ')}`;
+};
+
+/**
+ * Side by side: what each layer of a set of doubles holds, and where they differ.
+ * Shapes are paired by where they lie (as in shapeSignature), so labels and values are compared shape by shape.
+ * @param ids the layers (field ids) to compare
+ * @returns {{rows: {key: string, label: string, values: string[], differ: boolean}[], shapes: {label: string[], attrs: string[], missing: boolean[]}[] , differing: {labels: number, values: number, missing: number}}}
+ */
+export function compareLayers(ws, shapesById, ids) {
+  const fields = ids.map((id) => ws.fields[id]), groupOf = (id) => ws.groups.find((g) => g.fields.includes(id));
+  const parts = (f) => (f?.layers || []).map((l) => `${l.name} (${l.kind}, ${l.count ?? 0})`).join('; ');
+  const cols = (f) => [...new Set((f?.layers || []).flatMap((l) => l.columns || []))].join(', ');
+  const count = (id) => (shapesById[id] || []).reduce((a, l) => a + (l.features || []).filter((x) => !x.removed).length, 0);
+  // each shape of each layer, by where it lies
+  const maps = ids.map((id, k) => {
+    const m = new Map();
+    (shapesById[id] || []).forEach((l, n) => { const kind = fields[k]?.layers?.[n]?.kind || '?'; for (const ft of l.features || []) if (!ft.removed) m.set(shapeKey(kind, ft.coords), ft); });
+    return m;
+  });
+  const keys = [...new Set(maps.flatMap((m) => [...m.keys()]))];
+  let labels = 0, values = 0, missing = 0;
+  const shapes = keys.map((key) => {
+    const fs = maps.map((m) => m.get(key) || null);
+    const lab = fs.map((f) => (f ? String(f.label ?? '') : ''));
+    const at = fs.map((f) => (f ? Object.keys(f.attrs || {}).sort().map((k) => `${k}=${f.attrs[k]}`).join('; ') : ''));
+    const miss = fs.map((f) => !f);
+    if (miss.some(Boolean)) missing++;
+    else { if (new Set(lab).size > 1) labels++; if (new Set(at).size > 1) values++; }
+    return { label: lab, attrs: at, missing: miss };
+  });
+  const row = (key, label, values) => ({ key, label, values, differ: new Set(values).size > 1 });
+  const rows = [
+    row('name', 'Name', fields.map((f) => f?.name || '')),
+    row('season', 'Season', ids.map((id) => groupOf(id)?.name || '')),
+    row('epsg', 'Coordinate system', fields.map((f) => `EPSG ${f?.epsg ?? '?'}`)),
+    row('shapes', 'Shapes', ids.map((id) => String(count(id)))),
+    row('parts', 'Parts', fields.map(parts)),
+    row('columns', 'Columns', fields.map((f) => cols(f) || '-')),
+    row('labels', 'Labels that differ', ids.map(() => String(labels))),
+    row('values', 'Shapes whose values differ', ids.map(() => String(values))),
+    row('missing', 'Shapes not in every layer', ids.map(() => String(missing))),
+    row('trial', 'A trial made here', fields.map((f) => (f?.trial ? 'yes' : 'no'))),
+    row('colour', 'Own colour', fields.map((f) => f?.style?.color || '-')),
+    row('category', 'Category', fields.map((f) => f?.category || '-')),
+    row('locked', 'Locked', fields.map((f) => (f?.protected ? 'yes' : 'no'))),
+    row('source', 'From file', fields.map((f) => f?.source || '-')),
+  ];
+  for (const r of rows) if (['labels', 'values', 'missing'].includes(r.key)) r.differ = Number(r.values[0]) > 0;
+  return { rows, shapes, differing: { labels, values, missing } };
 }

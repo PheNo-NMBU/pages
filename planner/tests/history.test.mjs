@@ -36,3 +36,32 @@ test('the log keeps who and when, and one line for a quick repeat', () => {
   assert.equal(linesAbout(ws, 'Oats')[0].by, 'Per');
   assert.match(logCsv(ws), /^when,who,what\n2026-12-16 10:00,Kari,"Changed ""Oats"""/);
 });
+
+test('contentChanged: a colour or value counts, showing and hiding does not', async () => {
+  const { contentChanged } = await import('../history.js');
+  const ws = { background: 'topo', log: [], groups: [{ id: 'g', name: 'A', visible: true, types: { plots: true }, style: { color: '#111' }, fields: ['f'] }], fields: { f: { id: 'f', name: 'F', visible: true, layers: [] } } };
+  assert.equal(contentChanged(ws, { ...ws, background: 'satellite', log: [{ what: 'x' }] }), false);
+  assert.equal(contentChanged(ws, { ...ws, groups: [{ ...ws.groups[0], visible: false, types: { plots: false } }] }), false);
+  assert.equal(contentChanged(ws, { ...ws, fields: { f: { ...ws.fields.f, visible: false, off: [1] } } }), false);
+  assert.equal(contentChanged(ws, { ...ws, groups: [{ ...ws.groups[0], style: { color: '#222' } }] }), true);
+  assert.equal(contentChanged(ws, { ...ws, fields: { f: { ...ws.fields.f, category: 'x' } } }), true);
+});
+
+test('touchesMaster: a copy may add, show and hide, not change the master', async () => {
+  const { touchesMaster } = await import('../history.js');
+  const ws = { groups: [{ id: 'g', name: 'S', visible: true, fields: ['f'] }], fields: { f: { id: 'f', name: 'F', visible: true } } };
+  const m = { fields: new Set(['f']), groups: new Set(['g']) };
+  assert.equal(touchesMaster(ws, { ...ws, groups: [{ ...ws.groups[0], fields: ['f', 'n'] }], fields: { ...ws.fields, n: { id: 'n', name: 'N' } } }, m), '');
+  assert.equal(touchesMaster(ws, { ...ws, fields: { f: { ...ws.fields.f, visible: false } } }, m), '');
+  assert.equal(touchesMaster(ws, { ...ws, fields: { f: { ...ws.fields.f, name: 'G' } } }, m), 'F');
+  assert.equal(touchesMaster(ws, { ...ws, groups: [{ ...ws.groups[0], fields: [] }], fields: {} }, m), 'F');
+  assert.equal(touchesMaster(ws, { ...ws, groups: [{ ...ws.groups[0], name: 'T' }] }, m), 'S');
+});
+
+test('copyAgainstMaster: new, changed, same and older', async () => {
+  const { copyAgainstMaster } = await import('../history.js');
+  const master = { workspace: { log: [{ at: '2026-12-01T00:00:00Z', what: 'Added "B"' }, { at: '2026-12-05T00:00:00Z', what: 'Changed "C"' }], groups: [{ id: 'g', name: 'S', fields: ['a', 'b', 'c'] }], fields: { a: { id: 'a', name: 'A' }, b: { id: 'b', name: 'B' }, c: { id: 'c', name: 'C' } } }, shapes: { a: [1], b: [1], c: [1] } };
+  const copy = { workspace: { log: [{ at: '2026-12-01T00:00:00Z', what: 'Added "B"' }], groups: [{ id: 'g', name: 'S', fields: ['a', 'b', 'c', 'n'] }], fields: { a: { id: 'a', name: 'A', visible: false }, b: { id: 'b', name: 'B' }, c: { id: 'c', name: 'C' }, n: { id: 'n', name: 'N' } } }, shapes: { a: [1], b: [2], c: [2], n: [1] } };
+  const r = copyAgainstMaster(copy, master);
+  assert.deepEqual([r.a.state, r.b.state, r.c.state, r.n.state], ['same', 'changed', 'older', 'new']);
+});

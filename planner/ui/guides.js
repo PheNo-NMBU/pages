@@ -47,12 +47,13 @@ export function setupGuides(app) {
   }
 
   /** Ask the user to tap a line on the map. Resolves with [a, b] in the map's zone, or null when given up. */
-  function pickLine(text) {
+  function pickLine(text, opts = {}) {
     stop();
     return new Promise((resolve) => {
       ending = () => resolve(null);
       showBar(text);
       mapview.startPick({
+        ...opts,
         onMiss: () => showBar(`${text} There was no line under that tap.`),
         onPick: (line) => { bar.hidden = true; ending = null; resolve(line); },
       });

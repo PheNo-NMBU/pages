@@ -49,3 +49,12 @@ test('drawing and summary', () => {
   assert.ok(s2.includes('tp-removed') && s2.includes('tp-border') && !s2.includes('<b>'));
   assert.ok(trialSummary(marked).startsWith('71 plots'));
 });
+
+test('an empty cell whose default is nothing is taken as 0', () => {
+  const f = formFromDesign({ pattern: { name: 'T', rows: 2, cols: 2, parcel_width: 1.5, parcel_length: 8, way_width: 0.5 } });
+  const d = designFromForm({ ...f, way: '', base: '', maint: true, maintDistance: '', kind: 'spray', runIn: '', runOut: ' ', lane: '' });
+  assert.equal(d.pattern.way_width, 0);
+  assert.equal(d.pattern.maintenance_ways_distance_to_parcels, 0);
+  assert.equal(d.pattern.irrigation_pre_bed_start, 0);
+  assert.throws(() => designFromForm({ ...f, width: '' }));
+});

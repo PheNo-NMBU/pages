@@ -1,6 +1,7 @@
 // Tools on the map: measuring, coordinates, and moving a picture that sits a little off.
 // The numbers and their text are in ../measure.js; the taps are taken by ../mapview.js.
 
+import { dock } from './dock.js';
 import { $, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import { transformer, zoneName } from '../crs.js';
@@ -51,7 +52,7 @@ export function setupTools(app) {
   function keep(list) {
     measured = list;
     mapview.setKept(measured);
-    chip.hidden = !measured.length || running === 'measure';
+    chip.hidden = !measured.length || running === 'measure' || running === 'coordinates';
     chip.replaceChildren(h('span', {}, `${measured.length} measurement${measured.length === 1 ? '' : 's'} on the map`),
       h('button', { class: 'btn small', id: 'measure-more', title: 'Measure more', onclick: () => measure(measured.at(-1)?.kind === 'area') }, 'More'),
       h('button', { class: 'btn small', id: 'measure-clear', title: 'Take the measurements off the map', onclick: () => keep([]) }, 'Clear'));
@@ -100,28 +101,52 @@ export function setupTools(app) {
     const zone = S().ws.zone, toLL = zone ? transformer(zone, 4326) : null, ll = toLL ? toLL(p.slice()) : null;
     return { metres: U.metresText(p[0], p[1]), degrees: ll ? U.degreesText(ll[1], ll[0]) : '', zone: zone ? `${zoneName(zone)} (EPSG ${zone})` : '' };
   }
-  function placeSheet(p, title = 'Coordinates') {
+  function placeSheet(p, title = 'Coordinates', extra = []) {
     const t = placeTexts(p);
     const row = (label, text, id) => h('div', { class: 'field' }, h('div', { class: 'lab' }, label), h('div', { class: 'row' }, h('code', { id, class: 'grow', style: 'user-select: all' }, text), h('button', { class: 'btn small', id: `${id}-copy`, onclick: () => copy(text) }, 'Copy')));
-    openSheet({ title, body: [
+    return openSheet({ title, body: [
       t.degrees ? row('Latitude, longitude (degrees, WGS 84)', t.degrees, 'co-degrees') : null,
       row(`East, north in metres${t.zone ? `, ${t.zone}` : ''}`, t.metres, 'co-metres'),
-      h('p', { class: 'muted' }, 'The place is marked on the map until the tool is closed with Done.'),
+      h('p', { class: 'muted' }, 'The place stays marked on the map until the measurements are cleared.'),
+      ...extra,
     ].filter(Boolean) });
+  }
+
+  /** A measurement left on the map was tapped: what it says, to copy, or to take away. */
+  function markSheet(i) {
+    const m = measured[i];
+    if (!m) return;
+    let sheet = null;
+    const removeBtn = h('button', { class: 'btn small', id: 'mark-remove', onclick: () => { sheet?.close(); keep(measured.filter((_, k) => k !== i)); } }, 'Take this one away');
+    if (m.kind === 'point') { sheet = placeSheet(m.coords, 'Marked point', [h('div', { class: 'row' }, removeBtn)]); return; }
+    const r = U.measure(m.coords, m.kind === 'area');
+    const lines = m.kind === 'area' ? [['Area', U.areaText(r.area)], ['Around', U.lengthText(r.around)], ['Corners', String(m.coords.length)]]
+      : [['Length', U.lengthText(r.length)], ['Points', String(m.coords.length)], ...(r.last ? [['Last piece', `${U.lengthText(r.last.length)}, direction ${Math.round(r.last.bearing)}° (${U.compass(r.last.bearing)})`]] : [])];
+    const text = lines.map(([k, v]) => `${k}: ${v}`).join('\n');
+    sheet = openSheet({ title: m.kind === 'area' ? 'Measured area' : 'Measured distance', body: [
+      h('table', { class: 'kv', id: 'mark-facts' }, lines.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v)))),
+      h('div', { class: 'row' }, h('button', { class: 'btn small primary', id: 'mark-copy', onclick: () => copy(text) }, 'Copy'),
+        h('button', { class: 'btn small', id: 'mark-points', onclick: () => copy(m.coords.map((p) => U.metresText(p[0], p[1])).join('\n')) }, 'Copy the points'),
+        removeBtn)] });
   }
 
   /** Tap a point and read where it is. */
   function coordinates() {
     begin('coordinates');
     pressed('coordinates');
+    // every tapped point stays marked; the tool stays on for the next until Done, and Done keeps the marks
+    let lastP = null;
     const start = () => {
-      show('Coordinates: tap a point. It catches on corners, ends and lines.', [snapButton()]);
+      const t = lastP ? placeTexts(lastP) : null;
+      show(t ? `${t.degrees ? `${t.degrees}. ` : ''}${t.metres}. Tap the next point.` : 'Coordinates: tap points. Each stays marked; it catches on corners, ends and lines.', [snapButton(),
+        lastP ? h('button', { class: 'btn small', id: 'tool-details', onclick: () => placeSheet(lastP) }, 'Copy…') : null,
+        measured.length ? h('button', { class: 'btn small', id: 'tool-clear', title: 'Take the measurements off the map', onclick: () => { keep([]); lastP = null; start(); } }, `Clear ${measured.length}`) : null].filter(Boolean));
       mapview.startShape({ kind: 'points', onCancel: gaveUp, onDone: (pts) => {
-        const p = pts[0], t = placeTexts(p);
-        mapview.setMarks([{ kind: 'point', coords: p, text: t.degrees || t.metres }]);
-        show(`${t.degrees ? `${t.degrees}. ` : ''}${t.metres}.`, [
-          h('button', { class: 'btn small', id: 'tool-details', onclick: () => placeSheet(p) }, 'Copy…'),
-          h('button', { class: 'btn small', id: 'tool-again', onclick: () => { running = 'coordinates'; start(); } }, 'Another')]);
+        const p = pts[0], tt = placeTexts(p);
+        lastP = p;
+        keep([...measured, { kind: 'point', coords: p, text: tt.degrees || tt.metres }]);
+        running = 'coordinates';
+        start();
       } });
     };
     start();
@@ -251,23 +276,29 @@ export function setupTools(app) {
   /** How many plots of a size fit in an area. */
   async function budget() {
     const outline = app.outlineRing();
-    let how = 'draw';
-    if (outline) { how = await ask('How many plots fit: where?', [{ key: 'outline', label: 'In the field outline' }, { key: 'draw', label: 'In an area I draw' }]); if (!how) return; }
-    const withArea = (ring) => {
+    const how = await ask('How many plots fit: where?', [
+      { key: 'rect', label: 'In a rectangle: three taps', sub: 'Tap two corners along one side, then a point on the side across from it' },
+      ...(outline ? [{ key: 'outline', label: 'In the field outline' }] : []),
+      { key: 'draw', label: 'In an area I draw', sub: 'Tap every corner' }]);
+    if (!how) return;
+    const withArea = (ring, side = null) => {
+      let align = 'best';
+      const alignRow = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Line the plots up', id: 'bu-align' }, [['best', 'Best fit'], ['first', side ? 'Against the first side' : 'Against the longest side'], ['second', 'Against the side across']].map(([k, label]) =>
+        h('button', { class: 'chip', role: 'radio', 'data-key': k, 'aria-checked': String(k === align), onclick: () => { align = k; alignRow.querySelectorAll('[data-key]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.key === k))); go(); } }, label)));
       const go = () => {
-        const o = { length: num('bu-length'), width: num('bu-width'), gapAlong: num('bu-gap-along'), gapAcross: num('bu-gap-across'), headland: num('bu-headland'), turn: $('#bu-turn').getAttribute('aria-pressed') === 'true' };
+        const o = { length: num('bu-length'), width: num('bu-width'), gapAlong: num('bu-gap-along'), gapAcross: num('bu-gap-across'), headland: num('bu-headland'), turn: $('#bu-turn').getAttribute('aria-pressed') === 'true', align, ...(side ? { side } : {}) };
         const r = B.plotsThatFit(ring, o);
         if (r.problem) { $('#bu-result').textContent = r.problem; return; }
         $('#bu-result').textContent = `${plural(r.count, 'plot')}: ${plural(r.columns, 'column')} of up to ${r.longest}. Under plots ${U.areaText(r.sown)} of ${U.areaText(r.area)} (${Math.round(r.share * 100)} %).`;
         mapview.setMarks([{ kind: 'area', coords: ring, dash: true, color: '#2563eb' }, ...r.plots.slice(0, 3000).map((p) => ({ kind: 'area', coords: p, color: '#16a34a' }))]);
       };
-      const turn = h('button', { class: 'chip', id: 'bu-turn', 'aria-pressed': 'false', onclick: () => { turn.setAttribute('aria-pressed', String(turn.getAttribute('aria-pressed') !== 'true')); go(); } }, 'Columns across the longest side');
+      const turn = h('button', { class: 'chip', id: 'bu-turn', 'aria-pressed': 'false', onclick: () => { turn.setAttribute('aria-pressed', String(turn.getAttribute('aria-pressed') !== 'true')); go(); } }, side ? 'Columns across the first side' : 'Columns across the longest side');
       const sheet = openSheet({ title: 'How many plots fit', onClose: () => {}, body: [
-        h('p', { class: 'muted' }, `The area is ${U.areaText(Math.abs(ringArea(ring)))}. Plots go in columns along its longest side, kept whole inside it.`),
+        h('p', { class: 'muted' }, `The area is ${U.areaText(Math.abs(ringArea(ring)))}. Plots go in columns along ${side ? 'the first side you tapped' : 'its longest side'}, kept whole inside it.`),
         h('div', { class: 'grid2' }, numberField('Plot length, m', 'bu-length', 8), numberField('Plot width, m', 'bu-width', 1.5), numberField('Gap between plots in a column, m', 'bu-gap-along', 0.5), numberField('Gap between columns, m', 'bu-gap-across', 0), numberField('Headland along the edge, m', 'bu-headland', 0)),
-        h('div', { class: 'seg' }, turn),
+        h('div', { class: 'seg' }, turn), alignRow,
         h('p', { id: 'bu-result', class: 'result' }, '')], foot: h('button', { class: 'btn primary', id: 'bu-go', onclick: go }, 'Count') });
-      sheet.el.classList.add('dock'); sheet.el.parentElement.classList.add('dockwrap');      // the map stays in view above it
+      dock(sheet);      // the map stays in view above it
       sheet.body.style.overflow = 'auto';
       for (const el of sheet.body.querySelectorAll('input')) el.addEventListener('change', go);
       begin('budget');
@@ -276,6 +307,14 @@ export function setupTools(app) {
     };
     if (how === 'outline') { withArea(outline); return; }
     begin('budget');
+    if (how === 'rect') {
+      const tellR = (n) => show(['How many plots fit: tap the first corner of one side.', 'Tap the other end of that side.', 'Tap a point on the side across: that sets the width.'][Math.min(n, 2)], [snapButton(),
+        n ? h('button', { class: 'btn small', id: 'tool-undo', onclick: () => mapview.shapeUndo() }, 'Undo') : null]);
+      tellR(0);
+      mapview.startShape({ kind: 'plots', onChange: (n) => { if (n >= 3) setTimeout(() => mapview.shapeFinish(), 0); else tellR(n); }, onCancel: gaveUp,
+        onDone: (pts) => { const r = B.rectFrom3(pts[0], pts[1], pts[2]); if (!r) { show('Those taps make no rectangle: the three points lie on one line. Try again.', []); return; } withArea(r, [pts[0], pts[1]]); } });
+      return;
+    }
     const tell = (n) => show(n < 3 ? `How many plots fit: tap the corners of the area (${n} so far).` : `${n} corners. Tap the first corner, or Finish.`, [snapButton(),
       n ? h('button', { class: 'btn small', id: 'tool-undo', onclick: () => mapview.shapeUndo() }, 'Undo') : null,
       n >= 3 ? h('button', { class: 'btn small primary', id: 'tool-finish', onclick: () => mapview.shapeFinish() }, 'Finish') : null]);
@@ -328,5 +367,5 @@ export function setupTools(app) {
     else if (key) app.runTool?.(key);
   }
 
-  return { clearMeasured, measured: () => measured.length, menu, planMenu, measure, coordinates, goTo, shiftImage, unshiftImage, buffer, overlaps, budget, sown, stop, busy: () => !!running, show, begin, gaveUp, snapButton, done: () => { running = ''; pressed(); bar.hidden = true; }, current: () => running };
+  return { markSheet, clearMeasured, measured: () => measured.length, menu, planMenu, measure, coordinates, goTo, shiftImage, unshiftImage, buffer, overlaps, budget, sown, stop, busy: () => !!running, show, begin, gaveUp, snapButton, done: () => { running = ''; pressed(); bar.hidden = true; }, current: () => running };
 }

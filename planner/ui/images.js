@@ -6,13 +6,14 @@ import { $, esc, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import { loadPref, savePref } from '../../mgis2x/ui/store.js';
 import * as O from '../orthonames.js';
+import { svgIcon } from './menuicons.js';
 import * as PV from '../preview.js';
 import { epsgInfo } from '../../mgis2x/utm.js';
 import { TiffError, openTiff } from '../tiff.js';
 import { fileReader } from '../blocks.js';
 import { planLevels } from '../pyramid.js';
 import { conversionName, datumOf, transformer, zoneFor, zoneName } from '../crs.js';
-import { canRemember, copyImage, findSource, fingerprint, importLevels, keepStorage, keptCopy, keptLevels, keptVersion, listImages, openTiles, prepareImage, removeCopy,
+import { canRemember, contentPrint, copyImage, findSource, fingerprint, sameFile, importLevels, keepStorage, keptCopy, keptLevels, keptVersion, listImages, openTiles, prepareImage, removeCopy,
   removeImage, saveImage, moved, sortedImages, storageEstimate, unlockSource } from '../imagestore.js';
 
 const BYTES_PER_PIXEL = 0.5;      // measured size of a kept small level, per pixel of it
@@ -97,12 +98,22 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   const laterHint = (handle) => (handle ? '' : ' The next time you open this page, choose the file again, or use "Keep a copy in this browser" in its menu.');
 
   async function addOne(file, handle, forId, note = toast, where = '') {
-    const id = await fingerprint(file);
-    if (forId && id !== forId) { toast(`${file.name} is not the file this entry was made from (name, size, date or content differ).`, 'bad'); return; }
+    let id = await fingerprint(file);
+    const print = await contentPrint(file);
+    // the date of a file changes when it is synced or copied: the same name, size and content is the same picture
+    if (forId && id !== forId) {
+      if (!(await sameFile(find(forId), file, print))) { toast(`${file.name} is not the file this entry was made from (name, size or content differ).`, 'bad'); return; }
+      id = forId;
+    } else if (!find(id)) {
+      // the full file of a light picture takes its place, with its season, order and opacity
+      const nm = file.name.toLowerCase();
+      const same = S().images.find((r) => !r.preview && r.print === print) || S().images.find((r) => r.light && !r.print && r.size === file.size && String(r.name).toLowerCase() === nm);
+      if (same) id = same.id;
+    }
     const known = find(id), kept = await keptVersion(id);
     if (known && kept === 2) {
       await show(id, file);
-      await setImage(id, { visible: true, status: 'ready', old: false, light: false, ...(handle ? { handle } : {}), ...(where ? { where } : {}) });
+      await setImage(id, { visible: true, status: 'ready', old: false, light: false, lastModified: file.lastModified, print, ...(handle ? { handle } : {}), ...(where ? { where } : {}) });
       note(`${file.name} is ${known.light ? 'now shown at full quality' : 'known: shown at once'}.`);
       setTimeout(() => mapview.fit(mapview.imageExtent(id)), 60);
       return;
@@ -119,7 +130,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     const finish = async (done) => {
       const order = Math.min(0, ...S().images.map((r) => r.order ?? 0)) - 1;
       const copy = await keptCopy(id);
-      const rec = { ...(known || { added: new Date().toISOString(), opacity: 100, order }), id, v: 2, name: file.name, size: file.size, lastModified: file.lastModified,
+      const rec = { ...(known || { added: new Date().toISOString(), opacity: 100, order }), id, v: 2, name: file.name, size: file.size, lastModified: file.lastModified, print,
         width: done.width, height: done.height, geo: { ...done.geo, epsg, epsgInFile: tiff.geo.epsg }, bytes: done.bytes, ms: done.ms, packing: tiff.compression,
         tiled: tiff.tiled, inFile: done.inFile, made: done.made, kept: !!copy, notes: done.notes, status: 'ready', visible: true, old: false, handle: handle || known?.handle || null,
         where: where || (file.webkitRelativePath ? file.webkitRelativePath : '') || (known?.light ? '' : known?.where) || '' };
@@ -290,7 +301,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     let out = `<div class="pimg${grouped ? ' ingroup' : ''}" data-image="${esc(r.id)}"><div class="prow">
         ${n > 1 && !grouped ? `<button class="draghandle" data-act="i-drag" data-id="${esc(r.id)}" data-own-touch aria-label="Move ${esc(r.name)}: drag, or press the up or down arrow key" title="Drag to change the order">${GRIP}</button>` : ''}
         ${sw(r.visible !== false && ready, 'i-toggle', r.id, `Show ${r.name}`, ready ? '' : 'disabled')}
-        <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="Zoom to this image"><span><div class="pname">${esc(r.name)}${r.shift ? ' <span class="tag" title="Moved into place by hand; the file is unchanged">Moved</span>' : ''}${r.preview ? ' <span class="tag" title="A light picture from a backup; the full file is not on this device">Preview</span>' : ''}${r.light ? ' <span class="tag" title="Half resolution and less, from the prepared levels; the full file is not opened on this computer">Light</span>' : ''}</div>
+        <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="Zoom to this image"><span><div class="pname inames"><span class="pn" title="${esc(r.name)}">${esc(r.name)}</span><span class="itags">${r.shift ? itag('moved', 'move', 'Moved into place by hand; the file is unchanged') : ''}${r.preview ? itag('preview', 'toggle', 'Preview: a light picture from a backup; the full file is not on this device') : ''}${r.light ? itag('light', 'feather', 'Light: half resolution and less, from the prepared levels; the full file is not opened on this computer') : ''}${folderTag(r)}${r.status === 'missing' || r.status === 'locked' ? itag('missing', 'missing', 'Not available: the file is not here') : ''}</span></div>
           ${s.imagesCompact ? '' : `<div class="psub">${facts ? `${esc(facts)} · ` : ''}${fmtInt(r.width)} × ${fmtInt(r.height)} · ${esc(zoneName(r.geo.epsg))}</div>`}
           ${r.status === 'missing' ? '<div class="pwarn">Choose the file again to show it.</div>' : ''}
           ${r.status === 'locked' ? '<div class="pwarn">The browser asks before it reads the file again.</div>' : ''}
@@ -305,10 +316,12 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
 
   function panelHtml() {
     const s = S(), ws = s.ws, n = s.images.length, by = grouping(), grouped = by !== 'list';
-    // a switch between years, areas and one list in plain sight; the rest (place or drone in the name, details, sort) under ⋯
-    const seg = (key, label, tip) => `<button class="chip" data-act="i-by" data-id="${key}" aria-pressed="${by === key}" title="${esc(tip)}">${label}</button>`;
-    let out = `<div class="psec"><h3>My images</h3><span class="secbtns">${n > 1 ? '<button class="iconbtn secbtn" data-act="i-sort" aria-label="Sort" title="Sort: which picture is drawn on top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M4 12h7M4 18h4M17 5v14M14 16l3 3 3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' : ''}${n ? `<button class="iconbtn secbtn" data-act="i-group" aria-label="More ways to list them" title="More: by place or drone in the name, details, sort">⋯</button>` : ''}<button class="btn small" data-act="add-images">Add image</button></span></div>`;
-    if (n > 1) out += `<div class="ptypes imgby" role="group" aria-label="List the images">${seg('season', 'Year', 'By season: the year at the start of the name')}${seg('area', 'Area', 'By the ground they cover, named after the field under them')}${seg('list', 'One list', 'In the order they are drawn; drag to change it')}${['location', 'drone'].includes(by) ? `<button class="chip" aria-pressed="true" data-act="i-group">${esc(O.GROUPINGS.find((g) => g.key === by).label)}</button>` : ''}</div>`;
+    // every way of listing them as an icon button in plain sight, with the rest of the list's buttons beside them
+    const ICONS = { season: 'calendar', area: 'area', location: 'goto', drone: 'flight', list: 'field' };
+    const ib = (act, id, icon, tip, pressed = null, extra = '') => `<button class="iconbtn secbtn" data-act="${act}"${id ? ` data-id="${id}"` : ''} title="${esc(tip)}" aria-label="${esc(tip)}"${pressed === null ? '' : ` aria-pressed="${pressed}"`}${extra}>${svgIcon(icon)}</button>`;
+    const anyOn = s.images.some((r) => r.visible !== false && r.status === 'ready'), gone = unavailable().length, keys = grouped ? groupsNow().map((g) => g.key) : [], allShut = keys.length && keys.every((k) => shut.has(k));
+    let out = `<div class="psec"><h3>My images</h3><span class="secbtns">${n ? ib('i-all', '', anyOn ? 'showall' : 'hideall', anyOn ? 'Hide every image' : 'Show every image', anyOn) : ''}${keys.length > 1 ? ib('i-allopen', '', allShut ? 'down' : 'up', allShut ? 'Open every group' : 'Close every group') : ''}${n > 1 ? ib('i-sort', '', 'sortaz', 'Sort: which picture is drawn on top') : ''}${gone ? ib('i-clear-gone', '', 'remove', `Clear ${gone} image${gone === 1 ? '' : 's'} that ${gone === 1 ? 'is' : 'are'} not available here`, null, ' id="i-clear-gone"') : ''}<button class="btn small" data-act="add-images">Add image</button></span></div>`;
+    if (n > 1) out += `<div class="ptypes imgby" role="group" aria-label="List the images">${O.GROUPINGS.map((g) => ib('i-by', g.key, ICONS[g.key] || 'dot', `${g.label}: ${g.sub}`, by === g.key)).join('')}<span class="imgsep"></span>${ib('i-compact', '', s.imagesCompact !== false ? 'names' : 'details', s.imagesCompact !== false ? 'Show details under each name' : 'Names only', s.imagesCompact === false)}</div>`;
     if (!n) out += '<div class="pnote">Orthomosaics (GeoTIFF) are shown at full resolution, read from your own file. They stay listed here until you remove them.</div>';
     if (!grouped) { for (const r of s.images) out += rowHtml(r, n, s, ws, false); return out; }
     for (const g of groupsNow()) {
@@ -377,6 +390,10 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     else if (act === 'i-sort') sortMenu();
     else if (act === 'i-group') groupingMenu();
     else if (act === 'i-by') setGrouping(id);
+    else if (act === 'i-compact') { const c = S().imagesCompact !== false; store.set({ imagesCompact: !c }); savePref('imagesCompact', !c); }
+    else if (act === 'i-all') { const ready = S().images.filter((r) => r.status === 'ready'), on = ready.some((r) => r.visible !== false); setMany(ready.map((r) => r.id), { visible: !on }); }
+    else if (act === 'i-allopen') { const keys = groupsNow().map((g) => g.key), close = !keys.every((k) => shut.has(k)); shut = new Set(close ? keys : []); savePref('imagesShut', [...shut]); store.set({ images: [...S().images] }); }
+    else if (act === 'i-clear-gone') clearGone();
     else if (act === 'i-gmenu') groupMenu(id);
     else if (act === 'i-gzoom') zoomGroup(id);
     else if (act === 'i-gexpand') { shut.has(id) ? shut.delete(id) : shut.add(id); savePref('imagesShut', [...shut]); store.set({ images: [...S().images] }); }
@@ -386,6 +403,17 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   }
 
   const setOpacity = (id, value) => setImage(id, { opacity: value });
+
+  /** Take the pictures that are not available here off the list: those only this browser had, and synced ones only while that is allowed. */
+  async function clearGone() {
+    const list = unavailable(), held = S().images.filter((r) => (r.status === 'missing' || r.status === 'locked' || r.status === 'failed') && !mayRemove(r)).length;
+    if (!list.length) { toast(held ? `Pictures in the sync folder are cleared only while editing the master or in your own copy (${held} not available here).` : 'Every picture is available.'); return; }
+    if (!(await confirmSheet(`Clear ${list.length} picture${list.length === 1 ? '' : 's'}?`, `Not available here: ${list.map((r) => r.name).join(', ')}. They leave the list; the files are not touched.${held ? ` ${held} in the sync folder stay${held === 1 ? 's' : ''}: those are cleared only while editing the master or in your own copy.` : ''}`, 'Clear'))) return;
+    const ids = new Set(list.map((r) => r.id));
+    for (const id of ids) { hide(id); await removeImage(id); }
+    store.set({ images: S().images.filter((x) => !ids.has(x.id)) });
+    toast(`${list.length} picture${list.length === 1 ? '' : 's'} cleared.`);
+  }
 
   async function sortMenu() {
     const key = await ask('Sort the images', SORTS.map((o) => ({ ...o, sub: o.key === 'name' ? 'Numbers and dates in a name are put in order' : '' })));
@@ -399,6 +427,16 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     return setOrder(moved(list, from, to), `${list[from].name} moved to place ${to + 1} of ${list.length}.`);
   }
 
+  // the shared (sync) folder: set by the backup once it is known; has(r) is true, false or null (no folder, or not readable now)
+  let folder = null;
+  const setFolder = (f) => { folder = f; store.set({ folderTick: Date.now() }); };
+  const inFolder = (r) => (folder && !r.preview ? folder.has(r) : null);
+  const itag = (cls, icon, tip) => `<span class="itag ${cls}" title="${esc(tip)}" aria-label="${esc(tip)}" role="img">${svgIcon(icon)}</span>`;
+  const folderTag = (r) => { const x = inFolder(r); return x === true ? itag('infolder', 'cloud', 'In the sync folder: the full .tif lies in its images folder, with its light version') : x === false ? itag('notinfolder', 'device', 'This browser only: not in the sync folder. Its menu has Add to the sync folder.') : ''; };
+  // what may be taken out of the list: a picture only this browser has, always; one in the sync folder only while the master is edited or in one's own copy
+  const mayRemove = (r) => inFolder(r) !== true || !folder?.locked?.();
+  const unavailable = () => S().images.filter((r) => (r.status === 'missing' || r.status === 'locked' || r.status === 'failed') && mayRemove(r));
+
   async function menu(id) {
     const r = find(id), i = S().images.indexOf(r), n = S().images.length, ready = r.status === 'ready';
     const key = await ask(r.name, [
@@ -411,7 +449,8 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       ...(ready && shiftImage ? [{ key: 'shift', label: 'Move it into place…', sub: 'For a picture that sits a little off: tap a spot on it, then where that spot really is' }] : []),
       ...(r.shift ? [{ key: 'unshift', label: 'Put it back where the file says', sub: 'Takes the move by hand away' }] : []),
       ...(ready && S().imagesCompact !== false ? [{ key: 'opacity', label: 'Opacity…', sub: `${r.opacity ?? 100} %` }] : []),
-      { key: 'where', icon: 'open', label: 'Where is it?', sub: whereText(r) },
+      ...(inFolder(r) === false ? [{ key: 'tofolder', icon: 'open', label: 'Add to the sync folder', sub: 'The full .tif and its light version are copied into images of the shared folder' }] : []),
+      { key: 'where', icon: 'open', label: 'Where is it?', sub: `${whereText(r)}${inFolder(r) === true ? '. Also in images of the sync folder' : ''}` },
       { key: 'season', label: 'Season…', sub: r.season ? `Set by hand: ${r.season}` : O.parseOrthoName(r.name) ? `${O.seasonOf(r)}, from the date in the name` : 'The name has no date: set the year by hand' },
       { key: 'remove', label: 'Remove…', danger: true },
     ]);
@@ -420,6 +459,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       if (v) setImage(id, { opacity: Number(v) });
       return;
     }
+    if (key === 'tofolder') { folder.add(id); return; }
     if (key === 'where') { toast(`${r.name}: ${whereText(r)}.`); return; }
     if (key === 'full') { pick(r.light && !String(id).startsWith('light-') ? id : null); return; }
     if (key === 'shift') { shiftImage(id); return; }
@@ -446,6 +486,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     else if (key === 'down') move(id, i + 1);
     else if (key === 'bottom') move(id, n - 1);
     else if (key === 'remove') {
+      if (!mayRemove(r)) { toast(`${r.name} is in the sync folder: it is removed only while editing the master or in your own copy. Tap the label at the top to switch.`, 'warn', true); return; }
       const keptBytes = (r.bytes || 0) + (r.kept ? r.size : 0);
       if (!(await confirmSheet('Remove this image?', `"${r.name}" leaves the list${keptBytes ? ` and what was kept for it in this browser (${fmtBytes(keptBytes)}) is deleted` : ''}. Your original file is not touched.`, 'Remove'))) return;
       hide(id);
@@ -644,5 +685,5 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     await setOrder(list);
   }
 
-  return { topAt, describe, footprint, groupsNow, whereText, addLight, keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
+  return { setFolder, inFolder, topAt, describe, footprint, groupsNow, whereText, addLight, keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
 }

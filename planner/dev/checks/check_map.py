@@ -103,6 +103,28 @@ with server() as url, browser() as b:
         page.wait_for_function("window.planner.store.get().ws.groups.filter(g => !g.permanent).every(g => g.types.plots === false)")
         page.click(f'{P} #season-types [data-type="plots"]')
         page.wait_for_function("window.planner.store.get().ws.groups.filter(g => !g.permanent).every(g => g.types.plots === true)")
+        # layer names on the map: a click selects the layer, a double click opens its menu; the choice is kept
+        page.click(f'{P} #names-toggle')
+        page.wait_for_function("window.planner.store.get().fieldNames === true")
+        close_sheets(page)
+        page.evaluate("window.planner.mapview.fit(window.planner.mapview.allExtent(), false)")
+        page.wait_for_selector('#field-names .fieldname', timeout=8000)
+        fid = page.get_attribute('#field-names .fieldname', 'data-id')
+        page.click('#field-names .fieldname')
+        page.wait_for_function(f"window.planner.store.get().selField === '{fid}'")
+        shot(page, f'{device}-layer-names')
+        close_sheets(page)
+        page.dblclick(f'#field-names .fieldname[data-id="{fid}"]')
+        page.wait_for_selector('.sheet .choice >> text=Details')
+        close_sheets(page)
+        # turning a layer on in a hidden season shows the season too
+        P = panel(page, device)
+        g0, f0 = page.evaluate("(() => { const ws = window.planner.store.get().ws, g = ws.groups.find(g => g.fields.length); return [g.id, g.fields[0]]; })()")
+        page.evaluate(f"(() => {{ const M = window.planner.M; let ws = window.planner.store.get().ws; ws = M.toggleGroup(M.toggleField(ws, '{f0}', false), '{g0}', false); window.planner.setWs(ws); window.planner.store.set({{ expanded: new Set([...window.planner.store.get().expanded, '{g0}']) }}); }})()")
+        page.click(f'{P} [data-act="f-toggle"][data-id="{f0}"]')
+        page.wait_for_function(f"(() => {{ const ws = window.planner.store.get().ws; return ws.fields['{f0}'].visible && ws.groups.find(g => g.id === '{g0}').visible; }})()")
+        page.click(f'{P} #names-toggle')
+        page.wait_for_function("window.planner.store.get().fieldNames === false && document.getElementById('field-names').hidden")
         page.set_input_files('#file-layers', geojson)
         page.wait_for_selector('.sheet .choice')
         assert page.locator('.sheet .choice').count() == 3   # new season, and the two that exist
@@ -552,8 +574,25 @@ with server() as url, browser() as b:
         page.wait_for_function("document.querySelectorAll('#at-wrap tr[data-row]').length === 1")
         page.click('#at-wrap tr[data-row="1"] .at-go')
         page.wait_for_function(f"{DEBUG}.picked === 1")
+        # the marked shape: where it is and how big, to copy
+        page.wait_for_selector('#at-info:not([hidden])')
+        assert 'm²' in page.inner_text('#at-info') and 'E,' in page.inner_text('#at-info') and 'Row 2' in page.inner_text('#at-info'), page.inner_text('#at-info')
         page.wait_for_timeout(500)
         shot(page, f'{device}-table')
+        # a shape tapped on the map with Shift ticks its row in the table, and the map shows the ticked ones
+        page.fill('#at-filter', '')
+        page.click('#at-wrap tr[data-row="3"] .at-go')
+        page.wait_for_timeout(700)
+        xy = page.evaluate("id => { const c = window.planner.shapes()[id][0].features[3].coords, m = [c.reduce((a, p) => a + p[0], 0) / c.length, c.reduce((a, p) => a + p[1], 0) / c.length], px = window.planner.mapview.pixelOf(m), r = document.querySelector('#map').getBoundingClientRect(); return [r.left + px[0], r.top + px[1]]; }", tf)
+        page.keyboard.down('Shift')
+        page.mouse.click(*xy)
+        page.keyboard.up('Shift')
+        page.wait_for_function("document.querySelector('#at-wrap tr[data-row=\"3\"] td.at-n input')?.checked")
+        assert 'Row 4' in page.inner_text('#at-info')
+        page.click('#at-wrap tr[data-row="5"] td.at-n input')
+        page.wait_for_function(f"{DEBUG}.picked === 4 && document.querySelector('#at-count').textContent.includes('4 ticked')")      # rows 1 and 3 were ticked before
+        page.click('#at-wrap tr[data-row="3"] td.at-n input')
+        page.click('#at-wrap tr[data-row="5"] td.at-n input')
         # select by rule: block is A, or the label starts with check; then keep only those with block A; all ticked are marked on the map
         page.fill('#at-filter', '')
         page.click('#at-wrap tr[data-row="0"] td.at-n input')
@@ -576,7 +615,7 @@ with server() as url, browser() as b:
         shot(page, f'{device}-rule')
         page.click('#rule-tick')
         page.wait_for_function("document.querySelector('#at-count').textContent.includes('3 ticked')")
-        assert page.evaluate(f"{DEBUG}.picked") == 3 and not page.is_hidden('#at-show')
+        assert page.evaluate(f"{DEBUG}.picked") == 3 and not page.is_hidden("#at-show")
         assert page.evaluate("[...document.querySelectorAll('#at-wrap tr[data-row] td.at-n input:checked')].map(e => e.closest('tr').dataset.row)") == ['0', '1', '2']
         page.click('#at-rule')
         assert page.input_value('.rulerow[data-k="1"] [data-part="value"]') == 'CHECK', 'the last rule comes back'
@@ -895,10 +934,11 @@ with server() as url, browser() as b:
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
         # plan and check: how many plots fit, overlaps in a season, ground under plots
         has_outline = page.evaluate("!!window.planner.store.get().ws.outline")
-        page.evaluate("window.planner.tools.budget()")
+        page.evaluate("void window.planner.tools.budget()")
         if has_outline:
             page.click('.choice[data-key="outline"]')
         else:
+            page.click('.choice[data-key="draw"]')
             page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
             for fx, fy in [(0.3, 0.5), (0.7, 0.5), (0.7, 0.72)]:
                 page.mouse.click(*at(fx, fy))
@@ -911,6 +951,28 @@ with server() as url, browser() as b:
         page.dispatch_event('#bu-length', 'change')
         page.wait_for_function(f"Number(document.querySelector('#bu-result').textContent.match(/\\d+/)[0]) > {n_fit}")
         shot(page, f'{device}-budget')
+        close_sheets(page)
+        page.click('#tool-done')
+        # a rectangle of three taps: two along one side, one across; the plots line up against either side
+        page.evaluate("void window.planner.tools.budget()")
+        page.click('.choice[data-key="rect"]')
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        for fx, fy in [(0.3, 0.45), (0.7, 0.45), (0.5, 0.7)]:
+            page.mouse.click(*at(fx, fy))
+            page.wait_for_timeout(350)
+        page.wait_for_selector('#bu-result')
+        page.wait_for_function("/\\d+ plots?:/.test(document.querySelector('#bu-result').textContent)")
+        assert 'first side you tapped' in page.inner_text('.sheet')
+        for k in ['first', 'second']:
+            page.click(f'#bu-align [data-key="{k}"]')
+            page.wait_for_selector(f'#bu-align [data-key="{k}"][aria-checked="true"]')
+            page.wait_for_function("/\\d+ plots?:/.test(document.querySelector('#bu-result').textContent)")
+        shot(page, f'{device}-budget-rect')
+        # a table docked along the bottom takes the place of the one open there; they never stack up
+        fid0 = page.evaluate("Object.keys(window.planner.store.get().ws.fields).find(id => window.planner.store.get().ws.fields[id].layers.length === 1)")
+        page.evaluate(f"window.planner.openTable('{fid0}')")
+        page.wait_for_selector('#at-wrap')
+        assert page.locator('.sheet.dock').count() == 1 and page.locator('#bu-result').count() == 0
         close_sheets(page)
         page.click('#tool-done')
         gid_all = page.evaluate("window.planner.store.get().ws.groups.filter(g => !g.permanent).map(g => g.id)")
@@ -1013,6 +1075,14 @@ with server() as url, browser() as b:
         assert page.is_hidden('#toolbar') and page.evaluate("window.planner.mapview.marks()") == 0 and page.evaluate(f"{DEBUG}.mode") is None
         assert page.evaluate("window.planner.mapview.kept()") == 2 and page.is_visible('#measure-chip'), 'the measurements stay until cleared'
         assert page.get_attribute('#btn-distance', 'aria-pressed') == 'false'
+        # a tap on a measurement left on the map shows what it says, to copy or take away
+        page.wait_for_timeout(400)
+        page.mouse.click(*at(0.5, 0.75))
+        page.wait_for_selector('#mark-facts')
+        assert 'Length' in page.inner_text('#mark-facts')
+        page.click('#mark-remove')
+        page.wait_for_function("window.planner.mapview.kept() === 1")
+        close_sheets(page)
         page.click('#btn-area')
         page.wait_for_selector('#btn-area[aria-pressed="true"]')
         for fx, fy in [(0.4, 0.7), (0.6, 0.7), (0.6, 0.8)]:
@@ -1035,7 +1105,21 @@ with server() as url, browser() as b:
         page.wait_for_selector('#co-degrees')
         ll = page.inner_text('#co-degrees')
         close_sheets(page)
+        # the tool stays on: more points, each marked; Done keeps them, and a tap on one shows its coordinates
+        page.wait_for_timeout(400)
+        page.mouse.click(*at(0.35, 0.65))
+        page.wait_for_function("window.planner.mapview.kept() === 2")
+        assert (page.evaluate(f"{DEBUG}.mode") or '').startswith('shape')
+        shot(page, f'{device}-coordinates-kept')
         page.click('#tool-done')
+        assert page.evaluate("window.planner.mapview.kept()") == 2 and page.is_visible('#measure-chip')
+        page.wait_for_timeout(400)
+        page.mouse.click(*at(0.35, 0.65))
+        page.wait_for_selector('#co-degrees')
+        assert page.locator('#mark-remove').count() == 1
+        close_sheets(page)
+        page.click('#measure-clear')
+        assert page.evaluate("window.planner.mapview.kept()") == 0
         page.click('#btn-plan')
         page.click('.choice[data-key="goto"]')
         page.fill('#goto-input', 'somewhere')
@@ -1251,6 +1335,42 @@ with server() as url, browser() as b:
         assert pair.count() == 1 and 'Old plots' in pair.inner_text() and 'different names' in pair.inner_text(), page.inner_text('#dup-list')
         page.wait_for_timeout(300)
         shot(page, f'{device}-doubles')
+        # the doubles take the room they need: the whole width on a phone, wide on a computer
+        w, vw = page.evaluate("[document.querySelector('.sheet.roomy').getBoundingClientRect().width, innerWidth]")
+        assert w >= min(vw - 2, 900) or (vw >= 700 and w >= vw - 120), (w, vw)
+        # the rules are explained; a season can be left out
+        page.click('#dup-rules summary')
+        assert 'centimetre' in page.inner_text('#dup-rules') and 'labels' in page.inner_text('#dup-rules')
+        if page.evaluate('window.planner.store.get().ws.groups.length') > 1:
+            first = page.get_attribute('#dup-seasons [data-season]:not([data-season="*"])', 'data-season')
+            page.click(f'#dup-seasons [data-season="{first}"]')
+            page.wait_for_selector(f'#dup-seasons [data-season="{first}"][aria-pressed="true"]')
+            page.click('#dup-seasons [data-season="*"]')
+            page.wait_for_selector('#dup-seasons [data-season="*"][aria-pressed="true"]')
+        else:
+            assert page.locator('#dup-seasons').count() == 0
+        pair = page.locator('.dupset[data-kind="same"]:has-text("Other name")')
+        # compare: only the pair on the map, then side by side; the workspace is not changed
+        before = page.evaluate("window.planner.store.get().ws")
+        pair.locator('[data-dup="compare"]').click()
+        page.wait_for_selector('#compare-bar')
+        only = page.evaluate("window.planner.mapview.getOnly()")
+        assert only and len(only) == 2, only
+        assert page.evaluate("window.planner.mapview.debug().vectors.filter(v => v.visible).every(v => " + json.dumps(only) + ".includes(v.key.split(':')[0]))")
+        page.click(f'#compare-bar [data-cmp="{only[1]}"]')
+        assert page.evaluate("window.planner.mapview.getOnly().length") == 1
+        page.click('#compare-table')
+        page.wait_for_selector('#compare-summary tr[data-row="name"].differ')
+        assert page.locator('#compare-summary tr[data-row="shapes"].differ').count() == 0
+        assert 'HTML' not in page.inner_text('#compare-shapes') and page.locator('#compare-shapes tbody tr').count() >= 1
+        page.wait_for_timeout(300)
+        shot(page, f'{device}-compare-doubles')
+        close_sheets(page)
+        page.click('#compare-back')
+        page.wait_for_selector('#dup-list .dupset')
+        assert page.evaluate("window.planner.mapview.getOnly()") is None and page.locator('#compare-bar').count() == 0
+        assert page.evaluate("window.planner.store.get().ws") == before
+        pair = page.locator('.dupset[data-kind="same"]:has-text("Other name")')
         pair.locator('[data-dup="clean"]').click()
         page.click('#confirm-yes')
         page.wait_for_function(f"Object.keys(window.planner.store.get().ws.fields).length === {nf}")

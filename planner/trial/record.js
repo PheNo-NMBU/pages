@@ -14,6 +14,7 @@
 import { epsgInfo, utmScaleFactor, utmToLonLat } from '../../mgis2x/utm.js';
 import { TrialError, build, dimensions, expandValues, normalizePattern, validate } from './design.js';
 import { CORNERS, corners, norm, place } from './place.js';
+import { normalizeGcp } from './gcp.js';
 
 export const METHOD = 'trial/1';
 export const MAX_PLOTS = 20000;
@@ -50,6 +51,7 @@ export function normalizeDesign(d = {}) {
       serpentine: !!n.serpentine, first: int(n.first, 1), step: int(n.step, 1) || 1,
     },
     sizes: normalizeSizes(d.sizes),
+    ...(normalizeGcp(d.gcp) ? { gcp: normalizeGcp(d.gcp) } : {}),
   };
 }
 

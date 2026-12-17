@@ -54,6 +54,50 @@ const P = {
   '+new': 'M12 5v14M5 12h14',
 };
 const ALIAS = { 'reopen': 'unlock' };
+P.missing = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5v5.5M12 16.5v.5';
+P.dot = 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
+P.cloud = 'M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z';
+P.device = 'M4 5h16v11H4zM2 19h20';
+P.calendar = 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5';
+P.feather = 'M20 4C11 4 6 9 5 19M5 19 15 9M9 13h6';
+P.layers = 'M12 3 2 8l10 5 10-5zM2 13l10 5 10-5M2 17.5l10 5 10-5';
+P.image = 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.1';
+P.ab = 'M5 19 19 5M5 19h.1M19 5h.1';
+P.sample = 'M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z';
+P.share = 'M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4';
+P.settings = 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4';
+P.fullq = 'M4 4h6M4 4v6M20 4h-6M20 4v6M4 20h6M4 20v-6M20 20h-6M20 20v-6';
+// a choice without its own picture gets one from the words of its label (or its id): every menu reads the same way
+const WORDS = [
+  [/\b(remove|delete|clear)\b/i, 'remove'], [/\bzoom\b/i, 'zoom'], [/\btable\b/i, 'table'], [/\bexport|tractor|seeder\b/i, 'export'], [/colou?r/i, 'colour'],
+  [/\brename\b/i, 'rename'], [/\bcopy|copies\b/i, 'copy'], [/\bmove\b/i, 'move'], [/\bhistory|earlier|version/i, 'history'], [/\bdetails?\b|\bwhere is\b|\babout\b/i, 'details'],
+  [/\block|protect/i, 'protect'], [/\bprint/i, 'print'], [/\bsort|order/i, 'sortaz'], [/\bsample/i, 'sample'], [/\btrial/i, 'trial'], [/\bguide|\bab line/i, 'ab'],
+  [/\bdraw|\bshapes? by hand/i, 'draw'], [/\bortho|image|picture/i, 'image'], [/\blayer|project|season|group/i, 'layers'], [/\bsave|download|backup|\.zip/i, 'save'],
+  [/\bopen|choose|restore|folder|file/i, 'open'], [/\bshare|colleague|master/i, 'share'], [/\bshow|hide|view/i, 'toggle'], [/\bfull quality|full file/i, 'fullq'],
+  [/\blight\b/i, 'feather'], [/\byear|\b20\d\d\b/i, 'calendar'], [/\bmeasure|distance|length/i, 'distance'], [/\barea\b/i, 'area'], [/\bpoint|coordinate|position/i, 'coordinates'],
+  [/\bname/i, 'names'], [/\bcategor/i, 'category'], [/\bfill|value/i, 'fill'], [/\bnew\b|\badd\b|\bmake\b|\bstart\b/i, '+new'], [/\bsetting|snap|catch/i, 'settings'],
+];
+/** Markup of a named picture, for buttons and tags outside menus. */
+export const svgIcon = (key) => (P[key] ? svgOf(P[key]) : '');
+export function iconByWords(text) {
+  for (const [re, k] of WORDS) if (re.test(text)) return k;
+  return 'dot';
+}
+const svgOf = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+/** Give every choice in a sheet an icon tile (its own, else one from its words), so menus read alike everywhere. */
+export function decorateChoices(root) {
+  for (const b of root.querySelectorAll('.choice:not([data-iconed]):not([role="radio"])')) {
+    b.dataset.iconed = '1';
+    if (b.querySelector('.cicon')) continue;
+    const title = b.querySelector('span > div')?.textContent || b.textContent || '';
+    const key = P[b.dataset.key] ? b.dataset.key : P[(b.id || '').replace(/^(add|set|bk|save)-/, '')] ? (b.id || '').replace(/^(add|set|bk|save)-/, '') : iconByWords(`${title} ${b.id || ''}`);
+    const tile = document.createElement('span');
+    tile.className = 'cicon';
+    tile.innerHTML = svgOf(P[key]);
+    b.prepend(tile);
+    b.parentElement?.classList.add('iconic');
+  }
+}
 
 /** The picture for a menu choice as SVG markup, or '' when it has none. */
 export function iconFor(o) {

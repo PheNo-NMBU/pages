@@ -160,5 +160,14 @@ with server() as url, browser() as b:
         page.reload()
         page.wait_for_function("window.planner.store.get().ready")
         assert page.evaluate(f"{IMAGES}.map((r) => r.name)") == final
+        # a picture that is not available here (only this browser had it) is cleared with one button
+        page.evaluate(f"window.planner.store.set({{ images: {IMAGES}.map((r) => r.name === {final[0]!r} ? {{ ...r, status: 'missing' }} : r) }})")
+        P = panel(page, device)
+        page.wait_for_selector(f'{P} .pimg:has-text("{final[0]}") .itag.missing')
+        stay = page.evaluate(f"{IMAGES}.filter((r) => r.status === 'ready').length")       # after a reload a file from the plain chooser is not found again
+        page.click(f'{P} #i-clear-gone')
+        page.click('#confirm-yes')
+        page.wait_for_function(f"{IMAGES}.length === {stay}")
+        assert page.locator(f'{P} #i-clear-gone').count() == 0
         ctx.close()
 finish('image order', errors)

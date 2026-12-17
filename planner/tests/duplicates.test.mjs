@@ -63,3 +63,20 @@ test('a backup carries the workspace, the image list and the settings, and reads
   const m = B.matchImages(back.images, [{ name: 'B (2).tif', size: 20 }, { name: 'other.tif', size: 10 }]);
   assert.deepEqual(m.found.map((x) => x.saved.size), [20]); assert.deepEqual(m.missing.map((x) => x.size), [10]);
 });
+
+test('doubles only in the chosen seasons, and a set compared shape by shape', () => {
+  const ws = { groups: [{ id: 'g1', name: '2025', fields: ['a'] }, { id: 'g2', name: '2026', fields: ['d'] }, { id: 'g3', name: '2027', fields: ['e'] }],
+    fields: { a: field('a', 'North'), d: { ...field('d', 'North copy'), source: 'copy.shp' }, e: field('e', 'Again') } };
+  const shapes = { a: plots(100), d: [{ features: [{ coords: sq(103, 0), label: 'b', attrs: { TRT: '2' } }, { coords: [...sq(100, 0)].reverse(), label: 'A', attrs: {} }] }], e: plots(100) };
+  assert.equal(U.findDuplicates(ws, shapes)[0].fields.length, 3);
+  const two = U.findDuplicates(ws, shapes, { groups: new Set(['g1', 'g2']) });
+  assert.deepEqual(two[0].fields.map((f) => f.id), ['a', 'd']);
+  assert.equal(U.findDuplicates(ws, shapes, { groups: new Set(['g1']) }).length, 0);
+  const c = U.compareLayers(ws, shapes, ['a', 'd']);
+  const row = (k) => c.rows.find((r) => r.key === k);
+  assert.equal(row('name').differ, true); assert.equal(row('season').differ, true);
+  assert.equal(row('shapes').differ, false); assert.equal(row('epsg').differ, false);
+  assert.deepEqual(c.differing, { labels: 1, values: 1, missing: 0 });
+  assert.equal(c.shapes.length, 2);
+  assert.ok(U.RULES.same && U.RULES.name && U.RULES.differ.includes('labels'));
+});

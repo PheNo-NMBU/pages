@@ -5,6 +5,7 @@
 import { newId, groupOfField } from './model.js';
 import { METHOD, labelProblems, makeRecord, normalizeDesign, pointInPolygon, problemsOf, trialFromRecord, validateRecord } from './trial/record.js';
 import { corners } from './trial/place.js';
+import { gcpPoints } from './trial/gcp.js';
 
 export const MAX_UNDO = 50;
 export const MERGE_MS = 3000;
@@ -17,6 +18,8 @@ export function trialLayers(name, trial, now = null) {
   const layers = [{ name, kind: 'plots', count: t.plots.filter((f) => !f.removed).length, columns: t.plotColumns }], shapes = [{ features: t.plots }];
   if (t.lines.length) { layers.push({ name: `${name}_AB`, kind: 'ab', count: t.lines.length, columns: t.lineColumns }); shapes.push({ features: t.lines.map((f, i) => ({ ...f, lineType: t.lineTypes[i] })) }); }
   if (t.points.length) { layers.push({ name: `${name}_AB points`, kind: 'points', count: t.points.length, columns: [] }); shapes.push({ features: t.points }); }
+  const gcps = gcpPoints(t.size, t.origin, t.angle, t.design.gcp);
+  if (gcps.length) { layers.push({ name: `${name}_GCP`, kind: 'points', count: gcps.length, columns: ['NAME', 'NUMBER'] }); shapes.push({ features: gcps }); }
   return { layers, shapes, built: t };
 }
 

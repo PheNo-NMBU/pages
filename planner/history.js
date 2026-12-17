@@ -42,7 +42,69 @@ export function describeChange(prev, next) {
   for (const id of pn.keys()) if (!nn.has(id)) out.push('Removed a note');
   if (JSON.stringify((prev.guides || []).map((g) => g.coords || g)) !== JSON.stringify((next.guides || []).map((g) => g.coords || g))) out.push('Changed guide lines');
   if (JSON.stringify(prev.designs || []) !== JSON.stringify(next.designs || [])) out.push('Changed the trial designs');
+  if (JSON.stringify(prev.tractors || []) !== JSON.stringify(next.tractors || [])) out.push('Changed the tractors');
+  if (JSON.stringify(prev.farms || []) !== JSON.stringify(next.farms || [])) out.push('Changed the farms');
   return [...new Set(out)];
+}
+
+// what only changes how things look on this screen: never a reason to save into the shared folder
+const VIEW_ONLY = { ws: ['log', 'background', 'guidesOff'], group: ['visible', 'types'], field: ['visible', 'off'] };
+const omit = (o, keys) => { if (!o || typeof o !== 'object') return o; const out = { ...o }; for (const k of keys) delete out[k]; return out; };
+const content = (ws) => JSON.stringify({ ...omit(ws, VIEW_ONLY.ws), groups: (ws.groups || []).map((g) => omit(g, VIEW_ONLY.group)),
+  fields: Object.fromEntries(Object.entries(ws.fields || {}).map(([id, f]) => [id, omit(f, VIEW_ONLY.field)])) });
+
+/** True when something worth keeping changed (a style, a category, a value), not only what is shown or hidden. */
+export function contentChanged(prev, next) {
+  if (!prev || !next || prev === next) return false;
+  return content(prev) !== content(next);
+}
+
+/**
+ * In a copy of one's own, the layers and seasons of the master stay as they are: the name of the first one this change
+ * would alter, or ''. Adding to a season of the master is fine; showing and hiding too.
+ * @param master { fields: Set of ids, groups: Set of ids }
+ */
+export function touchesMaster(prev, next, master) {
+  if (!prev || !next || prev === next || !master) return '';
+  for (const id of master.fields) {
+    const a = prev.fields?.[id], b = next.fields?.[id];
+    if (!a) continue;
+    if (!b || JSON.stringify(omit(a, VIEW_ONLY.field)) !== JSON.stringify(omit(b, VIEW_ONLY.field))) return a.name;
+    const ga = (prev.groups || []).find((g) => g.fields.includes(id))?.id, gb = (next.groups || []).find((g) => g.fields.includes(id))?.id;
+    if (ga !== gb) return a.name;
+  }
+  const ng = new Map((next.groups || []).map((g) => [g.id, g]));
+  for (const g of prev.groups || []) {
+    if (!master.groups.has(g.id)) continue;
+    const n = ng.get(g.id);
+    if (!n) return g.name;
+    const { fields: fa, ...a } = omit(g, VIEW_ONLY.group), { fields: fb, ...b } = omit(n, VIEW_ONLY.group);
+    if (JSON.stringify(a) !== JSON.stringify(b)) return g.name;
+  }
+  return '';
+}
+
+/**
+ * How each layer of a colleague's copy stands against the master: 'new' (not in the master), 'changed' (in both,
+ * different, and changed in the copy since; a layer only the master changed later is 'older'), or 'same'.
+ * @param copy, master parsed backups ({ workspace, shapes })
+ */
+export function copyAgainstMaster(copy, master) {
+  const out = {}, mws = master?.workspace || { fields: {}, groups: [] };
+  const key = (ws, id) => `${(ws.groups || []).find((g) => g.fields.includes(id))?.name || ''}|${ws.fields[id]?.name || ''}`;
+  const byName = new Map(Object.keys(mws.fields || {}).map((id) => [key(mws, id), id]));
+  for (const [id, f] of Object.entries(copy.workspace.fields || {})) {
+    const mid = mws.fields?.[id] ? id : byName.get(key(copy.workspace, id));
+    if (!mid) { out[id] = { state: 'new' }; continue; }
+    const m = mws.fields[mid];
+    const same = JSON.stringify(omit(f, VIEW_ONLY.field)) === JSON.stringify(omit(m, VIEW_ONLY.field)) && JSON.stringify(copy.shapes?.[id] || []) === JSON.stringify(master.shapes?.[mid] || []);
+    if (same) { out[id] = { state: 'same', master: mid }; continue; }
+    // the log says when each side last changed it: the master changed it after the copy did, so the copy is behind
+    const lastAbout = (ws, name) => (ws.log || []).reduce((t, e) => (e.what.includes(`"${name}"`) ? Math.max(t, Date.parse(e.at) || 0) : t), 0);
+    const older = lastAbout(mws, m.name) > lastAbout(copy.workspace, f.name);
+    out[id] = { state: older ? 'older' : 'changed', master: mid };
+  }
+  return out;
 }
 
 /**

@@ -7,6 +7,7 @@ import { makeZip } from '../../mgis2x/zip.js';
 import { TrialError } from '../trial/design.js';
 import { BOUNDARY_CHOICES, FILE_KINDS, buildSeasonExport } from '../seasonexport.js';
 import { ensureProjection, transformer } from '../crs.js';
+import { farmOfFields, normalizeFarms } from '../farms.js';
 
 const STYLE = {
   plot: new ol.style.Style({ fill: new ol.style.Fill({ color: 'rgba(37,125,224,.28)' }), stroke: new ol.style.Stroke({ color: '#1b5fb0', width: 1.2 }) }),
@@ -90,11 +91,20 @@ export function setupExport(app) {
     const input = (id, label, obj, k, placeholder = '', mode = 'text') => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label),
       h('input', { class: 'textfield', type: 'text', inputmode: mode, id, value: obj[k], placeholder, autocomplete: 'off', oninput: (e) => { obj[k] = e.target.value; refresh(); } }));
 
+    // Farm: typed, or picked from the farms (with a boundary, the one the fields lie in is chosen by itself)
+    const farmInput = (m, here) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, here && !m.farmTyped ? `Farm (the fields lie in ${here})` : 'Farm'),
+      h('input', { class: 'textfield', type: 'text', id: 'mc-farm', value: m.farm, placeholder: 'Farm', autocomplete: 'off', list: 'mc-farms', oninput: (e) => { m.farm = e.target.value; m.farmTyped = !!e.target.value.trim(); refresh(); } }),
+      h('datalist', { id: 'mc-farms' }, normalizeFarms(S().ws.farms).map((f) => h('option', { value: f.name }))),
+      app.farmsSheet ? h('button', { class: 'btn small', id: 'mc-farms-manage', onclick: async () => { await app.farmsSheet(); draw(); } }, 'Farms…') : null);
+
     function draw() {
       const ws = wsNow(), g = ws.groups.find((x) => x.id === groupId);
       if (!g) { sheet.close(); return; }
       const fields = g.fields.map((id) => ws.fields[id]).filter(Boolean), m = o.machine;
       const sel = fields.filter((f) => picked.has(f.id)), trials = sel.filter((f) => f.trial);
+      // the farm the ticked fields lie in fills in the Farm, unless one was typed
+      const farmHere = sel.length ? farmOfFields(S().ws, app.shapes?.() || {}, sel.map((f) => f.id), (a, b) => { try { return transformer(a, b); } catch { return null; } }) : null;
+      if (!o.machine.farmTyped) o.machine.farm = farmHere || '';
       const hasMachine = trials.some((f) => f.trial.design.pattern.use_machine_pattern && f.trial.design.pattern.machine_pattern);
       if (!hasMachine) m.tmx = false;
       // the lists keep their place: ticking a field far down must not jump back to the top
@@ -116,7 +126,7 @@ export function setupExport(app) {
           seg('mc-kind', 'Machine', [{ key: 'wintersteiger', label: 'WINTERSTEIGER plot seeder' }, { key: 'trimble', label: 'Trimble display (AgGPS)' }], m.kind, (k) => { m.kind = k; }),
           ...(m.kind === 'wintersteiger' ? [h('p', { class: 'muted' }, 'One zip with the plots of the ticked fields in longitude and latitude and the columns ROW, COL, NAME and your plot data. A field that came from a file is written as it is. Put it in a folder named WINTERSTEIGER on the memory stick.')] : [
             h('p', { class: 'muted' }, 'A zip holding the AgGPS folder, one field folder per ticked field, with its plots and its lines. Unzip it onto the memory stick so that AgGPS is at the top.'),
-            h('div', { class: 'tb-grid' }, input('mc-client', 'Client', m, 'client', 'Client'), input('mc-farm', 'Farm', m, 'farm', 'Farm'), ...(sel.length === 1 ? [input('mc-field', 'Field', m, 'field', sel[0].name)] : []), input('mc-practice', 'Work', m, 'practice', 'Sowing')),
+            h('div', { class: 'tb-grid' }, input('mc-client', 'Client', m, 'client', 'Client'), farmInput(m, farmHere), ...(sel.length === 1 ? [input('mc-field', 'Field', m, 'field', sel[0].name)] : []), input('mc-practice', 'Work', m, 'practice', 'Sowing')),
             h('div', { class: 'seg' }, chip('mc-tmx', 'For a TMX-2050: one area per machine pass', () => m.tmx, () => { m.tmx = !m.tmx; }, !hasMachine), chip('mc-outlines', 'Plot outlines as lines', () => m.outlines, () => { m.outlines = !m.outlines; }),
               chip('mc-swaths', 'Guidance lines also as swaths', () => m.swaths, () => { m.swaths = !m.swaths; }), chip('mc-point', 'A point in the first plot', () => m.firstPoint, () => { m.firstPoint = !m.firstPoint; })),
             hasMachine ? null : h('p', { class: 'muted' }, 'The TMX-2050 layout needs a machine in the design (working width and sections).'),

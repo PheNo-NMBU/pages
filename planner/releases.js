@@ -7,8 +7,50 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
-  { version: '0.53.1', date: '2026-12-17T09:15:00Z', items: [
-    { text: 'A pasted satellite tile address with a space around it now works; a space or a <placeholder> inside it is named.', guide: '' },
+  { version: '0.62.0', date: '2026-12-17T16:45:00Z', items: [
+    { text: 'Tractors: keep a list in the trial builder; picking one fills in the machine and the way between rows.', guide: '' },
+    { text: 'Farms: give a farm a boundary layer, and the machine export fills in the farm the fields lie in. You can still type another.', guide: '' },
+    { text: 'Where am I (map button): your position, whether it is an RTK fix or plain GPS, and the plot you stand in.', guide: '' },
+  ] },
+  { version: '0.61.0', date: '2026-12-17T16:00:00Z', items: [
+    { text: 'Copies of colleagues: only layers that are new or changed in the copy are offered; a changed one replaces the master\'s layer.', guide: '' },
+    { text: 'Trial design: Ground control points around the plots, one outside each corner and more along long sides. Add them to a trial later too.', guide: '' },
+    { text: 'Position of a trial: Parallel, in place turns it to run along a line or a side of a field without moving it.', guide: '' },
+  ] },
+  { version: '0.60.0', date: '2026-12-17T15:00:00Z', items: [
+    { text: 'Viewing the master is read only: nothing changes until you start your own copy. In your copy, the master layers stay as they are.', guide: '' },
+    { text: 'Editor password: editing the master asks for it. The first editor sets it; Editor password in the top label changes it.', guide: '' },
+    { text: 'Edit the master says when a colleague is editing it at the same time.', guide: '' },
+    { text: 'A new trial starts with the values you used last. An empty way, path, distance or run-in counts as 0.', guide: '' },
+  ] },
+  { version: '0.59.0', date: '2026-12-17T14:45:00Z', items: [
+    { text: 'Fixed: in editor mode, table values, moved shapes, colours and categories are now saved into the master too.', guide: '' },
+    { text: 'A change made while a save runs is saved right after it, and Unsaved stays until it is.', guide: '' },
+  ] },
+  { version: '0.58.0', date: '2026-12-17T14:30:00Z', items: [
+    { text: 'Ticking rows in a table marks them on the map, and tapping shapes on the map picks their rows. Shift or Ctrl adds more.', guide: '' },
+    { text: 'The table shows the middle, size and corners of the marked shape, with Copy and Copy the points.', guide: '' },
+    { text: 'An Unsaved pill shows changes not yet saved anywhere; tap it to save. Closing the tab warns first.', guide: '' },
+    { text: 'When a new version is out, a notice offers to save first and then reload. Messages move to the top while a sheet is open.', guide: '' },
+  ] },
+  { version: '0.57.0', date: '2026-12-17T13:00:00Z', items: [
+    { text: 'Doubles and Side by side use the whole width on a phone and a wide window on a computer.', guide: '' },
+  ] },
+  { version: '0.56.0', date: '2026-12-17T12:30:00Z', items: [
+    { text: 'How many plots fit: a rectangle from three taps, with plots lined up against either side.', guide: '' },
+    { text: 'Measure marks stay after Done, points too; tap one for its numbers and Copy. Coordinates keep marking until Done.', guide: '' },
+    { text: 'Menus show an icon and a bold title for each choice. Turning a layer on shows its hidden season too.', guide: '' },
+    { text: 'My images: icon buttons for every grouping, short names with icon tags, and Clear for pictures not here.', guide: '' },
+  ] },
+  { version: '0.55.0', date: '2026-12-17T10:00:00Z', items: [
+    { text: 'Each ortho says Sync folder or This browser only. Add to the sync folder copies the full .tif and its light version.', guide: '' },
+    { text: 'Layer names on the map: a toggle in the layer list. Click a name to select the layer, double click for its menu.', guide: '' },
+    { text: 'Doubles: pick the seasons, read the rules, and Compare a set alone on the map with its tables side by side.', guide: '' },
+    { text: 'Start my own copy, from the label at the top, makes a copy of your own in a shared folder for planning.', guide: '' },
+  ] },
+  { version: '0.54.0', date: '2026-12-17T09:00:00Z', items: [
+    { text: 'Choosing an ortho again matches it by name, size and content. A new file date after syncing no longer makes it a different file.', guide: '' },
+    { text: 'Adding the full .tif of a light ortho turns it into the full one in place. The shared folder then gets the .tif too.', guide: '' },
   ] },
   { version: '0.53.0', date: '2026-12-16T16:00:00Z', items: [
     { text: 'Soft grey: a calm middle theme between Day and Night, easier on the eyes in long sessions. Pick it in Settings.', guide: 'tidy' },

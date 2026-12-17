@@ -2,6 +2,7 @@
 // The geometry is in ../geometry.js and works in metres in the map's zone; this turns the shape's own
 // coordinates into the zone and back.
 
+import { dock } from './dock.js';
 import { $, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import * as G from '../geometry.js';
@@ -49,7 +50,7 @@ export function setupShapeTools(app) {
       const add = r.out.map((c) => { const f = D.newFeature(kind === 'plots' ? 'plots' : 'lines', app.fromZone(fieldId, c), D.nextLabel(kind === 'plots' ? 'plots' : 'lines', list), ft.attrs); list = [...list, f]; return f; });
       if (app.updateLayer(fieldId, n, { features: list }) !== false) { sheet.close(); toast(`Added ${add.length} offset cop${add.length === 1 ? 'y' : 'ies'} to the layer.`); }
     } }, 'Add the copies') });
-    sheet.el.classList.add('dock'); sheet.el.parentElement.classList.add('dockwrap');
+    dock(sheet);
     sheet.body.style.overflow = 'auto';
     preview();
   }

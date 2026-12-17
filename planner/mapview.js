@@ -59,13 +59,15 @@ export function createMapView(target, cb = {}) {
   });
   map.on('singleclick', (e) => {
     if (mode || Date.now() - modeTap < 500) return;      // that tap drew or picked a line
+    const kept = cb.onMarkTap ? map.forEachFeatureAtPixel(e.pixel, (f) => (f.get('mark') ?? -1) + 1 || undefined, { hitTolerance: 8, layerFilter: (l) => l.getSource?.() === keptSource }) : undefined;
+    if (kept) { cb.onMarkTap(kept - 1); return; }
     const note = map.forEachFeatureAtPixel(e.pixel, (f) => f.get('note'), { hitTolerance: 10, layerFilter: (l) => l === noteLayer });
     if (note) { cb.onNoteTap?.(note); return; }
     const guide = map.forEachFeatureAtPixel(e.pixel, (f) => f.get('guide'), { hitTolerance: 8, layerFilter: (l) => l === guideLayer });
     if (guide && !(frame && frameHit(e.pixel, 12))) { cb.onGuideTap?.(guide); return; }
     const hit = hitAt(e.pixel);
     if (frame && frameHit(e.pixel, 12)) return;     // a tap on the trial being moved is not a question about a plot
-    cb.onTap?.(hit);
+    cb.onTap?.(hit, e.originalEvent);
   });
   // a right click asks for the menu of what lies under it
   map.getViewport().addEventListener('contextmenu', (e) => {
@@ -312,13 +314,21 @@ export function createMapView(target, cb = {}) {
       return;
     }
     let best = null;
-    map.forEachFeatureAtPixel(e.pixel, (f, layer) => {
-      const g = f.getGeometry();
-      if (g.getType() !== 'LineString') return false;
-      const seg = nearestSegment(g.getCoordinates(), e.coordinate);
-      if (seg && (!best || seg.distance < best.distance)) best = seg;
+    // with edges: the side of an area (a field's outline, a plot) counts as a line too
+    const edges = !!mode.edges, except = mode.except || null;
+    const rings = (g) => (g.getType() === 'LineString' ? [g.getCoordinates()] : !edges ? [] : g.getType() === 'Polygon' ? g.getCoordinates() : g.getType() === 'MultiPolygon' ? g.getCoordinates().flat() : []);
+    map.forEachFeatureAtPixel(e.pixel, (f) => {
+      for (const ring of rings(f.getGeometry())) {
+        const seg = nearestSegment(ring, e.coordinate);
+        if (seg && (!best || seg.distance < best.distance)) best = seg;
+      }
       return false;
-    }, { hitTolerance: e.originalEvent?.pointerType === 'touch' ? 18 : 10, layerFilter: (l) => l === guideLayer || ['lines', 'ab'].includes(vectorLayers.get(`${l.get('ref')?.fieldId}:${l.get('ref')?.n}`)?.kind) });
+    }, { hitTolerance: e.originalEvent?.pointerType === 'touch' ? 18 : 10, layerFilter: (l) => {
+      if (l === guideLayer) return true;
+      const ref = l.get('ref'), kind = vectorLayers.get(`${ref?.fieldId}:${ref?.n}`)?.kind;
+      if (!kind || (except && ref.fieldId === except)) return false;
+      return ['lines', 'ab'].includes(kind) || (edges && kind === 'plots');
+    } });
     if (!best) { mode.onMiss?.(); return; }
     const m = mode;
     stopMode();
@@ -368,12 +378,13 @@ export function createMapView(target, cb = {}) {
   /** Show marks: [{kind: 'point'|'line'|'area', coords, text?, color?, dash?}] in the map's zone; an empty list takes them away. */
   function setMarks(list, source = markSource) {
     source.clear();
-    for (const m of list || []) {
+    for (const [i, m] of (list || []).entries()) {
       const geom = m.kind === 'point' ? new ol.geom.Point(m.coords) : m.kind === 'area' ? new ol.geom.Polygon([[...m.coords, m.coords[0]]]) : new ol.geom.LineString(m.coords);
       const f = new ol.Feature(geom);
       if (m.text) f.set('text', m.text, true);
       if (m.color) f.set('color', m.color, true);
       if (m.dash) f.set('dash', true, true);
+      f.set('mark', i, true);
       source.addFeature(f);
     }
   }
@@ -480,7 +491,16 @@ export function createMapView(target, cb = {}) {
    * @param {object[]} images catalogue records, drawn in list order (first on top)
    * @param {Map<string, object>} tilesById opened images (see imagestore.openTiles); images without one are not drawn
    */
+  // while a set of layers is compared, only they are on the map: no other layer, no image (the workspace is not changed)
+  let only = null, lastImages = [], lastTiles = new Map(), lastVersion = 0;
+  function setOnly(ids) {
+    only = ids ? new Set(ids) : null;
+    guideLayer.setVisible(!only); noteLayer.setVisible(!only);
+    if (ws && shapesRef) syncVectors(ws, shapesRef, lastVersion);
+    syncImages(lastImages, lastTiles);
+  }
   function syncImages(images, tilesById) {
+    lastImages = images; lastTiles = tilesById;
     const keep = new Set();
     images.forEach((rec, i) => {
       const tiles = tilesById.get(rec.id);
@@ -495,7 +515,7 @@ export function createMapView(target, cb = {}) {
         imageLayers.set(rec.id, layer);
         map.addLayer(layer);
       }
-      layer.setVisible(rec.visible !== false);
+      layer.setVisible(!only && rec.visible !== false);
       layer.setOpacity((rec.opacity ?? 100) / 100);
       layer.setZIndex(100 + images.length - i);
     });
@@ -610,7 +630,7 @@ export function createMapView(target, cb = {}) {
    * @param {number} version changes whenever a style changes (clears cached styles)
    */
   function syncVectors(workspace, shapes, version) {
-    ws = workspace; shapesRef = shapes;
+    ws = workspace; shapesRef = shapes; lastVersion = version;
     scaleCache.clear();
     const keep = new Set();
     const groups = ws.groups;
@@ -645,7 +665,7 @@ export function createMapView(target, cb = {}) {
             vectorLayers.set(key, v);
             map.addLayer(layer);
           }
-          v.layer.setVisible(layerVisible(ws, group, field, l) || (l.kind === 'plots' && group.visible && field.visible && group.types.labels && !field.off?.includes(n)));
+          v.layer.setVisible(only ? only.has(fieldId) : layerVisible(ws, group, field, l) || (l.kind === 'plots' && group.visible && field.visible && group.types.labels && !field.off?.includes(n)));
           // seasons higher in the list lie on top; inside a season points lie over lines over plots, and of two layers of a kind the higher one in the list
           v.layer.setZIndex(1000 + (groups.length - gi) * 10 + KIND_ORDER[l.kind] + Math.max(0, 999 - group.fields.indexOf(fieldId)) / 1000);
           if (group.style.colorBy && l.kind === 'plots') v.layer.changed();      // the scale may have changed with another field's values
@@ -723,10 +743,14 @@ export function createMapView(target, cb = {}) {
   }
 
   return {
-    map, setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, startPoint, stopMode, startShape, shapeFinish, shapeUndo, setSnap, getSnap: () => ({ ...snapOpts }),
+    map, setOnly, getOnly: () => (only ? [...only] : null), setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, startPoint, stopMode, startShape, shapeFinish, shapeUndo, setSnap, getSnap: () => ({ ...snapOpts }),
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
+    /** Keep a point in the middle of the map; from far out, come close enough to see plots. */
+    centerOn(p) { const v = map.getView(); if (!(v.getResolution() <= 2)) v.setResolution(0.25); v.setCenter(p); },
+    /** The fields with a shape layer shown on the map now. */
+    shownFields() { const out = new Set(); for (const v of vectorLayers.values()) if (v.layer.getVisible()) out.add(v.fieldId); return out; },
     /** Call fn() whenever the view stops moving; returns a function that stops it. */
     onMoveEnd(fn) { const k = map.on('moveend', fn); return () => ol.Observable.unByKey(k); },
     /** The width and height of the map on screen in metres. */

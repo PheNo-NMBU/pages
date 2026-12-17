@@ -1,6 +1,7 @@
 // A map sheet to print or save as PDF at a fixed scale. The numbers are in ../print.js; the picture
 // of the map is drawn by mapview.renderAt at the exact ground size, so 1:500 on paper is 1:500.
 
+import { dock } from './dock.js';
 import { $, download, esc, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import { transformer, zoneName } from '../crs.js';
@@ -95,7 +96,7 @@ export function setupPrint(app) {
     }
     const sheet = openSheet({ title: 'Print a map', body, foot, onClose: () => { stopMove?.(); mapview.setMarks([]); } });
     sheet.foot = foot;
-    sheet.el.classList.add('dock'); sheet.el.parentElement.classList.add('dockwrap');
+    dock(sheet);
     sheet.body.style.overflow = 'auto';
     draw();
     stopMove = mapview.onMoveEnd(() => { if (busy) return; if (!o.scale) draw(); else frame(); });
