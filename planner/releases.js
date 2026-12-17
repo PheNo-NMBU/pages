@@ -13,6 +13,9 @@ export const RELEASES = [
     { text: 'Esri takes an access token. Google and Bing addresses are refused, and a pasted address with spaces around it now works.', guide: 'satellite' },
     { text: 'Through time (map button): slide along the dates of your orthomosaics and the Sentinel-2 pictures; your own switches come back after.', guide: 'satellite' },
   ] },
+  { version: '0.63.0', date: '2026-12-17T22:30:00Z', items: [
+    { text: 'Tap a polygon, then Use as a farm boundary: it is copied into the farm\'s own layer in the group Farms, to keep and edit apart.', guide: '' },
+  ] },
   { version: '0.62.0', date: '2026-12-17T16:45:00Z', items: [
     { text: 'Tractors: keep a list in the trial builder; picking one fills in the machine and the way between rows.', guide: '' },
     { text: 'Farms: give a farm a boundary layer, and the machine export fills in the farm the fields lie in. You can still type another.', guide: '' },

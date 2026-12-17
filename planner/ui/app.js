@@ -1421,6 +1421,47 @@ async function takeFields(parsed, ids) {
   return n;
 }
 
+const FARM_SOURCE = 'Farm boundary', FARMS_GROUP = 'Farms';
+/**
+ * A polygon of a layer as the boundary of a farm (an existing one, or a new one). The shape is copied into a layer
+ * of its own in the group "Farms", so it is kept and edited apart from where it came from.
+ */
+async function farmBoundaryFrom(fieldId, n, index) {
+  const f = S().ws.fields[fieldId], feat = shapes[fieldId]?.[n]?.features?.[index];
+  if (!f || !feat) return null;
+  if (readOnly()) { tellReadOnly(); return null; }
+  const farms = normalizeFarms(S().ws.farms);
+  let key = await ask('Boundary of which farm?', [...farms.map((x) => ({ key: x.id, label: x.name, sub: x.boundary && S().ws.fields[x.boundary] ? `Replaces its boundary now: ${S().ws.fields[x.boundary].name}` : 'Has no boundary yet' })), { key: '+new', label: 'A new farm…' }]);
+  if (!key) return null;
+  let farm = farms.find((x) => x.id === key);
+  if (key === '+new') {
+    const name = await nameSheet('Name of the farm', '', 'Create');
+    if (!name) return null;
+    if (farms.some((x) => x.name.toLowerCase() === name.trim().toLowerCase())) { toast(`There is a farm named "${name.trim()}" already: choose it in the list instead.`, 'warn'); return null; }
+    farm = { id: `farm-${Date.now().toString(36)}`, name: name.trim(), boundary: null };
+  }
+  const shape = { ...structuredClone(feat), label: farm.name };
+  const own = farm.boundary && S().ws.fields[farm.boundary]?.source === FARM_SOURCE ? farm.boundary : null;
+  if (own && S().ws.fields[own].epsg === f.epsg) {
+    // the farm has a boundary layer of its own already: its shape is replaced, the layer stays
+    updateLayer(own, 0, { features: [shape] });
+  } else {
+    let ws = S().ws, g = ws.groups.find((x) => x.permanent && x.name === FARMS_GROUP);
+    if (!g) { ws = M.addGroup(ws, FARMS_GROUP, undefined, true); g = ws.groups.at(-1); }
+    const name = M.freeFieldName(ws, g.id, `${farm.name} boundary`);
+    const item = M.fieldFromLayers(name, { epsg: f.epsg, layers: [{ name, kind: 'plots', columns: [], features: [shape] }] }, FARM_SOURCE);
+    shapes[item.field.id] = item.shapes;
+    try { await dbPut('fields', { id: item.field.id, layers: item.shapes }); } catch { toast('The boundary could not be kept in this browser.', 'bad'); }
+    store.set({ shapesVersion: S().shapesVersion + 1 });
+    if (!setWs(M.addFields(ws, g.id, [item.field]), { style: true })) return null;
+    farm = { ...farm, boundary: item.field.id };
+  }
+  const list = farms.some((x) => x.id === farm.id) ? farms.map((x) => (x.id === farm.id ? { ...x, boundary: farm.boundary } : x)) : [...farms, farm];
+  setWs({ ...S().ws, farms: normalizeFarms(list) });
+  toast(`This shape is now the boundary of ${farm.name}, kept as its own layer in "${FARMS_GROUP}": edit it there. Fields inside it belong to ${farm.name}.`);
+  return farm;
+}
+
 /** The farms: a name and the layer whose areas are its boundary. Resolves when closed. */
 function farmsSheet() {
   return new Promise((resolve) => {
@@ -1929,7 +1970,8 @@ function featureSheet(hit) {
         topSheet()?.close();
         setWs({ ...S().ws, outline: is ? null : { fieldId: hit.fieldId, layer: hit.layer, index: hit.index } });
         toast(is ? 'No field outline is set now.' : 'This shape is the field outline. A trial says which of its plots lie outside it, and can be cut on it.');
-      } }, is ? 'Stop using as the field outline' : 'Use as the field outline'));
+      } }, is ? 'Stop using as the field outline' : 'Use as the field outline'),
+        h('button', { class: 'btn', id: 'feature-farm', onclick: () => { topSheet()?.close(); farmBoundaryFrom(hit.fieldId, n, hit.index); } }, 'Use as a farm boundary…'));
     })() : null,
     f.trial ? h('div', { class: 'row' }, h('button', { class: 'btn', id: 'feature-position', onclick: () => { topSheet()?.close(); trials.positionSheet(hit.fieldId); } }, 'Position of the trial…'))
       : h('p', { class: 'muted' }, layer.kind === 'plots' ? 'Click a value to change it. Plots stay with their field; lines and points can go to another layer of the same group.' : 'Click a value to change it. Moving and copying stay inside the group, so nothing leaves its season by accident.')].filter(Boolean) });
@@ -2336,7 +2378,7 @@ const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => what
 const here = setupHere({ mapview, toast, S, shapes: () => shapes, beforeStart: () => trials.stopStake() });
 $('#btn-here').addEventListener('click', () => here.toggle());
 const timebar = setupTimebar({ S, store, mapview, satPref: () => ({ ...EMPTY_SATELLITE, ...loadPref('satellite', EMPTY_SATELLITE) }), fetchPasses });
-window.planner = { here, timebar, farmsSheet, undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
+window.planner = { farmBoundaryFrom, here, timebar, farmsSheet, undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

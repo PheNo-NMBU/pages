@@ -687,6 +687,22 @@ with server() as base, browser() as b:
         page.wait_for_function(f"Object.keys(planner.store.get().ws.fields).length === {n_f + 1}")
         page.evaluate("""() => { const s = planner.store.get(), id = Object.keys(s.ws.fields).find(k => s.ws.fields[k].name === 'Whole field');
           planner.store.set({ ws: { ...s.ws, outline: { fieldId: id, layer: 0, index: 0 } } }); }""")
+        # a polygon of a layer becomes a farm's boundary: copied into a layer of its own in "Farms", and the trial lies in it
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        page.evaluate("void (() => { const s = planner.store.get(), id = Object.keys(s.ws.fields).find(k => s.ws.fields[k].name === 'Whole field'); planner.farmBoundaryFrom(id, 0, 0); })()")
+        page.click('.sheet .choice[data-key="+new"]')
+        page.fill('#name-input', 'Hogskole farm')
+        page.click('#name-save')
+        page.wait_for_function("(planner.store.get().ws.farms || []).some(f => f.name === 'Hogskole farm' && f.boundary)")
+        fb = page.evaluate("(() => { const s = planner.store.get(), f = s.ws.farms.find(x => x.name === 'Hogskole farm'), b = s.ws.fields[f.boundary], g = s.ws.groups.find(x => x.fields.includes(f.boundary)); return { source: b.source, group: g.name, permanent: !!g.permanent, n: planner.shapes()[f.boundary][0].features.length }; })()")
+        assert fb == {'source': 'Farm boundary', 'group': 'Farms', 'permanent': True, 'n': 1}, fb
+        page.evaluate("void (() => { const s = planner.store.get(), id = Object.keys(s.ws.fields).find(k => s.ws.fields[k].name === 'Whole field'); planner.farmBoundaryFrom(id, 0, 0); })()")
+        page.click('.sheet .choice >> text=Hogskole farm')
+        page.wait_for_timeout(300)
+        assert page.evaluate("Object.values(planner.store.get().ws.fields).filter(f => f.source === 'Farm boundary').length") == 1, 'choosing it again replaces the shape, no second layer'
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        # the farm group is taken away again, so the rest of the check sees the seasons it expects
+        page.evaluate("(() => { const ws = planner.store.get().ws, g = ws.groups.find(x => x.name === 'Farms'); const fields = { ...ws.fields }; for (const id of g.fields) delete fields[id]; planner.setWs({ ...ws, farms: (ws.farms || []).filter(f => f.name !== 'Hogskole farm'), groups: ws.groups.filter(x => x !== g), fields }); })()")
         before = page.evaluate("id => { const p = planner.store.get().ws.fields[id].trial.design.pattern; return [p.rows, p.cols]; }", fid)
         page.evaluate("id => { planner.trials.fillSheet(id); }", fid)
         page.wait_for_function("/plots fit/.test(document.querySelector('#fill-result')?.textContent || '')")
