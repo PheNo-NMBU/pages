@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.64.0', date: '2026-12-17T23:32:00Z', items: [
+    { text: 'An orthomosaic that is not cloud optimized opens at once: zoom in to see it, read straight from the file.', guide: '' },
+    { text: 'Opening a workspace or a shared folder no longer makes small levels by itself: each such picture offers Make small levels.', guide: '' },
+    { text: 'Small levels are made in the background, one picture at a time, while you keep working on the map.', guide: '' },
+  ] },
   { version: '0.63.0', date: '2026-12-17T22:30:00Z', items: [
     { text: 'Tap a polygon, then Use as a farm boundary: it is copied into the farm\'s own layer in the group Farms, to keep and edit apart.', guide: '' },
   ] },

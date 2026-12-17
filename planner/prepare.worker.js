@@ -4,7 +4,9 @@
 //  - the small levels for looking from far away, when the file does not carry them (overviews);
 //  - on request, an exact copy of the file, byte for byte, for browsers that cannot find a file again.
 // The user's file is only read. Messages in: {type: 'prepare', id, file, helpers, memory}, {type: 'copy', id, file},
-// {type: 'cancel'}. Messages out: info, progress, done, error, cancelled.
+// {type: 'bare', id, file}, {type: 'cancel'}. Messages out: info, progress, done, error, cancelled.
+// 'bare' makes nothing: it writes what the map needs to show the picture straight from the file at once, with only the
+// levels the file carries (meta.pending says how many are still to be made). 'prepare' later adds the small levels.
 
 import { TiffError, openTiff } from './tiff.js';
 import { createBlockReader, decodeJpeg, fileReader, halfBand } from './blocks.js';
@@ -19,9 +21,9 @@ class Cancelled extends Error {}
 self.onmessage = (e) => {
   const m = e.data;
   if (m.type === 'cancel') { cancelled = true; return; }
-  if (m.type !== 'prepare' && m.type !== 'copy') return;
+  if (m.type !== 'prepare' && m.type !== 'copy' && m.type !== 'bare') return;
   cancelled = false;
-  (m.type === 'prepare' ? prepare(m) : copy(m)).catch((ex) => {
+  (m.type === 'prepare' ? prepare(m) : m.type === 'bare' ? bare(m) : copy(m)).catch((ex) => {
     if (ex instanceof Cancelled) self.postMessage({ type: 'cancelled', id: m.id });
     else self.postMessage({ type: 'error', id: m.id, known: ex instanceof TiffError || ex.name === 'QuotaExceededError',
       message: ex instanceof TiffError ? ex.message : ex.name === 'QuotaExceededError' ? 'There is not enough space in this browser.' : `Could not read the image: ${ex.message || ex}` });
@@ -78,6 +80,25 @@ function bandSource(file, tiff, n, helpers, memory = 512 * 1024 * 1024) {
   };
 }
 
+/** What the map needs for the levels the file carries itself; `pending` is how many smaller levels are still to be made. */
+function bareMeta(tiff, plan) {
+  const fileLevels = plan.filter((L) => L.from === 'file'), pending = plan.length - fileLevels.length;
+  return { v: 2, width: tiff.width, height: tiff.height, tile: TILE, bytes: 0, striped: !tiff.tiled,
+    levels: fileLevels.map((L) => ({ w: L.w, h: L.h, cols: L.cols, rows: L.rows, from: L.from, n: L.n })), ...(pending ? { pending } : {}) };
+}
+
+/** Show the picture at once, from its file only: nothing is made, only meta.json is written (small levels made before stay unused and go). */
+async function bare({ id, file }) {
+  const t0 = performance.now();
+  const tiff = await openTiff(fileReader(file), file.size, { decodeJpeg });
+  const plan = planLevels(tiff), meta = bareMeta(tiff, plan);
+  const { dir } = await imageDir(id, true);
+  await writeJson(dir, 'meta.json', meta);
+  for await (const name of dir.keys()) if (/^L\d+\.bin$/.test(name)) await dir.removeEntry(name);
+  self.postMessage({ type: 'done', id, width: tiff.width, height: tiff.height, geo: tiff.geo, bytes: 0, tiles: 0, inFile: meta.levels.length - 1, made: 0,
+    pending: meta.pending || 0, ms: Math.round(performance.now() - t0), notes: tiff.notes });
+}
+
 async function prepare({ id, file, helpers, memory }) {
   const t0 = performance.now();
   const tiff = await openTiff(fileReader(file), file.size, { decodeJpeg });
@@ -87,9 +108,11 @@ async function prepare({ id, file, helpers, memory }) {
   self.postMessage({ type: 'info', id, width, height, geo: tiff.geo, compression: tiff.compression, tiled: tiff.tiled, notes: tiff.notes, inFile: fileLevels.length - 1, toMake: made.length });
 
   const { store } = await imageDir(id, true);
-  // an exact copy kept earlier stays; everything else from an earlier try goes
+  // an exact copy kept earlier stays; everything else from an earlier try goes. Until the small levels are complete, meta.json
+  // says to show the picture from the file only, so the picture stays on the map while they are made (and after a cancel)
   const dir = await store.getDirectoryHandle(id, { create: true });
-  for await (const name of dir.keys()) if (name !== 'source.bin') await dir.removeEntry(name);
+  await writeJson(dir, 'meta.json', bareMeta(tiff, plan));
+  for await (const name of dir.keys()) if (!name.startsWith('source.') && name !== 'meta.json') await dir.removeEntry(name);
 
   const base = fileLevels.at(-1);              // the smallest picture in the file: the lower levels are made from it
   const handles = [], positions = [], indexes = [];
@@ -159,7 +182,7 @@ async function prepare({ id, file, helpers, memory }) {
     await Promise.allSettled(pool.map((p) => p.busy));
     closeAll();
     source?.close();
-    try { for await (const name of dir.keys()) if (name !== 'source.bin') await dir.removeEntry(name); } catch { /* nothing written yet */ }
+    try { for await (const name of dir.keys()) if (/^L\d+\.bin$/.test(name)) await dir.removeEntry(name); } catch { /* nothing written yet */ }
     throw ex;
   }
 }

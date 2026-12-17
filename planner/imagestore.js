@@ -259,11 +259,20 @@ function job(message, cb) {
  * @returns {{promise: Promise<object>, cancel: () => void}} promise resolves with the worker's done message;
  *          rejects with an Error (name 'Cancelled' after cancel(); .known = true for a readable reason)
  */
-export function prepareImage(file, id, cb = {}) {
-  // helpers decode in parallel; a device with little memory gets fewer, so that the page is not closed by the system
-  const memory = navigator.deviceMemory || 4, most = memory >= 8 ? 6 : memory >= 4 ? 3 : 1;
-  return job({ type: 'prepare', id, file, helpers: Math.max(1, Math.min(most, (navigator.hardwareConcurrency || 2) - 1)), memory: (memory >= 8 ? 768 : 320) * 1024 * 1024 }, cb);
+export function prepareImage(file, id, cb = {}, { background = false } = {}) {
+  // helpers decode in parallel; a device with little memory gets fewer, so that the page is not closed by the system.
+  // In the background, two cores are left for the map and the page, so that panning and the panel stay smooth
+  const memory = navigator.deviceMemory || 4, most = memory >= 8 ? 6 : memory >= 4 ? 3 : 1, cores = navigator.hardwareConcurrency || 2;
+  const helpers = Math.max(1, Math.min(background ? Math.ceil(most / 2) : most, cores - (background ? 2 : 1)));
+  return job({ type: 'prepare', id, file, helpers, memory: (memory >= 8 ? 768 : 320) * 1024 * 1024 / (background ? 2 : 1) }, cb);
 }
+
+/**
+ * Get a file ready to show at once, read only from the file: nothing is made (a file without small levels of its own,
+ * one that is not cloud optimized, is shown when zoomed in; prepareImage can add the small levels later).
+ * Same return as prepareImage; done.pending is how many small levels are still to make.
+ */
+export const bareImage = (file, id) => job({ type: 'bare', id, file }, {});
 
 /** Keep an exact copy of a file in the browser, byte for byte. Same return as prepareImage. */
 export const copyImage = (file, id, cb = {}) => job({ type: 'copy', id, file }, cb);

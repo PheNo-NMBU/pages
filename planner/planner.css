@@ -520,7 +520,7 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 .itag { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, transparent); }
 .itag svg { width: 14px; height: 14px; }
 .itag.infolder { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.itag.notinfolder, .itag.light, .itag.preview { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.itag.notinfolder, .itag.light, .itag.preview, .itag.notcog { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
 .itag.missing { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
 .pimg .grow { min-width: 0; }
 .ptypes.imgby { align-items: center; gap: 4px; }
@@ -566,3 +566,4 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
 @media (max-width: 560px) { .farmrow { grid-template-columns: 1fr 32px; } .farmrow .trcell:nth-child(2) { grid-column: 1; } }
 
 .measurebar #btn-here svg { width: 1.3em; height: 1.3em; }
+.pnote.ilevels { padding: 2px 0 0; }

@@ -83,14 +83,12 @@ def clear_toasts(page):
     page.evaluate("document.querySelectorAll('.toast').forEach((t) => t.remove())")
 
 
-def add(page, path, n_after, sheet=False):
-    """Add a file through the plain file chooser and wait until it is on the map."""
+def add(page, path, n_after):
+    """Add a file through the plain file chooser and wait until it is on the map, with any small levels made in the background."""
     page.set_input_files('#file-images', path)
-    if sheet:
-        page.wait_for_selector('#prepare-status')
-        assert 'only read, never changed' in page.inner_text('#prepare-what')
     page.wait_for_function(f"{DEBUG}.images.length === {n_after}", timeout=120000)
-    page.wait_for_selector('.sheet', state='detached')
+    assert page.locator('.sheet').count() == 0, 'adding a picture opens nothing that waits'
+    page.wait_for_function(f"{IMAGES}.every(r => !r.pending)", timeout=120000)
 
 
 def status(page, name):
@@ -167,18 +165,18 @@ with server() as url, browser() as b:
         assert len(page.evaluate(STORED)) == n
         clear_toasts(page)
 
-        # full resolution: a file of noise. Small levels are made once (a sheet says so); the full-size level is not copied
+        # full resolution: a file of noise without small levels of its own (not cloud optimized). It is on the map at once, read from
+        # the file; the small levels are made once in the background, without a sheet that waits; the full-size level is not copied
         hide_all(page)
         page.set_input_files('#file-images', detail)
-        page.wait_for_selector('#prepare-what')
-        text = page.inner_text('.sheet')
-        assert '3,000 × 2,200 pixels' in text and 'Deflate packed' in text and 'ETRS89 / UTM zone 32N' in text, text
-        assert 'shown from your file at full resolution; nothing is reduced' in text and 'only read, never changed' in text, text
-        shot(page, f'{device}-prepare')
-        page.wait_for_function(f"{DEBUG}.images.length === {n + 1}", timeout=120000)
-        page.wait_for_selector('.sheet', state='detached')
-        page.wait_for_selector('.toast >> text=on the map at full resolution. Small levels made in')
+        page.wait_for_function(f"{DEBUG}.images.length === {n + 1}", timeout=60000)
+        page.wait_for_selector('.toast >> text=small levels for zooming out are being made in the background')
+        assert page.locator('.sheet').count() == 0, 'a sheet waits for the small levels'
         rec = page.evaluate(f"{IMAGES}.find(r => r.name.startsWith('Detail'))")
+        assert rec['status'] == 'ready' and rec['width'] == 3000 and rec['height'] == 2200 and rec['packing'] == 'Deflate', rec
+        page.wait_for_selector('.toast >> text=It now shows when zoomed out as well', timeout=120000)
+        rec = page.evaluate(f"{IMAGES}.find(r => r.name.startsWith('Detail'))")
+        assert not rec.get('pending'), rec
         kept = page.evaluate(STORED)[rec['id']]
         assert kept == ['L1.bin', 'L2.bin', 'L3.bin', 'meta.json'], kept
         assert rec['made'] == 3 and rec['inFile'] == 0 and 0 < rec['bytes'] < 0.2 * os.path.getsize(detail), rec
@@ -463,16 +461,44 @@ with server() as url, browser() as b:
         assert page.evaluate(f"{DEBUG}.tiles.failed") == 0
         clear_toasts(page)
 
-        # cancel half way: nothing is kept
+        # a large file that is not cloud optimized: on the map at once and read from the file when zoomed in; zoomed out, a hatched
+        # outline stands in for it while the small levels are made in the background. The map keeps working meanwhile; Stop keeps it shown
         stored = len(page.evaluate(STORED))
+        hide_all(page)
         page.set_input_files('#file-images', slow)
-        page.wait_for_selector('#prepare-status')
-        assert '9,000 × 9,000 pixels' in page.inner_text('.sheet')
-        page.wait_for_function("document.querySelector('#prepare-status')?.textContent.includes('%')", timeout=60000)
-        page.click('#prepare-cancel')
-        page.wait_for_selector('.toast.warn >> text=cancelled', timeout=60000)
+        page.wait_for_function(f"{IMAGES}.length === {n + 1}", timeout=60000)
+        assert page.locator('.sheet').count() == 0
+        sid = page.evaluate(f"{IMAGES}.find(r => r.width === 9000).id")
+        assert page.evaluate(f"{IMAGES}.find(r => r.id === '{sid}').pending") > 0
+        P = panel(page, device)
+        srow = f'{P} .pimg[data-image="{sid}"]'
+        page.wait_for_function(f"""document.querySelector('{srow} .ilevels')?.textContent.includes('%')""", timeout=60000)
+        page.locator(srow).scroll_into_view_if_needed()
+        clear_toasts(page)
+        # zoomed far out, the file is not read for it (too many of its tiles): a hatched outline shows where it lies
+        page.evaluate(f"""(() => {{ const m = window.planner.mapview; m.fit(m.imageExtent('{sid}')); m.map.getView().setResolution(m.map.getView().getResolution() * 2); }})()""")
+        page.wait_for_timeout(800)
+        assert page.evaluate(f"window.planner.mapview.debug().images.find(x => x.id === '{sid}').visible")
+        shot(page, f'{device}-levels-background')
+        t0 = page.evaluate("performance.now()")
+        page.evaluate("window.planner.mapview.map.getView().setResolution(window.planner.mapview.map.getView().getResolution() * 0.9)")
+        page.wait_for_timeout(50)
+        assert page.evaluate("performance.now()") - t0 < 1000, 'the page is held up while the small levels are made'
+        assert page.evaluate(f"{IMAGES}.find(r => r.id === '{sid}').status") == 'ready'
+        page.click(f'{srow} [data-act="i-levels-stop"]')
+        page.wait_for_selector(f'{srow} [data-act="i-levels"]', timeout=60000)
         kept = page.evaluate(STORED)
-        assert sum(1 for v in kept.values() if v) == stored and page.evaluate(f"{IMAGES}.length") == n, kept
+        assert kept[sid] == ['meta.json'], kept
+        assert page.evaluate(f"{IMAGES}.find(r => r.id === '{sid}').status") == 'ready', 'stopping takes the picture off the map'
+        close_sheets(page)
+        P = panel(page, device)
+        page.click(f'{P} .pimg[data-image="{sid}"] [data-act="i-menu"]')
+        page.click('.choice[data-key="remove"]')
+        page.click('#confirm-yes')
+        page.wait_for_function(f"{IMAGES}.length === {n}")
+        kept = page.evaluate(STORED)
+        assert sum(1 for v in kept.values() if v) == stored, kept
+        close_sheets(page)
 
         # remove: leaves the list, what was kept is deleted, the confirmation says the original is not touched
         P = panel(page, device)
@@ -768,6 +794,41 @@ with server() as url, browser() as b:
         assert 'open it again' in p3.inner_text('.toast:has-text("Restored")')
         p3.wait_for_function(f"{IMAGES}.filter(r => r.status === 'ready' && !r.preview).length >= {len(files_held)}", timeout=180000)
         assert p3.evaluate(f"{IMAGES}.length") == n3, (n3, p3.evaluate(f"{IMAGES}.map(r => [r.name, r.status, !!r.preview])"))
+        # a workspace whose pictures are not cloud optimized and came without their small levels: they are shown from the file at once,
+        # nothing is made by itself (no work that holds up the page), and making the levels is offered instead
+        if prepared:
+            bare_zip = os.path.join(tmp, f'backup-{device}-bare.zip')
+            with zipfile.ZipFile(zp) as zi, zipfile.ZipFile(bare_zip, 'w') as zo:
+                for item in zi.infolist():
+                    if not item.filename.startswith('images/prepared/'):
+                        zo.writestr(item, zi.read(item.filename))
+                if 'images/Without overviews.tif' not in zi.namelist():     # the .tif itself, without the levels made for it
+                    zo.write(noov, 'images/Without overviews.tif')
+            ctx6, p6 = open_page(b, 'desktop', 'about:blank', errors)
+            stand_in_tiles(ctx6)
+            p6.add_init_script("window.showDirectoryPicker = undefined")
+            p6.goto(url + 'planner/')
+            p6.wait_for_function("window.planner && window.planner.store.get().ready")
+            p6.set_input_files('#file-workspace', bare_zip)
+            p6.wait_for_selector('#confirm-yes, .toast:has-text("Restored")', timeout=180000)
+            if p6.locator('#confirm-yes').count():
+                p6.click('#confirm-yes')
+            p6.wait_for_selector('.toast >> text=Restored', timeout=180000)
+            p6.wait_for_selector('.toast.warn >> text=not cloud optimized', timeout=60000)
+            bare = p6.evaluate(f"{IMAGES}.filter(r => r.pending && r.status === 'ready').map(r => r.id)")
+            assert len(bare) == len(prepared), (bare, prepared)
+            assert p6.locator('.sheet').count() == 0
+            p6.wait_for_timeout(1500)
+            kept6 = p6.evaluate(STORED)
+            assert all(kept6[i] == ['meta.json'] for i in bare), kept6         # nothing made by itself
+            assert p6.locator('#panel .ilevels:has-text("Making")').count() == 0
+            # made on asking, in the background
+            p6.click(f'#panel .pimg[data-image="{bare[0]}"] [data-act="i-levels"]')
+            p6.wait_for_selector('.toast >> text=It now shows when zoomed out as well', timeout=120000)
+            assert not p6.evaluate(f"{IMAGES}.find(r => r.id === '{bare[0]}').pending")
+            assert len(p6.evaluate(STORED)[bare[0]]) > 1
+            shot(p6, f'{device}-restored-not-optimized')
+            ctx6.close()
         # a backup folder (the .zip unpacked) opens with Restore from a folder too, in a browser that cannot write folders
         unpacked = os.path.join(tmp, f'unpacked-{device}', 'planner-backup_1')
         with zipfile.ZipFile(zp) as z:
