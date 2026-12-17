@@ -34,3 +34,16 @@ test('ground under plots per season', () => {
   const s = B.sownBySeason([{ season: 'A', ring: rect(10, 2) }, { season: 'A', category: 'border', ring: rect(10, 1) }, { season: 'B', category: 'research', ring: rect(2, 2) }]);
   assert.deepEqual(s, [{ season: 'A', plots: 2, area: 30, research: 20, other: 10 }, { season: 'B', plots: 1, area: 4, research: 4, other: 0 }]);
 });
+
+test('a rectangle of three taps, and plots aligned to one side or the other', () => {
+  const r = B.rectFrom3([0, 0], [40, 0], [17, 10.4]);
+  assert.deepEqual(r.map((p) => p.map((x) => Math.round(x * 100) / 100)), [[0, 0], [40, 0], [40, 10.4], [0, 10.4]]);
+  assert.equal(B.rectFrom3([0, 0], [0, 0], [1, 1]), null);
+  assert.equal(B.rectFrom3([0, 0], [10, 0], [5, 0]), null);
+  const o = { length: 10, width: 3, side: [[0, 0], [40, 0]] };
+  const first = B.plotsThatFit(r, { ...o, align: 'first' }), second = B.plotsThatFit(r, { ...o, align: 'second' });
+  assert.equal(first.count, 12); assert.equal(second.count, 12);
+  const minY = (x) => Math.min(...x.plots.flat().map((p) => p[1])), maxY = (x) => Math.max(...x.plots.flat().map((p) => p[1]));
+  assert.ok(Math.abs(minY(first)) < 1e-6 && maxY(first) < 10.4 - 1e-6, 'against the first side');
+  assert.ok(Math.abs(maxY(second) - 10.4) < 1e-6 && minY(second) > 1e-6, 'against the other side');
+});

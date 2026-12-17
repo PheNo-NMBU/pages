@@ -261,7 +261,7 @@ with server() as url, browser() as b:
         assert sh[0] > 0 and sh[1] > 0 and abs((ex1[0] - ex0[0]) - sh[0]) < 1e-6 and abs((ex1[3] - ex0[3]) - sh[1]) < 1e-6 and abs(sh[0] / sh[1] - 40 / 30) < 0.05, (sh, ex0, ex1)
         assert page.is_hidden('#toolbar') and 'Moved' in page.inner_text('.toast >> nth=-1')
         P = panel(page, device)
-        assert 'Moved' in page.inner_text(row)
+        assert page.locator(f'{row} .itag.moved').count() == 1
         shot(page, f'{device}-image-moved')
         clear_toasts(page)
         page.click(f'{row} [data-act="i-menu"]')
@@ -579,7 +579,7 @@ with server() as url, browser() as b:
             pid = page.evaluate(f"{IMAGES}.find(r => r.name === {json.dumps(pick['name'])}).id")
             assert page.evaluate(f"window.planner.images.inFolder({IMAGES}.find(r => r.id === '{pid}'))") is False
             P = panel(page, device)
-            page.wait_for_selector(f'{P} .pimg:has-text({json.dumps(pick["name"])}) .tag.notinfolder')
+            page.wait_for_selector(f'{P} .pimg:has-text({json.dumps(pick["name"])}) .itag.notinfolder')
             shot(page, f'{device}-not-in-folder')
             close_sheets(page)
             page.evaluate(f"window.planner.backup.addToFolder('{pid}')")
@@ -807,13 +807,11 @@ with server() as url, browser() as b:
         page.click(f'{P} [data-act="i-gexpand"][data-id="2026"]')
         page.wait_for_function("!document.querySelector('.pimg[data-image] .pname')?.textContent.startsWith('2026')")
         assert page.locator(f'{P} .pimg:has-text("20260703 Lindmark M3M.tif")').count() == 0
-        page.click(f'{P} [data-act="i-group"]')
-        page.click('.choice[data-key="location"]')
+        page.click(f'{P} [data-act="i-by"][data-id="location"]')
         P = panel(page, device)
         page.wait_for_selector(f'{P} .igroup[data-igroup="lindmark"]')
         assert page.locator(f'{P} .igroup .pname').all_inner_texts() == ['Granholt', 'Lindmark', 'No location in the name']
-        page.click(f'{P} [data-act="i-group"]')
-        page.click('.choice[data-key="list"]')
+        page.click(f'{P} [data-act="i-by"][data-id="list"]')
         P = panel(page, device)
         page.wait_for_selector(f'{P} .draghandle')
         assert page.locator(f'{P} .igroup').count() == 0
@@ -873,7 +871,7 @@ with server() as url, browser() as b:
         p2.wait_for_function(f"{IMAGES}.filter(r => r.preview && r.status === 'ready').length === {len(with_preview)}")
         P2 = '.sheet .panelbody'
         p2.click('#btn-layers')
-        assert 'Preview' in p2.inner_text(f'{P2} .pimg:has-text("20260703 Lindmark M3M.tif")')
+        assert p2.locator(f'{P2} .pimg:has-text("20260703 Lindmark M3M.tif") .itag.preview').count() == 1
         close_sheets(p2)
         p2.set_input_files('#file-images', dated[0])
         p2.wait_for_function(f"{IMAGES}.filter(r => r.name === '20260703 Lindmark M3M.tif').length === 1 && !{IMAGES}.find(r => r.name === '20260703 Lindmark M3M.tif').preview", timeout=120000)

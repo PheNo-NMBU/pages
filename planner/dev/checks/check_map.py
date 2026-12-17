@@ -117,7 +117,12 @@ with server() as url, browser() as b:
         page.dblclick(f'#field-names .fieldname[data-id="{fid}"]')
         page.wait_for_selector('.sheet .choice >> text=Details')
         close_sheets(page)
+        # turning a layer on in a hidden season shows the season too
         P = panel(page, device)
+        g0, f0 = page.evaluate("(() => { const ws = window.planner.store.get().ws, g = ws.groups.find(g => g.fields.length); return [g.id, g.fields[0]]; })()")
+        page.evaluate(f"(() => {{ const M = window.planner.M; let ws = window.planner.store.get().ws; ws = M.toggleGroup(M.toggleField(ws, '{f0}', false), '{g0}', false); window.planner.setWs(ws); window.planner.store.set({{ expanded: new Set([...window.planner.store.get().expanded, '{g0}']) }}); }})()")
+        page.click(f'{P} [data-act="f-toggle"][data-id="{f0}"]')
+        page.wait_for_function(f"(() => {{ const ws = window.planner.store.get().ws; return ws.fields['{f0}'].visible && ws.groups.find(g => g.id === '{g0}').visible; }})()")
         page.click(f'{P} #names-toggle')
         page.wait_for_function("window.planner.store.get().fieldNames === false && document.getElementById('field-names').hidden")
         page.set_input_files('#file-layers', geojson)
@@ -912,10 +917,11 @@ with server() as url, browser() as b:
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
         # plan and check: how many plots fit, overlaps in a season, ground under plots
         has_outline = page.evaluate("!!window.planner.store.get().ws.outline")
-        page.evaluate("window.planner.tools.budget()")
+        page.evaluate("void window.planner.tools.budget()")
         if has_outline:
             page.click('.choice[data-key="outline"]')
         else:
+            page.click('.choice[data-key="draw"]')
             page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
             for fx, fy in [(0.3, 0.5), (0.7, 0.5), (0.7, 0.72)]:
                 page.mouse.click(*at(fx, fy))
@@ -928,6 +934,28 @@ with server() as url, browser() as b:
         page.dispatch_event('#bu-length', 'change')
         page.wait_for_function(f"Number(document.querySelector('#bu-result').textContent.match(/\\d+/)[0]) > {n_fit}")
         shot(page, f'{device}-budget')
+        close_sheets(page)
+        page.click('#tool-done')
+        # a rectangle of three taps: two along one side, one across; the plots line up against either side
+        page.evaluate("void window.planner.tools.budget()")
+        page.click('.choice[data-key="rect"]')
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        for fx, fy in [(0.3, 0.45), (0.7, 0.45), (0.5, 0.7)]:
+            page.mouse.click(*at(fx, fy))
+            page.wait_for_timeout(350)
+        page.wait_for_selector('#bu-result')
+        page.wait_for_function("/\\d+ plots?:/.test(document.querySelector('#bu-result').textContent)")
+        assert 'first side you tapped' in page.inner_text('.sheet')
+        for k in ['first', 'second']:
+            page.click(f'#bu-align [data-key="{k}"]')
+            page.wait_for_selector(f'#bu-align [data-key="{k}"][aria-checked="true"]')
+            page.wait_for_function("/\\d+ plots?:/.test(document.querySelector('#bu-result').textContent)")
+        shot(page, f'{device}-budget-rect')
+        # a table docked along the bottom takes the place of the one open there; they never stack up
+        fid0 = page.evaluate("Object.keys(window.planner.store.get().ws.fields).find(id => window.planner.store.get().ws.fields[id].layers.length === 1)")
+        page.evaluate(f"window.planner.openTable('{fid0}')")
+        page.wait_for_selector('#at-wrap')
+        assert page.locator('.sheet.dock').count() == 1 and page.locator('#bu-result').count() == 0
         close_sheets(page)
         page.click('#tool-done')
         gid_all = page.evaluate("window.planner.store.get().ws.groups.filter(g => !g.permanent).map(g => g.id)")
@@ -1030,6 +1058,14 @@ with server() as url, browser() as b:
         assert page.is_hidden('#toolbar') and page.evaluate("window.planner.mapview.marks()") == 0 and page.evaluate(f"{DEBUG}.mode") is None
         assert page.evaluate("window.planner.mapview.kept()") == 2 and page.is_visible('#measure-chip'), 'the measurements stay until cleared'
         assert page.get_attribute('#btn-distance', 'aria-pressed') == 'false'
+        # a tap on a measurement left on the map shows what it says, to copy or take away
+        page.wait_for_timeout(400)
+        page.mouse.click(*at(0.5, 0.75))
+        page.wait_for_selector('#mark-facts')
+        assert 'Length' in page.inner_text('#mark-facts')
+        page.click('#mark-remove')
+        page.wait_for_function("window.planner.mapview.kept() === 1")
+        close_sheets(page)
         page.click('#btn-area')
         page.wait_for_selector('#btn-area[aria-pressed="true"]')
         for fx, fy in [(0.4, 0.7), (0.6, 0.7), (0.6, 0.8)]:
@@ -1052,7 +1088,21 @@ with server() as url, browser() as b:
         page.wait_for_selector('#co-degrees')
         ll = page.inner_text('#co-degrees')
         close_sheets(page)
+        # the tool stays on: more points, each marked; Done keeps them, and a tap on one shows its coordinates
+        page.wait_for_timeout(400)
+        page.mouse.click(*at(0.35, 0.65))
+        page.wait_for_function("window.planner.mapview.kept() === 2")
+        assert (page.evaluate(f"{DEBUG}.mode") or '').startswith('shape')
+        shot(page, f'{device}-coordinates-kept')
         page.click('#tool-done')
+        assert page.evaluate("window.planner.mapview.kept()") == 2 and page.is_visible('#measure-chip')
+        page.wait_for_timeout(400)
+        page.mouse.click(*at(0.35, 0.65))
+        page.wait_for_selector('#co-degrees')
+        assert page.locator('#mark-remove').count() == 1
+        close_sheets(page)
+        page.click('#measure-clear')
+        assert page.evaluate("window.planner.mapview.kept()") == 0
         page.click('#btn-plan')
         page.click('.choice[data-key="goto"]')
         page.fill('#goto-input', 'somewhere')

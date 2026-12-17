@@ -2,6 +2,7 @@
 // A click on a row's number marks the shape on the map and brings it into view; ticked rows of a
 // line or point layer can go to another layer of the same group.
 
+import { dock } from './dock.js';
 import { h } from '../../mgis2x/ui/dom.js';
 import { chooseFrom, openSheet } from '../../mgis2x/ui/sheet.js';
 import * as A from '../attrs.js';
@@ -40,8 +41,7 @@ export function setupTable(app) {
       wrap), onClose: () => mapview.setPicked(null) });
     current = sheet;
     // docked along the bottom, so the map above stays in view and can be used while the table is open
-    sheet.el.classList.add('dock');
-    sheet.el.parentElement.classList.add('dockwrap');
+    dock(sheet);
 
     const mark = (i, show = true) => {
       const { f, l, feats } = now();

@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.56.0', date: '2026-12-17T12:30:00Z', items: [
+    { text: 'How many plots fit: a rectangle from three taps, with plots lined up against either side.', guide: '' },
+    { text: 'Measure marks stay after Done, points too; tap one for its numbers and Copy. Coordinates keep marking until Done.', guide: '' },
+    { text: 'Menus show an icon and a bold title for each choice. Turning a layer on shows its hidden season too.', guide: '' },
+    { text: 'My images: icon buttons for every grouping, short names with icon tags, and Clear for pictures not here.', guide: '' },
+  ] },
   { version: '0.55.0', date: '2026-12-17T10:00:00Z', items: [
     { text: 'Each ortho says Sync folder or This browser only. Add to the sync folder copies the full .tif and its light version.', guide: '' },
     { text: 'Layer names on the map: a toggle in the layer list. Click a name to select the layer, double click for its menu.', guide: '' },

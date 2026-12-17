@@ -39,7 +39,7 @@ import { setupNotes } from './notes.js';
 import { setupPrint } from './print.js';
 import { lastPressed, pickColour } from './swatches.js';
 import { popMenu } from './popmenu.js';
-import { iconFor } from './menuicons.js';
+import { decorateChoices, iconFor } from './menuicons.js';
 import * as H from '../history.js';
 import * as TL from '../timeline.js';
 import { noteTitle } from '../notes.js';
@@ -71,6 +71,7 @@ const mapview = createMapView($('#map'), {
   onMenu: (hit) => { if (!hit) { addSheet(); return; } store.set({ selField: hit.fieldId }); (S().ws.fields[hit.fieldId]?.trial ? trials.trialMenu(hit.fieldId) : fieldMenu(hit.fieldId)); },
   onGuideTap: (id) => guides.guideSheet(id),
   onNoteTap: (id) => notes.noteSheet(id),
+  onMarkTap: (i) => mapTools.markSheet(i),
   onImageError: (id) => images.lost(id),
   onFrameEdit: (c) => trials.frame.edit(c), onFramePivot: (c) => trials.frame.pivot(c), onFrameDrag: (c) => trials.frame.live(c) });
 
@@ -717,7 +718,7 @@ async function panelAction(e) {
   }
     else if (act === 'expand-all') store.set({ expanded: ws.groups.some((g) => s.expanded.has(g.id)) ? new Set() : new Set(ws.groups.map((g) => g.id)) });
   else if (act === 'f-expand') { const o = new Set(s.openFields); o.has(id) ? o.delete(id) : o.add(id); store.set({ openFields: o }); }
-  else if (act === 'fl-toggle') { const [fid, n] = id.split('|'); setWs(M.toggleLayer(ws, fid, Number(n))); }
+  else if (act === 'fl-toggle') { const [fid, n] = id.split('|'), on = (ws.fields[fid]?.off || []).includes(Number(n)); const next = M.toggleLayer(ws, fid, Number(n)); setWs(on ? showWith(M.toggleField(next, fid, true), fid) : next); }
   else if ((act === 'fl-table' || act === 'f-zoom') && panelDouble(act, id)) return;
   else if (act === 'fl-table') { const [fid, n] = id.split('|'); layerClick(fid, Number(n)); }
   else if (act === 'g-zoom') {       // a closed season opens and shows all of it; an open one closes, and the map stays
@@ -733,7 +734,7 @@ async function panelAction(e) {
   else if (act === 'bulk') bulkSheet([...s.picked].filter((k) => ws.fields[k]));
   else if (act === 'new-perm') { const name = await nameSheet('New group that is not a season', 'Permanent', 'Create'); if (name) setWs(M.addGroup(S().ws, name, undefined, true)); }
   else if (act === 'g-toggle') setWs(M.toggleGroup(ws, id));
-  else if (act === 'f-toggle') setWs(M.toggleField(ws, id));
+  else if (act === 'f-toggle') { const on = !ws.fields[id]?.visible; setWs(on ? showWith(M.toggleField(ws, id, true), id) : M.toggleField(ws, id, false)); }
   else if (act === 't-toggle') setWs(M.toggleType(ws, id, t.dataset.type));
   else if (act === 'search-scope') store.set({ searchScope: id });
   else if (act === 'names-toggle') { const on = !S().fieldNames; store.set({ fieldNames: on }); savePref('fieldNames', on); }
@@ -1375,6 +1376,12 @@ async function fieldMenu(id) {
 }
 
 /** Layers that are here twice: the same shapes, or one name twice in a season. */
+/** A layer turned on is seen: its season or group is shown too when it was hidden. */
+function showWith(ws, fieldId) {
+  const g = M.groupOfField(ws, fieldId);
+  return g && !g.visible ? M.toggleGroup(ws, g.id, true) : ws;
+}
+
 let dupSeasons = null;      // the seasons the doubles are looked for in: null = all
 async function removeLayers(list) {
   const shut = list.find((x) => protectedName(x.id));
@@ -2080,6 +2087,8 @@ onSharedChange = () => backup.changed();
 { let shownImages = null; store.subscribe(() => { const im = S().images; if (S().ready && shownImages && im !== shownImages && im.length !== shownImages.length) backup.changed(true); shownImages = im; }); }
 const trials = setupTrials({ protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text) => guides.pickLine(text), pickPoint: (text) => guides.pickPoint(text) });
 store.subscribe(render);
+// every menu and sheet: an icon tile beside each choice, the title in bold, the line under it quieter
+new MutationObserver(() => decorateChoices(document.getElementById('sheets'))).observe(document.getElementById('sheets'), { childList: true, subtree: true });
 render();
 const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => whatsNewSheet(RELEASES, 'What is new, release by release'),
   sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });

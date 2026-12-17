@@ -64,6 +64,11 @@ Built so far: the map view, the trial builder, and placing a trial by typed posi
 - **Layer names on the map:** `#names-toggle` (remembered as `fieldNames`) puts each shown layer's name over it in `#field-names`; click selects, double click opens its menu. Names never overlap.
 - **Doubles:** choose seasons (`#dup-seasons`), the rules (`U.RULES`), and *Compare*: `mapview.setOnly(ids)` shows only that set (the workspace is not changed), `#compare-bar` toggles each, *Side by side* (`U.compareLayers`) pairs shapes by place and marks what differs.
 - **Own copies:** *Start my own copy* (label menu, Copies of colleagues) asks the name first; without a name each browser gets `unnamed-xxxx.json`.
+- **Plots fit in a rectangle of three taps:** `B.rectFrom3`; `plotsThatFit` takes `side` (columns along it) and `align` ('first', 'second' or best fit).
+- **Docked sheets** (table, plots fit, print, shape tools) go through `ui/dock.js`: a new one closes the one docked before.
+- **Measure marks** stay until cleared (points too); a tap on one (`onMarkTap`) opens its numbers with Copy and Take this one away.
+- **Menus:** `decorateChoices` gives every `.choice` in a sheet an icon tile (its own, else one from its words); titles are bold.
+- **My images header:** an icon button for each grouping, show/hide all, open/close all, details, sort, and *Clear* for pictures not available here (synced ones only while editing the master or in one's own copy).
 - **Themes:** Settings offers As the device, Day, *Soft grey* (a calm mid grey, `data-theme="soft"`, defined in `planner.css`) and Night.
 - **Legend:** the colour-by-value legend folds as a whole (`#legend-toggle`, remembered) or per field (tap its name); past six fields, *Show N more*.
 - **Shared folder that saves itself:** after *Share* or *Open shared*, each change is written to the shared folder about 4 seconds later (`changed`, `syncNow` in `ui/backup.js`); a pill above the map says when. If the folder holds a newer save than the one this browser last saw, nothing is written: *Take theirs* or *Keep mine*. Every minute the app looks whether a colleague saved something newer. Needs a browser that can write folders (Chrome or Edge; Brave after `brave://flags/#file-system-access-api`).

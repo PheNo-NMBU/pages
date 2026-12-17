@@ -59,6 +59,8 @@ export function createMapView(target, cb = {}) {
   });
   map.on('singleclick', (e) => {
     if (mode || Date.now() - modeTap < 500) return;      // that tap drew or picked a line
+    const kept = cb.onMarkTap ? map.forEachFeatureAtPixel(e.pixel, (f) => (f.get('mark') ?? -1) + 1 || undefined, { hitTolerance: 8, layerFilter: (l) => l.getSource?.() === keptSource }) : undefined;
+    if (kept) { cb.onMarkTap(kept - 1); return; }
     const note = map.forEachFeatureAtPixel(e.pixel, (f) => f.get('note'), { hitTolerance: 10, layerFilter: (l) => l === noteLayer });
     if (note) { cb.onNoteTap?.(note); return; }
     const guide = map.forEachFeatureAtPixel(e.pixel, (f) => f.get('guide'), { hitTolerance: 8, layerFilter: (l) => l === guideLayer });
@@ -368,12 +370,13 @@ export function createMapView(target, cb = {}) {
   /** Show marks: [{kind: 'point'|'line'|'area', coords, text?, color?, dash?}] in the map's zone; an empty list takes them away. */
   function setMarks(list, source = markSource) {
     source.clear();
-    for (const m of list || []) {
+    for (const [i, m] of (list || []).entries()) {
       const geom = m.kind === 'point' ? new ol.geom.Point(m.coords) : m.kind === 'area' ? new ol.geom.Polygon([[...m.coords, m.coords[0]]]) : new ol.geom.LineString(m.coords);
       const f = new ol.Feature(geom);
       if (m.text) f.set('text', m.text, true);
       if (m.color) f.set('color', m.color, true);
       if (m.dash) f.set('dash', true, true);
+      f.set('mark', i, true);
       source.addFeature(f);
     }
   }

@@ -507,3 +507,22 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 .cmptable tr.differ > th:first-child, .cmptable td.differ { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
 .cmptable td.miss { color: var(--bad); font-style: italic; }
 .duprules { margin: 6px 0 10px; } .duprules p { margin: 6px 0; } .duprules summary { cursor: pointer; color: var(--accent); }
+
+/* menus: the title of each choice stands out, the line under it is quieter */
+.choice > span:last-child > div:first-child { font-weight: 600; font-size: 1.02em; color: var(--fg); }
+.choice > span:last-child > .sub { margin-top: 1px; }
+.choice.danger > span:last-child > div:first-child { color: var(--bad); }
+
+/* the ortho list: a name cut short with its tags as icons that always show */
+.pname.inames { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pname.inames .pn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.itags { flex: none; display: inline-flex; gap: 3px; }
+.itag { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, transparent); }
+.itag svg { width: 14px; height: 14px; }
+.itag.infolder { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.itag.notinfolder, .itag.light, .itag.preview { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.itag.missing { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.pimg .grow { min-width: 0; }
+.ptypes.imgby { align-items: center; gap: 4px; }
+.ptypes.imgby .iconbtn[aria-pressed="true"], .secbtns .iconbtn[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 8px; }
+.imgsep { width: 1px; align-self: stretch; background: var(--line); margin: 4px 6px; }
