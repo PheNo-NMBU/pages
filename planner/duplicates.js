@@ -189,6 +189,8 @@ const FACETS = [
   ['season', 'Same season', 'Different seasons'],
   ['source', 'Same file', 'Different files'],
 ];
+// the words for a group of sets, without the counts of one set
+const GENERIC = { labels: 'Labels differ', values: 'Values differ' };
 // shown when they are the same as well; the rest only when they differ
 const ALWAYS = new Set(['shapes', 'name', 'labels', 'values', 'columns']);
 
@@ -205,8 +207,25 @@ export function setSummary(ws, shapesById, ids) {
   for (const [key, same, other] of FACETS) {
     if (!differ[key]) { if (ALWAYS.has(key)) facets.push({ key, text: same, kind: 'same' }); continue; }
     const text = typeof other === 'function' ? other(d[key]) : other;
-    facets.push({ key, text, kind: EXPECTED.has(key) ? 'expected' : 'unexpected' });
+    facets.push({ key, text, kind: EXPECTED.has(key) ? 'expected' : 'unexpected', ...(typeof other === 'function' ? { short: GENERIC[key] } : {}) });
   }
   const unexpected = facets.filter((f) => f.kind === 'unexpected').map((f) => f.key);
   return { facets, unexpected, clean: !unexpected.length };
+}
+
+/**
+ * Sets of doubles that look alike, together: those that are the same and differ in the same points (counts aside),
+ * so they can be looked at and decided on at once. Sets where only season and file differ come first, then the
+ * larger groups. @param items {{set, summary: ReturnType<setSummary>}[]}
+ * @returns {{key: string, facets: {key, text, kind}[], clean: boolean, items: object[]}[]}
+ */
+export function groupSets(items) {
+  const byKey = new Map();
+  for (const it of items) {
+    const facets = it.summary.facets.map((f) => ({ key: f.key, kind: f.kind, text: f.short || f.text }));
+    const key = `${it.set.kind}|${facets.map((f) => `${f.kind}:${f.key}`).join(',')}`;
+    if (!byKey.has(key)) byKey.set(key, { key, kind: it.set.kind, facets, clean: it.summary.clean, items: [] });
+    byKey.get(key).items.push(it);
+  }
+  return [...byKey.values()].sort((a, b) => (b.clean - a.clean) || (b.items.length - a.items.length));
 }

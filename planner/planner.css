@@ -311,6 +311,14 @@ td.fs-edit:hover { background: color-mix(in srgb, var(--accent) 10%, transparent
 .dupfacet.expected { color: var(--muted); }
 .dupfacet.unexpected { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 60%, transparent); background: color-mix(in srgb, var(--warn) 14%, transparent); font-weight: 600; }
 .dupverdict { margin: 0; font-size: .92em; }
+.dupbulk { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 0; background: var(--panel); border-bottom: 1px solid var(--line); font-size: .9em; }
+.dupbulk .grow { flex: 1; min-width: 12em; }
+.dupgroup { margin: 10px 0 4px; }
+.dupgrouphead { display: grid; gap: 6px; padding: 8px 10px; border-radius: var(--radius); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.dupgroup.odd .dupgrouphead { background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.dupgrouphead h3 { margin: 0; font-size: 1em; }
+.duphead { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.duphead h4 { flex: 1; }
 .dupset.clean .dupverdict { color: var(--ok, #2f855a); } .dupset.odd .dupverdict { color: var(--warn); }
 .prow.sub2 { min-height: calc(var(--row) * .74); padding-left: calc(var(--ctl) * 1.6); background: color-mix(in srgb, var(--panel) 45%, transparent); font-size: .94em; }
 .psec .ptick { margin-right: 6px; }

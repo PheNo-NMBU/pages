@@ -1747,58 +1747,111 @@ async function removeLayers(list) {
   setWs(ws);
   return true;
 }
+const dupTicked = new Set();   // the sets of doubles ticked for one action together, by their layers
+const dupKey = (set) => set.fields.map((x) => x.id).sort().join('|');
+/**
+ * The doubles, grouped by how the layers of a set differ: each group in its own section, the sets where only the
+ * season and the file differ first. Sets can be ticked, one by one or a whole group, and handled together. A change
+ * redraws the list in place: it keeps where it was scrolled.
+ */
 function duplicatesSheet() {
-  const groups = S().ws.groups;
-  if (dupSeasons) dupSeasons = new Set([...dupSeasons].filter((id) => groups.some((g) => g.id === id)));
-  const sets = U.findDuplicates(S().ws, shapes, { groups: dupSeasons });
   let sheet = null;
-  const again = () => { sheet.close(); duplicatesSheet(); };
-  const pickSeason = (id) => {
-    if (id === '*') dupSeasons = null;
-    else {
-      const now = new Set(dupSeasons || groups.map((g) => g.id));
-      if (dupSeasons) { if (now.has(id)) now.delete(id); else now.add(id); } else { now.clear(); now.add(id); }
-      dupSeasons = now.size && now.size < groups.length ? now : null;
-    }
-    again();
+  const FACET_MARK = { same: '= ', expected: '~ ', unexpected: '≠ ' };
+  const FACET_TIP = { same: 'The same in every layer of the set', expected: 'Differs, as expected for a copy', unexpected: 'Differs: not expected for a copy' };
+  const chips = (facets) => h('div', { class: 'dupfacets', role: 'list', 'aria-label': 'Where they are the same and where they differ' },
+    facets.map((f) => h('span', { class: `dupfacet ${f.kind}`, role: 'listitem', 'data-facet': f.key, title: FACET_TIP[f.kind] }, `${FACET_MARK[f.kind]}${f.text}`)));
+  const draw = () => {
+    const groups = S().ws.groups;
+    if (dupSeasons) dupSeasons = new Set([...dupSeasons].filter((id) => groups.some((g) => g.id === id)));
+    const sets = U.findDuplicates(S().ws, shapes, { groups: dupSeasons });
+    const items = sets.map((set) => ({ set, summary: U.setSummary(S().ws, shapes, set.fields.map((x) => x.id)) }));
+    const live = new Set(sets.map(dupKey));
+    for (const k of [...dupTicked]) if (!live.has(k)) dupTicked.delete(k);
+    const pickSeason = (id) => {
+      if (id === '*') dupSeasons = null;
+      else {
+        const now = new Set(dupSeasons || groups.map((g) => g.id));
+        if (dupSeasons) { if (now.has(id)) now.delete(id); else now.add(id); } else { now.clear(); now.add(id); }
+        dupSeasons = now.size && now.size < groups.length ? now : null;
+      }
+      draw();
+    };
+    const seasonsRow = h('div', { class: 'ptypes', id: 'dup-seasons', role: 'group', 'aria-label': 'Look in these seasons' },
+      h('button', { class: 'chip', 'data-season': '*', 'aria-pressed': String(!dupSeasons), onclick: () => pickSeason('*') }, 'All seasons'),
+      groups.map((g) => h('button', { class: 'chip', 'data-season': g.id, 'aria-pressed': String(!!dupSeasons?.has(g.id)), onclick: () => pickSeason(g.id) }, g.name)));
+    const tick = (keys, on) => { for (const k of keys) on ? dupTicked.add(k) : dupTicked.delete(k); draw(); };
+    const setBox = (set, i, summary) => {
+      const { keep, drop } = U.extras(set), plain = drop.filter((x) => !x.trial), key = dupKey(set);
+      const title = set.kind === 'same' ? `The same shapes ${set.fields.length} times${set.sameName ? '' : ', under different names'}` : `The name "${set.fields[0].name}" ${set.fields.length} times in "${set.fields[0].group}", with different shapes`;
+      const said = summary.facets.filter((f) => f.kind === 'unexpected').map((f) => f.text.toLowerCase());
+      const exp = summary.facets.filter((f) => f.kind === 'expected').map((f) => (f.key === 'season' ? 'season' : 'source file'));
+      const verdict = summary.clean ? `Nothing else differs${exp.length ? `: only the ${exp.join(' and ')}` : ''}. One of them can go without comparing.`
+        : `Not only season and file: ${said.join(', ')}. Compare before you remove one.`;
+      return h('div', { class: `dupset ${summary.clean ? 'clean' : 'odd'}`, 'data-kind': set.kind, 'data-set': String(i), 'data-clean': String(summary.clean), 'data-key': key },
+        h('label', { class: 'duphead' }, h('input', { type: 'checkbox', class: 'ptick', 'data-dup': 'tick', checked: dupTicked.has(key), onchange: (e) => tick([key], e.target.checked), 'aria-label': `Tick: ${title}` }), h('h4', {}, title)),
+        chips(summary.facets),
+        h('p', { class: 'dupverdict' }, verdict),
+        set.fields.map((x) => h('div', { class: 'duprow' }, h('span', { class: 'dupname' }, h('div', {}, x.name), h('div', { class: 'sub' }, `${x.group}, ${x.shapes} shape${x.shapes === 1 ? '' : 's'}${x.trial ? ', a trial made here' : ''}${set.kind === 'same' && x.id === keep.id ? ', kept' : ''}`)),
+          h('button', { class: 'btn small', 'data-dup': 'zoom', onclick: () => { store.set({ selField: x.id, expanded: new Set([...S().expanded, x.groupId]) }); mapview.fit(mapview.fieldExtent(x.id)); } }, 'Show'),
+          x.trial ? null : h('button', { class: 'btn small', 'data-dup': 'remove', 'data-id': x.id, onclick: async () => { if (await confirmSheet('Remove this layer?', `"${x.name}" in "${x.group}" is removed from this app. Files are not touched.`, 'Remove')) { await removeLayers([x]); draw(); } } }, 'Remove'))),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn primary', 'data-dup': 'compare', title: 'Only these layers on the map, and what they hold side by side', onclick: () => { sheet.close(); compareLayers(set.fields.map((x) => x.id)); } }, 'Compare'),
+          set.kind === 'same' && plain.length ? h('button', { class: 'btn', 'data-dup': 'clean', onclick: async () => {
+            if (!(await confirmSheet(`Remove ${plain.length} double${plain.length === 1 ? '' : 's'}?`, `"${keep.name}" in "${keep.group}" stays. Removed: ${plain.map((x) => `"${x.name}" in "${x.group}"`).join(', ')}.`, 'Remove'))) return;
+            await removeLayers(plain); draw();
+          } }, `Keep "${keep.name}", remove the other${plain.length === 1 ? '' : ` ${plain.length}`}`) : null,
+          set.kind === 'name' ? h('button', { class: 'btn', 'data-dup': 'number', onclick: () => { numberNames([set]); draw(); } }, 'Number the names: (2), (3)…') : null));
+    };
+    // what the ticked sets can have done to them together
+    const picked = items.filter((it) => dupTicked.has(dupKey(it.set)));
+    const pickedSame = picked.filter((it) => it.set.kind === 'same'), pickedName = picked.filter((it) => it.set.kind === 'name');
+    const toRemove = pickedSame.flatMap((it) => U.extras(it.set).drop.filter((x) => !x.trial && !protectedName(x.id)));
+    const odd = pickedSame.filter((it) => !it.summary.clean).length;
+    const bulk = sets.length ? h('div', { class: 'dupbulk', id: 'dup-bulk' },
+      h('span', { class: 'grow', id: 'dup-count' }, picked.length ? `${picked.length} of ${sets.length} set${sets.length === 1 ? '' : 's'} ticked` : 'Tick sets, or a whole group, to handle them together'),
+      h('button', { class: 'btn small', id: 'dup-tick-all', onclick: () => tick(sets.map(dupKey), true) }, 'Tick all'),
+      h('button', { class: 'btn small', id: 'dup-tick-none', disabled: !picked.length, onclick: () => tick([...dupTicked], false) }, 'None'),
+      h('button', { class: 'btn small primary', id: 'dup-keep-ticked', disabled: !toRemove.length, onclick: async () => {
+        const warn = odd ? ` ${odd} of these set${odd === 1 ? ' differs' : 's differ'} in more than season and file.` : '';
+        if (!(await confirmSheet(`Remove ${toRemove.length} double${toRemove.length === 1 ? '' : 's'}?`, `Of each of the ${pickedSame.length} ticked set${pickedSame.length === 1 ? '' : 's'} one layer stays (a trial, else the first listed); the other ${toRemove.length} are removed from this app. Files are not touched.${warn}`, 'Remove'))) return;
+        await removeLayers(toRemove);
+        draw();
+        toast(`${toRemove.length} double${toRemove.length === 1 ? '' : 's'} removed.`);
+      } }, toRemove.length ? `Keep one of each, remove ${toRemove.length}` : 'Keep one of each'),
+      pickedName.length ? h('button', { class: 'btn small', id: 'dup-number-ticked', onclick: () => { numberNames(pickedName.map((it) => it.set)); draw(); } }, `Number the names (${pickedName.length})`) : null) : null;
+    let n = 0;
+    const list = sets.length ? U.groupSets(items).map((grp, gi) => {
+      const keys = grp.items.map((it) => dupKey(it.set)), all = keys.every((k) => dupTicked.has(k));
+      const head = grp.clean ? 'Only the season and the file differ' : grp.kind === 'name' ? 'One name twice, different shapes' : `Also differ: ${grp.facets.filter((f) => f.kind === 'unexpected').map((f) => f.text.toLowerCase()).join(', ')}`;
+      return h('section', { class: `dupgroup ${grp.clean ? 'clean' : 'odd'}`, 'data-group': String(gi), 'data-clean': String(grp.clean) },
+        h('div', { class: 'dupgrouphead' },
+          h('label', { class: 'duphead' }, h('input', { type: 'checkbox', class: 'ptick', 'data-dup': 'tick-group', checked: all, onchange: (e) => tick(keys, e.target.checked), 'aria-label': `Tick the ${keys.length} sets of this group` }),
+            h('h3', {}, `${head} (${keys.length} set${keys.length === 1 ? '' : 's'})`)),
+          chips(grp.facets)),
+        grp.items.map((it) => setBox(it.set, n++, it.summary)));
+    }) : h('p', { id: 'dup-none' }, `No layer is here twice${dupSeasons ? ' in the chosen seasons' : ''}: no two layers have the same shapes, and no season has one name twice.`);
+    const wasOpen = sheet?.body.querySelector('#dup-rules')?.open;
+    const rules = h('details', { class: 'duprules', id: 'dup-rules', open: !!wasOpen }, h('summary', {}, 'When layers count as doubles, and what can still differ'),
+      h('p', {}, h('b', {}, 'Colours. '), 'Green (=) is the same in every layer of a set. Grey (~) differs as expected for a copy: the season and the file it came from. Orange (≠) differs in anything else: names, labels, values, columns, parts, colour, category, trial or lock. Sets that are alike in this are grouped.'),
+      h('p', {}, h('b', {}, 'Same shapes. '), U.RULES.same), h('p', {}, h('b', {}, 'Same name. '), U.RULES.name), h('p', {}, h('b', {}, 'Still different? '), U.RULES.differ),
+      h('p', { class: 'muted' }, 'When you add a file, a layer is flagged as here already only when everything matches: name, system, parts, every shape, label and value.'));
+    const body = h('div', { id: 'dup-list' }, groups.length > 1 ? seasonsRow : null, rules, bulk, list,
+      h('p', { class: 'muted' }, 'A layer copied to another season on purpose shows up here too: leave it.'));
+    const title = sets.length ? `${sets.length} set${sets.length === 1 ? '' : 's'} of doubles` : 'Doubles';
+    if (!sheet) { sheet = openSheet({ title, body }); sheet.el.classList.add('roomy'); return; }
+    const top = sheet.body.scrollTop;
+    sheet.body.replaceChildren(body);
+    sheet.body.scrollTop = top;
+    const t = sheet.el.querySelector('.sheet-top h2');
+    if (t) t.textContent = title;
   };
-  const seasonsRow = h('div', { class: 'ptypes', id: 'dup-seasons', role: 'group', 'aria-label': 'Look in these seasons' },
-    h('button', { class: 'chip', 'data-season': '*', 'aria-pressed': String(!dupSeasons), onclick: () => pickSeason('*') }, 'All seasons'),
-    groups.map((g) => h('button', { class: 'chip', 'data-season': g.id, 'aria-pressed': String(!!dupSeasons?.has(g.id)), onclick: () => pickSeason(g.id) }, g.name)));
-  const body = sets.length ? sets.map((set, i) => {
-    const { keep, drop } = U.extras(set), plain = drop.filter((x) => !x.trial);
-    const title = set.kind === 'same' ? `The same shapes ${set.fields.length} times${set.sameName ? '' : ', under different names'}` : `The name "${set.fields[0].name}" ${set.fields.length} times in "${set.fields[0].group}", with different shapes`;
-    const glance = U.setSummary(S().ws, shapes, set.fields.map((x) => x.id));
-    const said = glance.facets.filter((f) => f.kind === 'unexpected').map((f) => f.text.toLowerCase());
-    const verdict = glance.clean
-      ? `Nothing else differs${glance.facets.some((f) => f.kind === 'expected') ? `: only the ${glance.facets.filter((f) => f.kind === 'expected').map((f) => (f.key === 'season' ? 'season' : 'source file')).join(' and ')}` : ''}. One of them can go without comparing.`
-      : `Not only season and file: ${said.join(', ')}. Compare before you remove one.`;
-    return h('div', { class: `dupset ${glance.clean ? 'clean' : 'odd'}`, 'data-kind': set.kind, 'data-set': String(i), 'data-clean': String(glance.clean) }, h('h4', {}, title),
-      h('div', { class: 'dupfacets', role: 'list', 'aria-label': 'Where they are the same and where they differ' },
-        glance.facets.map((f) => h('span', { class: `dupfacet ${f.kind}`, role: 'listitem', 'data-facet': f.key, title: f.kind === 'same' ? 'The same in every layer of the set' : f.kind === 'expected' ? 'Differs, as expected for a copy' : 'Differs: not expected for a copy' }, `${f.kind === 'same' ? '= ' : f.kind === 'expected' ? '~ ' : '≠ '}${f.text}`))),
-      h('p', { class: 'dupverdict' }, verdict),
-      set.fields.map((x) => h('div', { class: 'duprow' }, h('span', { class: 'dupname' }, h('div', {}, x.name), h('div', { class: 'sub' }, `${x.group}, ${x.shapes} shape${x.shapes === 1 ? '' : 's'}${x.trial ? ', a trial made here' : ''}${set.kind === 'same' && x.id === keep.id ? ', kept' : ''}`)),
-        h('button', { class: 'btn small', 'data-dup': 'zoom', onclick: () => { store.set({ selField: x.id, expanded: new Set([...S().expanded, x.groupId]) }); mapview.fit(mapview.fieldExtent(x.id)); } }, 'Show'),
-        x.trial ? null : h('button', { class: 'btn small', 'data-dup': 'remove', 'data-id': x.id, onclick: async () => { if (await confirmSheet('Remove this layer?', `"${x.name}" in "${x.group}" is removed from this app. Files are not touched.`, 'Remove')) { await removeLayers([x]); again(); } } }, 'Remove'))),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn primary', 'data-dup': 'compare', title: 'Only these layers on the map, and what they hold side by side', onclick: () => { sheet.close(); compareLayers(set.fields.map((x) => x.id)); } }, 'Compare'),
-        set.kind === 'same' && plain.length ? h('button', { class: 'btn', 'data-dup': 'clean', onclick: async () => {
-          if (!(await confirmSheet(`Remove ${plain.length} double${plain.length === 1 ? '' : 's'}?`, `"${keep.name}" in "${keep.group}" stays. Removed: ${plain.map((x) => `"${x.name}" in "${x.group}"`).join(', ')}.`, 'Remove'))) return;
-          await removeLayers(plain); again();
-        } }, `Keep "${keep.name}", remove the other${plain.length === 1 ? '' : ` ${plain.length}`}`) : null,
-        set.kind === 'name' ? h('button', { class: 'btn', 'data-dup': 'number', onclick: () => {
-          let ws = S().ws;
-          for (const x of set.fields.slice(1)) ws = renameField(ws, x.id, M.freeFieldName(ws, x.groupId, x.name));
-          setWs(ws); again();
-        } }, 'Number the names: (2), (3)…') : null));
-  }) : h('p', { id: 'dup-none' }, `No layer is here twice${dupSeasons ? ' in the chosen seasons' : ''}: no two layers have the same shapes, and no season has one name twice.`);
-  const rules = h('details', { class: 'duprules', id: 'dup-rules' }, h('summary', {}, 'When layers count as doubles, and what can still differ'),
-    h('p', {}, h('b', {}, 'Colours. '), 'Green (=) is the same in every layer of a set. Grey (~) differs as expected for a copy: the season and the file it came from. Orange (≠) differs in anything else: names, labels, values, columns, parts, colour, category, trial or lock.'),
-    h('p', {}, h('b', {}, 'Same shapes. '), U.RULES.same), h('p', {}, h('b', {}, 'Same name. '), U.RULES.name), h('p', {}, h('b', {}, 'Still different? '), U.RULES.differ),
-    h('p', { class: 'muted' }, 'When you add a file, a layer is flagged as here already only when everything matches: name, system, parts, every shape, label and value.'));
-  sheet = openSheet({ title: sets.length ? `${sets.length} set${sets.length === 1 ? '' : 's'} of doubles` : 'Doubles', body: h('div', { id: 'dup-list' }, groups.length > 1 ? seasonsRow : null, rules, body,
-    h('p', { class: 'muted' }, 'A layer copied to another season on purpose shows up here too: leave it.')) });
-  sheet.el.classList.add('roomy');
+  draw();
+}
+/** Equal names in a season get (2), (3)… */
+function numberNames(sets) {
+  let ws = S().ws;
+  for (const set of sets) for (const x of set.fields.slice(1)) if (ws.fields[x.id]) ws = renameField(ws, x.id, M.freeFieldName(ws, x.groupId, x.name));
+  setWs(ws);
 }
 
 /** A set of layers alone on the map, each one on or off, and what they hold side by side. Nothing in the workspace changes. */

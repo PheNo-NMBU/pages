@@ -98,3 +98,19 @@ test('a set at a glance: season and file may differ, anything else is called out
   const other = U.setSummary(ws, shapes, ['a', 'c']);
   assert.deepEqual(other.unexpected, ['shapes', 'name']);
 });
+
+test('sets that are the same in the same points are grouped, those with only season and file first', () => {
+  const ws = { groups: [{ id: 'g1', name: '2025', fields: ['a', 'c', 'e'] }, { id: 'g2', name: '2026', fields: ['b', 'd', 'f'] }],
+    fields: { a: field('a', 'North'), b: field('b', 'North'), c: field('c', 'South'), d: field('d', 'South'), e: field('e', 'East'), f: field('f', 'East 2') } };
+  const relabel = (x, n) => plots(x).map((l) => ({ ...l, features: l.features.map((f, i) => (i < n ? { ...f, label: 'other' } : f)) }));
+  const shapes = { a: plots(100), b: relabel(100, 1), c: plots(300), d: relabel(300, 2), e: plots(500), f: plots(500) };
+  const items = U.findDuplicates(ws, shapes).map((set) => ({ set, summary: U.setSummary(ws, shapes, set.fields.map((x) => x.id)) }));
+  const groups = U.groupSets(items);
+  assert.equal(groups.length, 2);
+  assert.deepEqual(groups[0].items.map((x) => x.set.fields[0].id), ['a', 'c'], '1 and 2 labels that differ are one group');
+  assert.equal(groups[0].facets.find((f) => f.key === 'labels').text, 'Labels differ');
+  assert.equal(groups[0].clean, false);
+  assert.deepEqual(groups[1].items.map((x) => x.set.fields[0].id), ['e']);
+  const clean = U.groupSets([...items, { set: items[0].set, summary: U.setSummary(ws, { ...shapes, b: plots(100) }, ['a', 'b']) }]);
+  assert.equal(clean[0].clean, true);
+});
