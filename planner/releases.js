@@ -11,6 +11,11 @@ export const RELEASES = [
     { text: 'An ortho the browser cannot read now is no longer just "not copied": the save note says why and has Allow or Choose the file.', guide: '' },
     { text: 'Once allowed or chosen, the ortho is copied into the shared folder at once, so colleagues see it too.', guide: '' },
   ] },
+  { version: '0.69.0', date: '2026-12-18T12:45:00Z', items: [
+    { text: 'Doubles are grouped by how they differ, each group in its own section; sets where only the season and file differ come first.', guide: '' },
+    { text: 'Tick sets of doubles, or a whole group, and keep one of each or number their names in one go.', guide: '' },
+    { text: 'Removing or keeping a double leaves the list where it was instead of jumping back to the top.', guide: '' },
+  ] },
   { version: '0.68.0', date: '2026-12-18T10:30:00Z', items: [
     { text: 'Doubles show what is the same (green), what a copy may change: season, file (grey), the rest (orange), and say if nothing else differs.', guide: '' },
     { text: 'A click on a layer in the list zooms to it and flashes it twice. Nothing stays selected, and the list keeps its scroll.', guide: '' },
