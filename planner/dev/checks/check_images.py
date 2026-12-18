@@ -870,7 +870,7 @@ with server() as url, browser() as b:
         p4 = ctx4.new_page()
         p4.on('pageerror', lambda e: errors.append(f'{device} folder: {e}'))
         stand_in_tiles(ctx4)
-        p4.add_init_script("window.showDirectoryPicker = undefined")
+        p4.add_init_script("window.showDirectoryPicker = undefined; localStorage.setItem('mgis2x.me', JSON.stringify('Tester'))")
         p4.goto(url + 'planner/')
         p4.wait_for_function("window.planner && window.planner.store.get().ready")
         p4.evaluate("window.planner.backup.open()")
@@ -891,7 +891,7 @@ with server() as url, browser() as b:
             p5 = ctx5.new_page()
             p5.on('pageerror', lambda e: errors.append(f'{device} light: {e}'))
             stand_in_tiles(ctx5)
-            p5.add_init_script("window.showDirectoryPicker = undefined; localStorage.setItem('planner-quality', 'light')")
+            p5.add_init_script("window.showDirectoryPicker = undefined; localStorage.setItem('planner-quality', 'light'); localStorage.setItem('mgis2x.me', JSON.stringify('Tester'))")     # named: the start-up question would open over the backup sheet
             p5.goto(url + 'planner/')
             p5.wait_for_function("window.planner && window.planner.store.get().ready")
             p5.evaluate("window.planner.backup.open()")
