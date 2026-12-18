@@ -124,6 +124,29 @@ export function addToLog(ws, lines, who, when = new Date()) {
   return { ...ws, log };
 }
 
+/**
+ * Lines written by one action, one after another, read as one: the same person, the same moment and the same words
+ * around the first name in quotes (one bulk change of 37 layers). Newest first, as `entries` are given.
+ * @param {{at: string, by: string, what: string}[]} entries
+ * @returns {{at: string, by: string, what: string, items: object[]}[]} `what` names the first two and says how many more
+ */
+export function groupLog(entries) {
+  const QUOTED = /"[^"]*"/;
+  const shape = (w) => (QUOTED.test(w) ? w.replace(QUOTED, '\u0000') : null);
+  const out = [];
+  for (const e of entries) {
+    const last = out[out.length - 1], k = shape(e.what);
+    if (last && k !== null && last.key === k && last.by === e.by && last.at === e.at) { last.items.push(e); continue; }
+    out.push({ at: e.at, by: e.by, key: k, items: [e] });
+  }
+  return out.map(({ key, items, at, by }) => {
+    if (items.length === 1) return { at, by, what: items[0].what, items };
+    const names = items.map((x) => x.what.match(QUOTED)[0]);
+    const list = names.length === 2 ? `${names[0]} and ${names[1]}` : `${names[0]}, ${names[1]} and ${names.length - 2} more`;
+    return { at, by, what: key.replace('\u0000', list), items };
+  });
+}
+
 /** Who last changed a layer, a season or anything whose name is in the line; newest first. */
 export const linesAbout = (ws, name) => (ws.log || []).filter((e) => e.what.includes(`"${name}"`)).reverse();
 
