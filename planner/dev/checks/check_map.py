@@ -1517,7 +1517,8 @@ with server() as url, browser() as b:
         # a save that follows at once may still be writing: the browser's .crswap is its unfinished file, gone when it is done
         page.wait_for_function(f"{LYING}.then(ns => !ns.some(n => n.endsWith('.crswap')))", timeout=30000)
         # editing.json only says who edits the master now; it is written when editing starts, which may be before or after this
-        lying = [n for n in page.evaluate(LYING) if n != 'editing.json']
+        # (its own unfinished .crswap can show up at any moment for the same reason)
+        lying = [n for n in page.evaluate(LYING) if not n.startswith('editing.json')]
         assert sorted(lying) == ['history', 'planner-backup.json'], lying       # the backup, and its dated copies
         shot(page, f'{device}-shared')
         close_sheets(page)
