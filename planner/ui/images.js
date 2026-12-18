@@ -757,5 +757,5 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     await setOrder(list);
   }
 
-  return { setFolder, inFolder, topAt, describe, footprint, groupsNow, whereText, addLight, keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
+  return { allow, setFolder, inFolder, topAt, describe, footprint, groupsNow, whereText, addLight, keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
 }

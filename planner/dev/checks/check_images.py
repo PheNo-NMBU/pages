@@ -11,7 +11,7 @@ import numpy as np
 import tifffile
 from PIL import Image
 
-from common import ROOT, browser, finish, open_page, server, shot, stand_in_tiles
+from common import ROOT, browser, finish, open_page, server, shot, stand_in_tiles, named
 
 FIX = os.path.join(ROOT, 'planner', 'tests', 'fixtures')
 fx = lambda n: os.path.join(FIX, n)
@@ -637,6 +637,21 @@ with server() as url, browser() as b:
             lying = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const out = {}; const im = await d.getDirectoryHandle('images'); for await (const [m, fh] of im.entries()) if (fh.kind === 'file') out[m] = (await fh.getFile()).size; return out; })()")
             assert lying.get(pick['name']) == pick['size'] and page.evaluate(f"window.planner.images.inFolder({IMAGES}.find(r => r.id === '{pid}'))") is True, lying
             page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+            # a picture that is not in the folder and whose file cannot be read now: the save says why and offers to get it
+            page.evaluate(f"(async () => {{ const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test')).getDirectoryHandle('images'); await d.removeEntry({json.dumps(pick['name'])}); window.__fileOf = window.planner.images.fileOf; window.planner.images.fileOf = async (id) => (id === '{pid}' ? null : window.__fileOf(id)); }})()")
+            page.evaluate("document.querySelector('#shared-status').textContent = ''")
+            page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs({ ...ws, groups: ws.groups.map((g) => g.id === 'g-auto' ? { ...g, name: 'Auto saved unread' } : g) }); })()")
+            page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
+            said = page.evaluate("document.querySelector('#shared-status').textContent")
+            assert 'cannot read the file now' in said and pick['name'] in said and page.locator('#shared-status #shared-fetch-0').count() == 1, said
+            assert 'not copied' in page.inner_text('#save-chip'), page.inner_text('#save-chip')
+            page.click('#save-chip')
+            shot(page, f'{device}-shared-unread')
+            page.click('#save-chip')
+            page.evaluate("window.planner.images.fileOf = window.__fileOf")
+            page.evaluate(f"window.planner.backup.addToFolder('{pid}')")
+            page.wait_for_selector('.toast >> text=is in the sync folder', timeout=60000)
+            page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
             # a colleague saved something newer: nothing is overwritten until a choice is made
             page.evaluate(f"(async () => {{ const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const j = await {SHARED_JSON}; j.saved = new Date(Date.now() + 3600e3).toISOString(); j.workspace.workspace.groups.push({{ ...j.workspace.workspace.groups[0], id: 'g-theirs', name: 'Theirs' }}); const w = await (await d.getFileHandle('planner-backup.json')).createWritable(); await w.write(JSON.stringify(j)); await w.close(); }})()")
             page.evaluate("document.querySelector('#shared-status').textContent = ''")
@@ -850,7 +865,7 @@ with server() as url, browser() as b:
             z.extractall(unpacked)
         ctx3.close()
         # (a plain context: the phone settings of open_page keep Playwright from handing a folder to the page)
-        ctx4 = b.new_context()
+        ctx4 = named(b.new_context())
         p4 = ctx4.new_page()
         p4.on('pageerror', lambda e: errors.append(f'{device} folder: {e}'))
         stand_in_tiles(ctx4)
@@ -871,7 +886,7 @@ with server() as url, browser() as b:
         # light on this computer: the pictures come from their prepared levels and the .tif files are not opened
         print('prepared in the zip:', len(prepared), flush=True)
         if prepared:
-            ctx5 = b.new_context()
+            ctx5 = named(b.new_context())
             p5 = ctx5.new_page()
             p5.on('pageerror', lambda e: errors.append(f'{device} light: {e}'))
             stand_in_tiles(ctx5)
