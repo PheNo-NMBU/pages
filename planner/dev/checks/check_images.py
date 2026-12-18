@@ -11,7 +11,7 @@ import numpy as np
 import tifffile
 from PIL import Image
 
-from common import ROOT, browser, finish, open_page, server, shot, stand_in_tiles
+from common import ROOT, browser, finish, open_page, server, shot, stand_in_tiles, named
 
 FIX = os.path.join(ROOT, 'planner', 'tests', 'fixtures')
 fx = lambda n: os.path.join(FIX, n)
@@ -865,7 +865,7 @@ with server() as url, browser() as b:
             z.extractall(unpacked)
         ctx3.close()
         # (a plain context: the phone settings of open_page keep Playwright from handing a folder to the page)
-        ctx4 = b.new_context()
+        ctx4 = named(b.new_context())
         p4 = ctx4.new_page()
         p4.on('pageerror', lambda e: errors.append(f'{device} folder: {e}'))
         stand_in_tiles(ctx4)
@@ -886,7 +886,7 @@ with server() as url, browser() as b:
         # light on this computer: the pictures come from their prepared levels and the .tif files are not opened
         print('prepared in the zip:', len(prepared), flush=True)
         if prepared:
-            ctx5 = b.new_context()
+            ctx5 = named(b.new_context())
             p5 = ctx5.new_page()
             p5.on('pageerror', lambda e: errors.append(f'{device} light: {e}'))
             stand_in_tiles(ctx5)
