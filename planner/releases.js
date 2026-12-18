@@ -7,6 +7,10 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.77.0', date: '2026-12-18T14:40:00Z', items: [
+    { text: 'The history of changes reads clearly: what was done, then the full name and the time on a line of their own.', guide: 'tidy' },
+    { text: 'One action on many layers is one line in the history, such as 37 layers given another category; it opens to list them.', guide: 'tidy' },
+  ] },
   { version: '0.74.0', date: '2026-12-18T14:00:00Z', items: [
     { text: 'Double click an ortho, on the map or in the list, to open its properties, as a double click opens a layer\'s table.', guide: '' },
     { text: 'Where is it shows the ortho\'s file name and sync-folder path with Copy buttons, to paste into Explorer\'s search.', guide: '' },
