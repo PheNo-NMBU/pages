@@ -55,8 +55,10 @@
     <div id="undo-bar" class="undobar" role="group" aria-label="Undo and redo">
       <button id="btn-undo" class="btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button id="btn-redo" class="btn" title="Redo (Ctrl+Shift+Z or Ctrl+Y)" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="btn-time" class="btn" title="Through time: slide through the dates of your orthomosaics and the Sentinel-2 pictures" aria-label="Through time" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="14" cy="17" r="2.6" fill="currentColor"/><path d="M5 4h14v8H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="m5 10 4-3 3 2 3-3 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
       <button id="btn-timeline" class="btn" title="Timeline of this session: go back to any step, or forward again" aria-label="Timeline" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M12 8v4l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
+    <div id="timebar" class="timebar" role="group" aria-label="Through time" hidden></div>
   </div>
   <aside id="panel" class="panel" aria-label="Layers"></aside>
 </main>

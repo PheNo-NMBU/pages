@@ -566,3 +566,17 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
 @media (max-width: 560px) { .farmrow { grid-template-columns: 1fr 32px; } .farmrow .trcell:nth-child(2) { grid-column: 1; } }
 
 .measurebar #btn-here svg { width: 1.3em; height: 1.3em; }
+
+/* Through time: the slider along the bottom of the map (ui/timebar.js) */
+.undobar #btn-time[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.timebar { position: absolute; left: calc(var(--gap) * 2 + var(--ctl)); right: var(--gap); bottom: calc(var(--gap) + 18px); z-index: 3; background: var(--panel, var(--bg)); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 12px var(--shade); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.timebar[hidden] { display: none; }
+.timebar .tb-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.timebar .tb-row > .btn { width: var(--ctl); padding: 0; flex: none; font-size: 1.3em; line-height: 1; }
+.timebar .tb-track { position: relative; flex: 1 1 auto; min-width: 0; padding-bottom: 8px; }
+.timebar input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); height: var(--ctl); }
+.timebar .tb-ticks { position: absolute; left: 8px; right: 8px; bottom: 0; height: 8px; pointer-events: none; }
+.timebar .tb-tick { position: absolute; bottom: 0; width: 2px; height: 6px; margin-left: -1px; background: var(--muted); border-radius: 1px; }
+.timebar .tb-tick.ortho { background: var(--accent); height: 8px; width: 3px; }
+.timebar .tb-text { flex-wrap: wrap; font-size: .92em; gap: 4px 12px; }
+.timebar .tb-text .btn { width: auto; min-height: 0; height: auto; padding: 4px 12px; margin-left: auto; font-size: .95em; }

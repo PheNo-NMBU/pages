@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.64.0', date: '2026-12-17T23:00:00Z', items: [
+    { text: 'Sentinel-2 from Copernicus, free: find the pictures over your fields by date and cloud, and show one date or the clearest of a month.', guide: 'satellite' },
+    { text: 'New satellite sources: a cloud-free Sentinel-2 picture of 2025 (no account) and Planet basemaps, with a list of your mosaics.', guide: 'satellite' },
+    { text: 'Esri takes an access token. Google and Bing addresses are refused, and a pasted address with spaces around it now works.', guide: 'satellite' },
+    { text: 'Through time (map button): slide along the dates of your orthomosaics and the Sentinel-2 pictures; your own switches come back after.', guide: 'satellite' },
+  ] },
   { version: '0.63.0', date: '2026-12-17T22:30:00Z', items: [
     { text: 'Tap a polygon, then Use as a farm boundary: it is copied into the farm\'s own layer in the group Farms, to keep and edit apart.', guide: '' },
   ] },
