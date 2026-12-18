@@ -246,7 +246,27 @@ select.textfield { appearance: auto; }
 .prow.sel { box-shadow: inset 4px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
 .prow > .ptick { margin-left: 2px; }
 
-.rn-list { margin: 0; padding: 8px 12px; list-style: none; display: grid; gap: 4px; font-size: .93em; overflow-wrap: anywhere; }
+/* renaming many layers: rules beside the new names */
+.sheet.rn-sheet { max-width: min(1040px, 100%); }
+.rn { display: grid; gap: var(--gap); }
+@media (min-width: 860px) { .rn { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); align-items: start; } .rn-preview { position: sticky; top: 0; } .rn-wrap { max-height: calc(86dvh - 170px); } }
+.rn-rules { display: grid; gap: 10px; }
+.rn-sec { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px 10px; margin: 0; display: grid; gap: 8px; min-width: 0; }
+.rn-sec legend { font-weight: 600; padding: 0 4px; font-size: .93em; }
+.rn-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; } .rn-chk { padding: 2px 0; }
+.rn-tokens { display: flex; flex-wrap: wrap; gap: 6px; } .rn-token { font-family: ui-monospace, monospace; font-size: .85em; }
+.rn-preview { display: grid; gap: 6px; min-width: 0; }
+.rn-sum { font-size: .93em; }
+.rn-wrap { max-height: 50dvh; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.rn-table { border-collapse: collapse; width: 100%; font-size: .93em; table-layout: fixed; }
+.rn-table th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); z-index: 1; }
+.rn-table td { padding: 3px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); vertical-align: middle; overflow-wrap: anywhere; }
+.rn-table .rn-tick { width: 34px; } .rn-table th:nth-child(2) { width: 42%; } .rn-table .rn-old { color: var(--muted); }
+.rn-cell { display: flex; align-items: center; gap: 4px; } .rn-new { flex: 1; min-width: 0; min-height: calc(var(--ctl) * .8); }
+.rn-table tr.changes .rn-new { font-weight: 600; border-color: var(--accent); }
+.rn-table tr.edited .rn-new { border-style: dashed; }
+.rn-table tr.clash .rn-new { border-color: var(--warn); box-shadow: inset 4px 0 0 var(--warn); }
+.rn-table tr.skipped td { opacity: .5; } .rn-table tr.skipped .rn-tick { opacity: 1; }
 
 /* the table of a layer */
 .at { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; }

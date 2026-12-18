@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.70.0', date: '2026-12-18T13:00:00Z', items: [
+    { text: 'Renaming many layers: replace with or without case, whole words or a pattern; take characters off; change capitals and spaces.', guide: 'tidy' },
+    { text: 'Give whole new names with a number, such as Plot {n}, or with the season or category, counted in list or name order.', guide: 'tidy' },
+    { text: 'Every new name is shown first: type over one, untick one to leave it. Names that would be the same in a season are marked.', guide: 'tidy' },
+    { text: 'A season\'s menu has Rename its layers… for all its layers at once, without ticking.', guide: 'tidy' },
+  ] },
   { version: '0.69.0', date: '2026-12-18T12:45:00Z', items: [
     { text: 'Doubles are grouped by how they differ, each group in its own section; sets where only the season and file differ come first.', guide: '' },
     { text: 'Tick sets of doubles, or a whole group, and keep one of each or number their names in one go.', guide: '' },
