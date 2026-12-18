@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.72.0', date: '2026-12-18T13:00:00Z', items: [
+    { text: 'My images, Manage: each orthomosaic with where it is, whether it is in the sync folder, optimized and has a light version.', guide: '' },
+    { text: 'Manage fixes what is missing in one tap: make small levels, add to the sync folder, choose the file, for one or for all.', guide: '' },
+    { text: 'Manage also holds the choice between Full quality and Light for this browser.', guide: '' },
+  ] },
   { version: '0.68.0', date: '2026-12-18T10:30:00Z', items: [
     { text: 'Doubles show what is the same (green), what a copy may change: season, file (grey), the rest (orange), and say if nothing else differs.', guide: '' },
     { text: 'A click on a layer in the list zooms to it and flashes it twice. Nothing stays selected, and the list keeps its scroll.', guide: '' },

@@ -381,7 +381,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     const ICONS = { season: 'calendar', area: 'area', location: 'goto', drone: 'flight', list: 'field' };
     const ib = (act, id, icon, tip, pressed = null, extra = '') => `<button class="iconbtn secbtn" data-act="${act}"${id ? ` data-id="${id}"` : ''} title="${esc(tip)}" aria-label="${esc(tip)}"${pressed === null ? '' : ` aria-pressed="${pressed}"`}${extra}>${svgIcon(icon)}</button>`;
     const anyOn = s.images.some((r) => r.visible !== false && r.status === 'ready'), gone = unavailable().length, keys = grouped ? groupsNow().map((g) => g.key) : [], allShut = keys.length && keys.every((k) => shut.has(k));
-    let out = `<div class="psec"><h3>My images</h3><span class="secbtns">${n ? ib('i-all', '', anyOn ? 'showall' : 'hideall', anyOn ? 'Hide every image' : 'Show every image', anyOn) : ''}${keys.length > 1 ? ib('i-allopen', '', allShut ? 'down' : 'up', allShut ? 'Open every group' : 'Close every group') : ''}${n > 1 ? ib('i-sort', '', 'sortaz', 'Sort: which picture is drawn on top') : ''}${gone ? ib('i-clear-gone', '', 'remove', `Clear ${gone} image${gone === 1 ? '' : 's'} that ${gone === 1 ? 'is' : 'are'} not available here`, null, ' id="i-clear-gone"') : ''}<button class="btn small" data-act="add-images">Add image</button></span></div>`;
+    let out = `<div class="psec"><h3>My images</h3><span class="secbtns">${n ? ib('i-all', '', anyOn ? 'showall' : 'hideall', anyOn ? 'Hide every image' : 'Show every image', anyOn) : ''}${keys.length > 1 ? ib('i-allopen', '', allShut ? 'down' : 'up', allShut ? 'Open every group' : 'Close every group') : ''}${n > 1 ? ib('i-sort', '', 'sortaz', 'Sort: which picture is drawn on top') : ''}${gone ? ib('i-clear-gone', '', 'remove', `Clear ${gone} image${gone === 1 ? '' : 's'} that ${gone === 1 ? 'is' : 'are'} not available here`, null, ' id="i-clear-gone"') : ''}${n ? '<button class="btn small" data-act="i-manage" id="i-manage" title="Where each orthomosaic is, whether it is in the sync folder, optimized and has a light version, and how it is shown in this browser">Manage</button>' : ''}<button class="btn small" data-act="add-images">Add image</button></span></div>`;
     if (n > 1) out += `<div class="ptypes imgby" role="group" aria-label="List the images">${O.GROUPINGS.map((g) => ib('i-by', g.key, ICONS[g.key] || 'dot', `${g.label}: ${g.sub}`, by === g.key)).join('')}<span class="imgsep"></span>${ib('i-compact', '', s.imagesCompact !== false ? 'names' : 'details', s.imagesCompact !== false ? 'Show details under each name' : 'Names only', s.imagesCompact === false)}</div>`;
     const lacking = s.images.filter((r) => needsLevels(r) && !levelJobs.has(r.id));
     if (lacking.length > 1) out += `<div class="pact"><button class="btn small" data-act="i-levels-all" title="One picture after another, in the background">Make small levels for all ${lacking.length} not cloud optimized</button></div>`;
@@ -450,6 +450,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     else if (act === 'i-menu') menu(id);
     else if (act === 'i-file') pick(id);
     else if (act === 'i-allow') allow(id);
+    else if (act === 'i-manage') manage();
     else if (act === 'i-levels') makeLevels(id);
     else if (act === 'i-levels-stop') stopLevels(id);
     else if (act === 'i-levels-all') { for (const r of S().images) if (needsLevels(r)) makeLevels(r.id, { quietStart: true }); refresh(); }
@@ -680,6 +681,79 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     });
   }
 
+
+  // ---- one place to manage the orthomosaics: where each one is, synced, optimized, light, and how they are shown here ----
+
+  const QUALITY_KEY = 'planner-quality';
+  const quality = () => (localStorage.getItem(QUALITY_KEY) === 'light' ? 'light' : 'full');
+
+  /** The facts of one picture, in plain words, with what can be done about each (pure apart from the state it reads). */
+  function factsOf(r) {
+    const job = levelJobs.has(r.id), open = files.has(r.id), sync = inFolder(r);
+    const shown = r.preview ? { ok: false, text: 'Light preview only: the .tif is not on this device' }
+      : r.light ? { ok: true, text: 'Light version (half resolution and less); the .tif is not opened' }
+        : r.status === 'ready' ? { ok: true, text: 'Full resolution, read from the .tif' }
+          : r.status === 'locked' ? { ok: false, text: 'The browser asks before it reads the .tif again' } : { ok: false, text: 'The .tif is not here' };
+    const synced = r.preview ? null : sync === true ? { ok: true, text: 'Yes: the .tif lies in images of the sync folder' }
+      : sync === false ? { ok: false, text: 'No: only this browser has it' } : { ok: null, text: 'No sync folder open in this browser (Backup and restore shares to one)' };
+    const optimized = r.preview || r.old ? null : r.inFile ? { ok: true, text: `Yes: the file is cloud optimized (${r.inFile} small level${r.inFile === 1 ? '' : 's'} inside)` }
+      : r.pending ? { ok: false, text: job ? `Making small levels: ${levelState(r.id)}` : 'No: shown only when zoomed in' }
+        : r.made ? { ok: true, text: `Small levels made here (${fmtBytes(r.bytes || 0)})` } : { ok: true, text: 'Not needed: a small picture' };
+    const light = r.preview || r.old ? null : r.light ? { ok: true, text: 'This is it' }
+      : r.made && !r.pending ? { ok: true, text: sync === true ? 'Yes: made here, and goes into images/prepared of the sync folder' : 'Yes: made here' }
+        : r.inFile ? { ok: null, text: 'In the file itself: Light shows a preview of it' }
+          : r.pending ? { ok: false, text: 'No: Make small levels makes it' } : { ok: true, text: 'Not needed: a small picture' };
+    const acts = [];
+    if (r.status === 'missing' && !r.preview) acts.push(['m-file', r.light ? 'Use full quality…' : 'Choose the file…']);
+    if (r.status === 'locked') acts.push(['m-allow', 'Allow']);
+    if (r.preview || (r.light && r.status === 'ready')) acts.push(['m-file', r.preview ? 'Choose the full file…' : 'Use full quality…']);
+    if (job) acts.push(['m-stop', 'Stop']);
+    else if (needsLevels(r)) acts.push(['m-levels', 'Make small levels']);
+    if (sync === false && !r.preview && (open || r.kept)) acts.push(['m-folder', 'Add to the sync folder']);
+    if (r.status === 'ready' && !r.preview) acts.push(['m-zoom', 'Zoom to']);
+    return { shown, synced, optimized, light, acts, where: whereText(r) };
+  }
+
+  function manage() {
+    let sheet = null, timer = null;
+    const body = h('div', { id: 'img-manager' });
+    const line = (label, f) => (f ? h('div', { class: `mfact ${f.ok === true ? 'ok' : f.ok === false ? 'no' : ''}` }, h('span', { class: 'mlabel' }, label), h('span', {}, f.text)) : null);
+    function paint() {
+      const list = S().images, q = quality();
+      const facts = list.map((r) => [r, factsOf(r)]);
+      const lacking = list.filter((r) => needsLevels(r) && !levelJobs.has(r.id));
+      const unsynced = list.filter((r) => inFolder(r) === false && !r.preview && (files.has(r.id) || r.kept));
+      const notHere = list.filter((r) => r.status !== 'ready');
+      const chip = (k, label, title) => h('button', { class: `chip${q === k ? ' on' : ''}`, id: `m-q-${k}`, 'aria-pressed': String(q === k), title, onclick: () => { localStorage.setItem(QUALITY_KEY, k); paint(); } }, label);
+      body.replaceChildren(
+        h('p', { class: 'muted' }, `${list.length} orthomosaic${list.length === 1 ? '' : 's'}: ${list.length - notHere.length} on the map here${folder ? `, ${list.filter((r) => inFolder(r) === true).length} in the sync folder` : ''}, ${list.filter((r) => r.pending).length} not optimized. Your .tif files are only read, never changed.`),
+        h('div', { class: 'mview' }, h('div', { class: 'mlabel' }, 'How this browser shows the orthomosaics of a workspace or sync folder'),
+          h('div', { class: 'row' }, chip('full', 'Full quality', 'Read each .tif at full resolution'), chip('light', 'Light', 'Half resolution and less, from the light versions; the .tif files are not opened')),
+          h('p', { class: 'muted' }, q === 'light' ? 'Light: the next time a workspace or the sync folder is opened, orthomosaics come from their light versions and the .tif files are not opened, so OneDrive can keep them online only. One that has no light version yet is shown in full.' : 'Full quality: each .tif is read, at full resolution. Light uses less of this computer and works with files that OneDrive keeps online only.')),
+        lacking.length || unsynced.length ? h('div', { class: 'row mall' },
+          lacking.length ? h('button', { class: 'btn small', id: 'm-levels-all', onclick: () => { for (const r of lacking) makeLevels(r.id, { quietStart: true }); refresh(); paint(); } }, `Make small levels for ${lacking.length === 1 ? lacking[0].name : `all ${lacking.length}`}`) : null,
+          unsynced.length ? h('button', { class: 'btn small', id: 'm-folder-all', onclick: async () => { for (const r of unsynced) await folder?.add(r.id); paint(); } }, `Add ${unsynced.length === 1 ? unsynced[0].name : `all ${unsynced.length}`} to the sync folder`) : null) : null,
+        h('ul', { class: 'mlist' }, ...facts.map(([r, f]) => h('li', { 'data-image': r.id },
+          h('div', { class: 'mname' }, r.name),
+          h('div', { class: 'mfacts' }, line('Where', { ok: null, text: f.where }), line('Shown', f.shown), line('In the sync folder', f.synced), line('Optimized', f.optimized), line('Light version', f.light)),
+          f.acts.length ? h('div', { class: 'row' }, ...f.acts.map(([act, label]) => h('button', { class: 'btn small', 'data-m': act, onclick: () => run(act, r.id) }, label))) : null))));
+    }
+    async function run(act, id) {
+      if (act === 'm-levels') await makeLevels(id);
+      else if (act === 'm-stop') stopLevels(id);
+      else if (act === 'm-folder') await folder?.add(id);
+      else if (act === 'm-allow') await allow(id);
+      else if (act === 'm-file') { sheet.close(); pick(find(id)?.light && !String(id).startsWith('light-') ? id : find(id)?.preview ? null : id); return; }
+      else if (act === 'm-zoom') { sheet.close(); mapview.fit(mapview.imageExtent(id)); closeLayerSheet(); return; }
+      paint();
+    }
+    paint();
+    let seen = [S().images, S().folderTick];
+    const off = store.subscribe?.(() => { const now = [S().images, S().folderTick]; if (sheet && (now[0] !== seen[0] || now[1] !== seen[1])) { seen = now; paint(); } });
+    timer = setInterval(() => { if (levelJobs.size) paint(); }, 1000);
+    sheet = openSheet({ title: 'Manage orthomosaics', body, onClose: () => { clearInterval(timer); off?.(); sheet = null; } });
+  }
+
   /** Bytes kept in this browser for all images. */
   const keptBytes = () => S().images.reduce((a, r) => a + (r.bytes || 0) + (r.kept ? r.size : 0), 0);
 
@@ -757,5 +831,5 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     await setOrder(list);
   }
 
-  return { setFolder, inFolder, topAt, describe, footprint, groupsNow, whereText, addLight, keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
+  return { setFolder, inFolder, topAt, describe, footprint, groupsNow, whereText, addLight, keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, manage, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
 }
