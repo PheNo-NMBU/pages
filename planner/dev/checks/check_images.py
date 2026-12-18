@@ -247,6 +247,28 @@ with server() as url, browser() as b:
         page.evaluate(f"window.planner.mapview.fit(window.planner.mapview.imageExtent('{fid}'))")
         page.wait_for_timeout(500)
         ex0 = page.evaluate(f"window.planner.mapview.imageExtent('{fid}')")
+        # a double click on the ortho on the map opens its properties; from there, where it is, with its name to copy
+        close_sheets(page)
+        res0 = page.evaluate("window.planner.mapview.map.getView().getResolution()")
+        mb0 = page.locator('#map').bounding_box()
+        page.mouse.dblclick(mb0['x'] + mb0['width'] * 0.5, mb0['y'] + mb0['height'] * 0.45)
+        page.wait_for_selector('#img-where')
+        assert page.evaluate("window.planner.mapview.map.getView().getResolution()") == res0, 'no zoom: the double click opened the ortho'
+        page.click('#img-where')
+        page.wait_for_selector('#where-box')
+        said = page.inner_text('#where-box')
+        assert '.tif' in said and 'cannot open Explorer' in said and page.locator('#where-copy-0').count() == 1, said
+        shot(page, f'{device}-ortho-where')
+        close_sheets(page)
+        # a double click on its row in the list opens the same
+        P = panel(page, device)
+        row = f'{P} .pimg:has-text("Field A 2026-06-01.tif")'
+        if device != 'phone':
+            page.dblclick(f'{row} .psub')
+            page.wait_for_selector('#img-where')
+            close_sheets(page)
+        P = panel(page, device)
+        row = f'{P} .pimg:has-text("Field A 2026-06-01.tif")'
         page.click(f'{row} [data-act="i-menu"]')
         page.click('.choice[data-key="shift"]')
         page.wait_for_selector('#toolbar:not([hidden])')
@@ -638,8 +660,19 @@ with server() as url, browser() as b:
             lying = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const out = {}; const im = await d.getDirectoryHandle('images'); for await (const [m, fh] of im.entries()) if (fh.kind === 'file') out[m] = (await fh.getFile()).size; return out; })()")
             assert lying.get(pick['name']) == pick['size'] and page.evaluate(f"window.planner.images.inFolder({IMAGES}.find(r => r.id === '{pid}'))") is True, lying
             page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
-            # a picture that is not in the folder and whose file cannot be read now: the save says why and offers to get it
-            page.evaluate(f"(async () => {{ const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test')).getDirectoryHandle('images'); await d.removeEntry({json.dumps(pick['name'])}); window.__fileOf = window.planner.images.fileOf; window.planner.images.fileOf = async (id) => (id === '{pid}' ? null : window.__fileOf(id)); }})()")
+            # a picture that is not in the folder and whose file cannot be read now: the save says why, and its button gets the file
+            # (the file chooser stands in: it gives a copy of the same .tif) and copies it in, after which the note is gone
+            page.evaluate(f"""(async () => {{
+              const root = await navigator.storage.getDirectory(), im = await (await root.getDirectoryHandle('shared-test')).getDirectoryHandle('images');
+              const src = await (await im.getFileHandle({json.dumps(pick['name'])})).getFile();
+              const keep = await (await root.getDirectoryHandle('picked', {{ create: true }})).getFileHandle({json.dumps(pick['name'])}, {{ create: true }});
+              const w = await keep.createWritable(); await w.write(src); await w.close();
+              await im.removeEntry({json.dumps(pick['name'])});
+              window.showOpenFilePicker = async () => [keep];
+              const P = window.planner.images;
+              window.__fileOf = P.fileOf; P.fileOf = async (id) => (id === '{pid}' ? null : window.__fileOf(id));
+              window.__pick = P.pick; P.pick = (...a) => {{ P.fileOf = window.__fileOf; window.__picked = a[0]; return window.__pick(...a); }};
+            }})()""")
             page.evaluate("document.querySelector('#shared-status').textContent = ''")
             page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs({ ...ws, groups: ws.groups.map((g) => g.id === 'g-auto' ? { ...g, name: 'Auto saved unread' } : g) }); })()")
             page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
@@ -648,10 +681,15 @@ with server() as url, browser() as b:
             assert 'not copied' in page.inner_text('#save-chip'), page.inner_text('#save-chip')
             page.click('#save-chip')
             shot(page, f'{device}-shared-unread')
-            page.click('#save-chip')
-            page.evaluate("window.planner.images.fileOf = window.__fileOf")
-            page.evaluate(f"window.planner.backup.addToFolder('{pid}')")
-            page.wait_for_selector('.toast >> text=is in the sync folder', timeout=60000)
+            page.evaluate("document.querySelector('#shared-status span').textContent = ''")
+            page.click('#shared-status #shared-fetch-0')
+            page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
+            assert page.evaluate("window.__picked") == pid, 'the button chose the file of that picture'
+            said = page.evaluate("document.querySelector('#shared-status').textContent")
+            assert pick['name'] not in said, said      # the others of this check are still not readable here
+            lying = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const out = {}; const im = await d.getDirectoryHandle('images'); for await (const [m, fh] of im.entries()) if (fh.kind === 'file') out[m] = (await fh.getFile()).size; return out; })()")
+            assert lying.get(pick['name']) == pick['size'], lying
+            page.evaluate("window.planner.images.pick = window.__pick")
             page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
             # a colleague saved something newer: nothing is overwritten until a choice is made
             page.evaluate(f"(async () => {{ const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const j = await {SHARED_JSON}; j.saved = new Date(Date.now() + 3600e3).toISOString(); j.workspace.workspace.groups.push({{ ...j.workspace.workspace.groups[0], id: 'g-theirs', name: 'Theirs' }}); const w = await (await d.getFileHandle('planner-backup.json')).createWritable(); await w.write(JSON.stringify(j)); await w.close(); }})()")

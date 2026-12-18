@@ -484,6 +484,13 @@ with server() as url, browser() as b:
                 page.wait_for_function("document.querySelector('.sheet .sheet-title, .sheet h2')?.textContent.length > 0")
                 page.wait_for_timeout(400)
                 assert page.locator('#at-wrap').count() == 1, 'one table at a time'
+                # the table lies over the map only, not over the side bar; work in the side bar closes it
+                dock_r, map_r = page.evaluate("[document.querySelector('.sheet.dock').getBoundingClientRect().right, document.querySelector('#mapwrap').getBoundingClientRect().right]")
+                assert dock_r <= map_r + 1, (dock_r, map_r)
+                shot(page, f'{device}-table-over-map')
+                page.locator('#panel').dispatch_event('pointerdown')
+                page.wait_for_timeout(100)
+                assert page.locator('#at-wrap').count() == 0, 'the table closes when the side bar is used'
             close_sheets(page)
             P = panel(page, device)
         page.click(f'{P} .prow[data-field="{fid0}"] [data-act="f-menu"]')

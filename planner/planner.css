@@ -672,3 +672,8 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
 #img-manager .mfact.ok > span:last-child::before { content: '✓ '; color: var(--accent); }
 #img-manager .mfact.no > span:last-child { color: var(--warn); }
 @media (max-width: 520px) { #img-manager .mfact { grid-template-columns: 1fr; gap: 0; margin-bottom: 4px; } }
+/* where an ortho is: its name and paths, each with a copy button */
+.wherebox { display: grid; gap: 10px; }
+.wherebox p { margin: 0; }
+.wherefield .row { display: flex; gap: 8px; align-items: center; }
+.wherepath { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--fg) 7%, transparent); font-size: .88em; }

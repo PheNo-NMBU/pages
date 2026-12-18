@@ -206,7 +206,7 @@ export function setupBackup(app) {
     } catch { next = null; }
     folderFiles = next;
     const sh2 = sh;
-    app.images.setFolder({ has: (r) => (folderFiles ? folderFiles.has(fileKey(r.name, r.size)) : null), add: addToFolder,
+    app.images.setFolder({ name: sh2?.name || '', has: (r) => (folderFiles ? folderFiles.has(fileKey(r.name, r.size)) : null), add: addToFolder,
       locked: () => !!sh2?.handle && mode() === 'view' && sh2.view !== 'copy' });
   }
   /** One picture into images/ of the shared folder: the full .tif and its light levels. */

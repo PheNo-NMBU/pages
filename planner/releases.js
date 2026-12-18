@@ -7,11 +7,16 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
-  { version: '0.72.0', date: '2026-12-18T13:15:00Z', items: [
+  { version: '0.76.0', date: '2026-12-18T14:30:00Z', items: [
     { text: 'My images, Manage: each orthomosaic with where it is, whether it is in the sync folder, optimized and has a light version.', guide: '' },
     { text: 'Manage fixes what is missing in one tap: make small levels, add to the sync folder, choose the file, for one or for all.', guide: '' },
     { text: 'Manage also holds the choice between Full quality and Light for this browser.', guide: '' },
     { text: 'Fixed: a removed ortho no longer comes back from the sync folder, and one file is no longer listed twice. Manage shows doubles.', guide: '' },
+  ] },
+  { version: '0.74.0', date: '2026-12-18T14:00:00Z', items: [
+    { text: 'Double click an ortho, on the map or in the list, to open its properties, as a double click opens a layer\'s table.', guide: '' },
+    { text: 'Where is it shows the ortho\'s file name and sync-folder path with Copy buttons, to paste into Explorer\'s search.', guide: '' },
+    { text: 'The table of a layer stays over the map, not the side bar, and closes when you turn to the side bar or the top bar.', guide: '' },
   ] },
   { version: '0.71.0', date: '2026-12-18T13:10:00Z', items: [
     { text: 'An ortho the browser cannot read now is no longer just "not copied": the save note says why and has Allow or Choose the file.', guide: '' },

@@ -472,6 +472,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     else if (act === 'i-toggle') setImage(id, { visible: find(id).visible === false });
     else if (act === 'i-zoom') { if (find(id).status === 'ready') { mapview.fit(mapview.imageExtent(id)); closeLayerSheet(); } }
     else if (act === 'i-menu') menu(id);
+    else if (act === 'i-props') { const r = find(id); if (r && !r.preview && r.geo) details(r); else menu(id); }     // a double click: its properties
     else if (act === 'i-file') pick(id);
     else if (act === 'i-allow') allow(id);
     else if (act === 'i-manage') manage();
@@ -555,7 +556,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     if (key === 'tofolder') { folder.add(id); return; }
     if (key === 'levels') { makeLevels(id); return; }
     if (key === 'levels-stop') { stopLevels(id); return; }
-    if (key === 'where') { toast(`${r.name}: ${whereText(r)}.`); return; }
+    if (key === 'where') { whereSheet(r); return; }
     if (key === 'full') { pick(r.light && !String(id).startsWith('light-') ? id : null); return; }
     if (key === 'shift') { shiftImage(id); return; }
     if (key === 'unshift') { unshiftImage(id); return; }
@@ -595,6 +596,23 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   }
 
   /** Where an image is read from, in words: a browser knows the folder it was given and the path inside it, not the whole disk path. */
+  /**
+   * Where an ortho is, with the paths to copy. A web page cannot open Explorer or Finder, and the browser never tells it the
+   * full path of a file on the computer: what is known is the file's name and, for the sync folder, the folder's name.
+   */
+  function whereSheet(r) {
+    const copy = async (t) => { try { await navigator.clipboard.writeText(t); toast('Copied.', '', false, 'copied'); } catch { toast('This browser did not allow copying. Select the text and copy it by hand.', 'warn'); } };
+    const fileName = r.handle?.name || r.name;
+    const rows = [['The file', fileName]];
+    if (r.where && !r.where.startsWith('inside ')) rows.push(['Found in', r.where]);
+    if (inFolder(r) === true && folder?.name) rows.push(['In the sync folder', `${folder.name}/images/${r.name}`]);
+    const row = ([label, value], i) => h('div', { class: 'field wherefield' }, h('div', { class: 'lab' }, label),
+      h('div', { class: 'row' }, h('code', { class: 'wherepath', id: `where-${i}` }, value), h('button', { class: 'btn small', id: `where-copy-${i}`, onclick: () => copy(value) }, 'Copy')));
+    openSheet({ title: `Where is ${r.name}?`, body: h('div', { class: 'wherebox', id: 'where-box' },
+      h('p', {}, `${whereText(r)}.`), ...rows.map(row),
+      h('p', { class: 'muted' }, 'A web page cannot open Explorer or Finder, and the browser does not tell it the full path of a file. To find the file, copy its name and paste it into the search box of Explorer (or Finder), or open the sync folder and its images folder.')) });
+  }
+
   function whereText(r) {
     const from = r.where ? ` (${r.where})` : '';
     if (r.preview) return 'Only a light preview, kept in this browser: the file is not on this device';
@@ -609,13 +627,14 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     const small = r.old ? '-' : [r.inFile ? `${r.inFile} in the file` : '', r.made ? `${r.made} made here (${fmtBytes(r.bytes)})` : '',
       r.pending ? `${r.pending} not made yet: the file is not cloud optimized. Make small levels (in its menu) runs in the background; or save it as a Cloud Optimized GeoTIFF, for example with gdal_translate -of COG` : ''].filter(Boolean).join(', ') || 'none needed';
     const again = r.kept ? `An exact copy is kept in this browser (${fmtBytes(r.size)})` : r.handle ? 'The browser remembers where the file is; it may ask before reading it' : 'You choose the file again when you open this page the next time';
-    openSheet({ title: r.name, body: [h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, [
+    const sheet = openSheet({ title: r.name, body: [h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, [
       ['Size', `${fmtInt(r.width)} × ${fmtInt(r.height)} pixels`], ['Pixel size on the ground', `${(r.geo.resX * 100).toFixed(2)} cm`],
       ['Original file', `${fmtBytes(r.size)}, ${r.packing || ''}${r.old ? '' : r.tiled ? ', in tiles' : ', in strips'}`],
       ['Shown from', levels], ['Small levels for zooming out', small], ...(r.old ? [['Copy for the map', fmtBytes(r.bytes)]] : [['On a later visit', again]]),
       ['Where it is', whereText(r)], ['Added', new Date(r.added).toLocaleString()], ['Coordinate system', `${zoneName(r.geo.epsg)} (EPSG ${r.geo.epsg})${r.geo.epsgInFile ? '' : ', chosen by hand'}`],
       ['Conversion to the map', conversionName(r.geo.epsg, S().ws.zone)], ...(r.notes?.length ? [['Notes', r.notes.join(' ')]] : []),
-    ].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v)))))), h('p', { class: 'muted' }, 'Your original file is only read and is never changed.')] });
+    ].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v)))))), h('p', { class: 'muted' }, 'Your original file is only read and is never changed.')],
+      foot: [h('button', { class: 'btn', id: 'img-where', onclick: () => { sheet.close(); whereSheet(r); } }, 'Where is it…'), h('button', { class: 'btn', id: 'img-menu', onclick: () => { sheet.close(); menu(r.id); } }, 'More…')] });
   }
 
   async function keepCopy(id) {
