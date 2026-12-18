@@ -7,6 +7,9 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.66.0', date: '2026-12-18T09:00:00Z', items: [
+    { text: 'Each satellite source in Settings has step-by-step setup: making the account, getting the key or instance id, and where to paste it.', guide: 'satellite' },
+  ] },
   { version: '0.65.0', date: '2026-12-18T08:30:00Z', items: [
     { text: 'An orthomosaic that is not cloud optimized opens at once: zoom in to see it, read straight from the file.', guide: '' },
     { text: 'Opening a workspace or a shared folder no longer makes small levels by itself: each such picture offers Make small levels.', guide: '' },

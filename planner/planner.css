@@ -581,3 +581,8 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
 .timebar .tb-tick.ortho { background: var(--accent); height: 8px; width: 3px; }
 .timebar .tb-text { flex-wrap: wrap; font-size: .92em; gap: 4px 12px; }
 .timebar .tb-text .btn { width: auto; min-height: 0; height: auto; padding: 4px 12px; margin-left: auto; font-size: .95em; }
+
+.sat-setup { margin: 4px 0 8px; border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; }
+.sat-setup summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.sat-setup ol { margin: 6px 0 4px; padding-left: 1.4em; display: grid; gap: 6px; }
+.sat-setup a { color: var(--accent); word-break: break-word; }
