@@ -648,10 +648,13 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
 /* the list keeps its headings in view: a section's head, under it the row of a season or group, under that an open package */
 .panel { --pbg: var(--bg); }
 .sheet .panelbody { --pbg: var(--panel); }
-.pshead { position: sticky; top: 0; z-index: 4; background: var(--pbg); }
+.pshead { position: sticky; top: var(--h1, 0px); z-index: 4; background: var(--pbg); }
+.pshead.ptop { top: 0; z-index: 5; box-shadow: 0 1px 0 var(--line); }
+.sheet .panelbody > .pshead.ptop, .pshead.loose { position: static; }
 .pghead { position: sticky; top: var(--sh, 0px); z-index: 3; background: var(--pbg); }
 .ppkghead { position: sticky; top: calc(var(--sh, 0px) + var(--gh, 0px)); z-index: 2; background: var(--pbg); }
 .pshead .pbulk { position: static; }
+.psection { scroll-margin-top: var(--h1, 0px); }
 /* what is brought into view (a focused row, a found one) lands below the heads that stay above it */
 .pgrp > .pghead { scroll-margin-top: var(--sh, 0px); }
 .pgrp > :not(.pghead), .ppkg > :not(.ppkghead) { scroll-margin-top: calc(var(--sh, 0px) + var(--gh, 0px)); }
