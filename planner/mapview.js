@@ -28,6 +28,37 @@ export function createMapView(target, cb = {}) {
     controls: [new ol.control.Attribution({ collapsible: false }), new ol.control.ScaleLine(), new ol.control.Zoom()],
     view: new ol.View({ center: [0, 0], zoom: 2 }),
   });
+  // hold the middle mouse button to pan, also while a tool takes the left button (drawing, measuring, placing):
+  // handled before the map's own tools see the press, and the browser's own scrolling with that button is kept off
+  {
+    const el = map.getViewport();
+    let pan = null;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 1 || e.pointerType !== 'mouse') return;
+      e.preventDefault(); e.stopPropagation();
+      pan = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      try { el.setPointerCapture(e.pointerId); } catch { /* still pans while over the map */ }
+      el.style.cursor = 'grabbing';
+    }, true);
+    el.addEventListener('pointermove', (e) => {
+      if (!pan || e.pointerId !== pan.id) return;
+      e.preventDefault(); e.stopPropagation();
+      const view = map.getView(), res = view.getResolution(), c = view.getCenter();
+      if (!res || !c) return;
+      const dx = (e.clientX - pan.x) * res, dy = (e.clientY - pan.y) * res, r = view.getRotation();
+      pan.x = e.clientX; pan.y = e.clientY;
+      view.setCenter([c[0] - dx * Math.cos(r) - dy * Math.sin(r), c[1] - dx * Math.sin(r) + dy * Math.cos(r)]);     // as the map's own drag does
+    }, true);
+    const end = (e) => {
+      if (!pan || e.pointerId !== pan.id) return;
+      e.preventDefault(); e.stopPropagation();
+      pan = null; el.style.cursor = '';
+      try { el.releasePointerCapture(e.pointerId); } catch { /* let go already */ }
+    };
+    el.addEventListener('pointerup', end, true);
+    el.addEventListener('pointercancel', end, true);
+    for (const t of ['mousedown', 'auxclick']) el.addEventListener(t, (e) => { if (e.button === 1) e.preventDefault(); });
+  }
   const imageLayers = new Map();    // image id -> layer
   const stats = { asked: 0, done: 0, failed: 0, fromFile: 0, ms: 0 };   // image tiles, for checks and timing
   const vectorLayers = new Map();   // `${fieldId}:${n}` -> {layer, fieldId, n, kind, labelRes}
