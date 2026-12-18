@@ -47,8 +47,12 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   }
 
   async function show(id, file, light = false) {
-    tiles.get(id)?.close();
-    tiles.set(id, await openTiles(id, file, { light }));
+    const next = await openTiles(id, file, { light }), old = tiles.get(id);
+    // the tile workers know a picture by its id: opening it from its file again replaced what they held, so closing the old
+    // one would close the new one too, and anything still drawing from the old one (a check of a flight) would fail
+    const reopened = !!file && !next.light && next.meta.levels.some((L) => L.from === 'file');
+    if (old && old !== next && !reopened) old.close();
+    tiles.set(id, next);
     if (file) files.set(id, file); else files.delete(id);
   }
   function hide(id) {
