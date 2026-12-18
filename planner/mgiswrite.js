@@ -119,9 +119,10 @@ export function writeProject(project, o = {}) {
 }
 
 /** The layers of a group (a season, or a group outside seasons) for writeProject, in the order of the list. */
-function groupLayers(ws, shapesById, g, convert, notes) {
+function groupLayers(ws, shapesById, g, convert, notes, only = null) {
   const out = [];
   for (const id of g.fields) {
+    if (only && !only.has(id)) continue;
     const field = ws.fields[id], shapes = shapesById[id];
     if (!field || !shapes) continue;
     const conv = convert(field.epsg, ws.zone);
@@ -140,8 +141,9 @@ export const MGIS_CHOICES = [
 
 /**
  * The files of one choice.
- * @param mode 'season' (with o.groupId) | 'seasons' | 'permanent' | 'all'
- * @param {{groupId?: string, convert: (from: number, to: number) => (Function|null), random?: Function}} o
+ * @param mode 'season' (with o.groupId) | 'seasons' | 'permanent' | 'all' | 'fields' (with o.fieldIds: one file with just
+ *   those layers, at the top of the project when they are in one season or group, else one folder per season or group)
+ * @param {{groupId?: string, fieldIds?: string[], name?: string, convert: (from: number, to: number) => (Function|null), random?: Function}} o
  * @returns {{files: {name: string, bytes: Uint8Array}[], notes: string[], layers: number, shapes: number}}
  */
 export function buildMgisExport(ws, shapesById, mode, o = {}) {
@@ -154,13 +156,18 @@ export function buildMgisExport(ws, shapesById, mode, o = {}) {
     if (!r.layers) { notes.add(`${name}: nothing to write.`); return; }
     files.push({ name: fileName(name), bytes: r.bytes }); layers += r.layers; shapes += r.shapes;
   };
-  const of = (g) => groupLayers(ws, shapesById, g, convert, notes);
+  const of = (g, only) => groupLayers(ws, shapesById, g, convert, notes, only);
   const seasons = ws.groups.filter((g) => !g.permanent), permanent = ws.groups.filter((g) => g.permanent);
   if (mode === 'season') {
     const g = ws.groups.find((x) => x.id === o.groupId);
     if (g) add(g.name, [{ name: null, layers: of(g) }]);
   } else if (mode === 'seasons') for (const g of seasons) add(g.name, [{ name: null, layers: of(g) }]);
-  else if (mode === 'permanent') add('Not tied to a season', permanent.map((g) => ({ name: g.name, layers: of(g) })));
+  else if (mode === 'fields') {
+    const only = new Set(o.fieldIds || []), from = ws.groups.filter((g) => g.fields.some((id) => only.has(id)));
+    const ids = from.flatMap((g) => g.fields.filter((id) => only.has(id)));
+    const name = o.name || (ids.length === 1 ? ws.fields[ids[0]].name : from.length === 1 ? from[0].name : 'Chosen layers');
+    if (from.length) add(name, from.length === 1 ? [{ name: null, layers: of(from[0], only) }] : from.map((g) => ({ name: g.name, layers: of(g, only) })));
+  } else if (mode === 'permanent') add('Not tied to a season', permanent.map((g) => ({ name: g.name, layers: of(g) })));
   else add('All seasons', ws.groups.map((g) => ({ name: g.name, layers: of(g) })));
   return { files, notes: [...notes], layers, shapes };
 }

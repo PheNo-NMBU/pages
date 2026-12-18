@@ -86,3 +86,32 @@ test('buildMgisExport: one season, every season, what is outside seasons, everyt
   assert.deepEqual([...new Set(p.layers.map((l) => l.folder))], ['Season 2025', 'Season 2026', 'Sensors']);
   assert.equal(new Set(p.layers.map((l) => l.sourceName.toLowerCase())).size, p.layers.length, 'no name twice in one file');
 });
+
+test('buildMgisExport: one layer, or ticked layers from one or several seasons', () => {
+  let ws = { ...M.emptyWorkspace(), zone: 25832 };
+  const shapes = {};
+  for (const [i, name] of ['Season 2025', 'Season 2026'].entries()) {
+    ws = M.addGroup(ws, name, `g${i}`);
+    for (const { field, shapes: s } of M.fieldsFromProject(readProject(sampleProject()), 25832)) { ws = M.addFields(ws, `g${i}`, [field]); shapes[field.id] = s; }
+  }
+  const [a, b] = ws.groups[1].fields, c = ws.groups[0].fields[0];
+
+  const one = W.buildMgisExport(ws, shapes, 'fields', { fieldIds: [a], random });
+  assert.deepEqual(one.files.map((f) => f.name), [`${ws.fields[a].name}.mgis2x`]);
+  const p1 = readProject(one.files[0].bytes);
+  assert.equal(p1.name, ws.fields[a].name);
+  assert.equal(p1.epsg, 25832);
+  assert.equal(p1.layers.length, ws.fields[a].layers.length);
+  assert.ok(p1.layers.every((l) => l.folder === ''), 'a layer of one season sits at the top of the project');
+  assert.deepEqual(M.fieldsFromProject(p1, 25832).map((x) => x.field.name), [ws.fields[a].name], 'it opens again as the same layer');
+
+  const two = W.buildMgisExport(ws, shapes, 'fields', { fieldIds: [b, a], random });
+  assert.deepEqual(two.files.map((f) => f.name), ['Season 2026.mgis2x']);
+  assert.deepEqual(M.fieldsFromProject(readProject(two.files[0].bytes), 25832).map((x) => x.field.name), [ws.fields[a].name, ws.fields[b].name], 'in the order of the list');
+
+  const mixed = W.buildMgisExport(ws, shapes, 'fields', { fieldIds: [a, c], random });
+  assert.deepEqual(mixed.files.map((f) => f.name), ['Chosen layers.mgis2x']);
+  assert.deepEqual([...new Set(readProject(mixed.files[0].bytes).layers.map((l) => l.folder))], ['Season 2025', 'Season 2026']);
+
+  assert.equal(W.buildMgisExport(ws, shapes, 'fields', { fieldIds: [], random }).files.length, 0);
+});

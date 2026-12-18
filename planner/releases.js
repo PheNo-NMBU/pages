@@ -7,6 +7,10 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.81.0', date: '2026-12-18T17:00:00Z', items: [
+    { text: 'A layer\'s menu has Save as a MiniGIS project (.mgis2x): one project file with just that layer.', guide: '' },
+    { text: 'The menu of the ticked layers has the same for several layers in one file; layers from several seasons get one folder per season.', guide: '' },
+  ] },
   { version: '0.80.0', date: '2026-12-18T15:00:00Z', items: [
     { text: 'A tick on a layer goes when a search or filter hides it, and ends with the search, so actions reach only the ticked layers you see.', guide: '' },
     { text: 'Layers you moved, copied, hid, showed or gave a category from the ticks are no longer ticked, so they do not ride along next time.', guide: '' },
