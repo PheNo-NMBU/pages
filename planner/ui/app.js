@@ -43,11 +43,12 @@ import { decorateChoices, iconFor } from './menuicons.js';
 import * as H from '../history.js';
 import { normalizeFarms } from '../farms.js';
 import { setupHere } from './here.js';
+import { setupTimebar } from './timebar.js';
 import * as TL from '../timeline.js';
 import { noteTitle } from '../notes.js';
 import { DRAWN_SOURCE } from '../drawing.js';
 import * as D from '../drawing.js';
-import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
+import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, WHEN_CHOICES, cloudLimit, passesByMonth, passesFrom, passesUrl, planetMosaics, planetMosaicsUrl, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
@@ -57,7 +58,7 @@ export { APP_VERSION };   // the version lives in releases.js, with what changed
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
-  ws: M.emptyWorkspace(), images: [], expanded: new Set(), openFields: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, searchScope: 'all', imagesCompact: loadPref('imagesCompact', true), fieldNames: loadPref('fieldNames', false), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false,
+  ws: M.emptyWorkspace(), images: [], expanded: new Set(), openFields: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, searchScope: 'all', imagesCompact: loadPref('imagesCompact', true), fieldNames: loadPref('fieldNames', false), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false, timeView: null,
   theme: loadPref('theme', 'device'), size: loadPref('size', 'auto'), motion: loadPref('motion', 'full'),
 });
 const S = () => store.get();
@@ -692,9 +693,12 @@ function render() {
   $('#btn-fit').hidden = !(ws.groups.length || s.images.length);
 
   mapview.setZone(ws.zone || 25832);
-  const bg = s.backgrounds.find((b) => b.id === ws.background);
-  if (render.bg !== (bg?.id || 'none')) { render.bg = bg?.id || 'none'; mapview.setBackground(bg || null); }
-  mapview.syncImages(s.images.filter((r) => r.status === 'ready'), images.tiles);
+  // while the slider of Through time is open it picks the Sentinel-2 picture and the orthomosaics shown (timebar.js)
+  const tv = s.timeView, bg = tv?.bg || s.backgrounds.find((b) => b.id === ws.background);
+  const bgKey = tv?.bg ? `time|${tv.bg.url}|${JSON.stringify(tv.bg.wms?.params || {})}` : (bg?.id || 'none');
+  if (render.bg !== bgKey) { render.bg = bgKey; mapview.setBackground(bg || null); }
+  const readyImages = s.images.filter((r) => r.status === 'ready');
+  mapview.syncImages(tv ? readyImages.map((r) => ({ ...r, visible: tv.ids.includes(r.id) })) : readyImages, images.tiles);
   mapview.syncVectors(ws, shapes, s.styleVersion);
   mapview.syncGuides(shownGuides(ws));
   mapview.syncNotes(shownNotes(ws));
@@ -2037,33 +2041,110 @@ function openLayerSheet() {
   panel.innerHTML = panelHtml();
 }
 
+/** The Sentinel-2 passes over `bbox` (web mercator) between two dates, through the source's WFS: [{date, cloud}], newest first. */
+async function fetchPasses(pref, bbox, from, to) {
+  let feats = [];
+  for (let offset = 0; offset < 2000; offset += 100) {
+    const res = await fetch(passesUrl(pref, bbox, from, to, offset));
+    if (!res.ok) throw new Error(res.status === 401 || res.status === 403 || res.status === 400 ? 'the instance id was not accepted' : `the service answered ${res.status}`);
+    const got = (await res.json())?.features || [];
+    feats = feats.concat(got);
+    if (got.length < 100) break;
+  }
+  return passesFrom(feats);
+}
+
 /** Settings: where satellite pictures come from. The choice and its key stay in this browser. */
-let satDraft = null;
+let satDraft = null, satFound = null;      // satFound: {for, passes?, mosaics?, note} — what was last listed, kept while Settings is open
 function satelliteSettings(redraw) {
   const saved = { ...EMPTY_SATELLITE, ...loadPref('satellite', EMPTY_SATELLITE) };
   const d = satDraft || (satDraft = { ...saved }), p = SAT_PRESETS.find((x) => x.id === d.preset) || SAT_PRESETS[0];
-  const field = (id, label, k, placeholder = '', type = 'text') => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label),
-    h('input', { class: 'textfield', type, id, value: d[k] || '', placeholder, autocomplete: 'off', spellcheck: 'false', oninput: (e) => { d[k] = e.target.value; check(); } }));
+  const field = (id, label, k, placeholder = '', type = 'text', extra = {}) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label),
+    h('input', { class: 'textfield', type, id, value: d[k] ?? '', placeholder, autocomplete: 'off', spellcheck: 'false', ...extra, oninput: (e) => { d[k] = e.target.value; check(); } }));
   const problem = h('div', { class: 'tb-err', id: 'sat-problem' });
-  const save = h('button', { class: 'btn primary', id: 'sat-save', onclick: () => {
+  const apply = (quiet = false) => {
     savePref('satellite', d);
     const list = withSatellite(S().backgrounds, d), ws = S().ws, sat = satelliteBackground(d);
     render.bg = null;      // the same id may now stand for another source
     store.set({ backgrounds: list });
     setWs({ ...ws, background: sat ? SAT_ID : (ws.background === SAT_ID ? (list[0]?.id || 'none') : ws.background) });
-    toast(sat ? `"${sat.name}" is now among the backgrounds and is shown.` : 'Satellite imagery is off.');
-    redraw();
-  } }, 'Use this');
+    if (!quiet) toast(sat ? `"${sat.name}" is now among the backgrounds and is shown.` : 'Satellite imagery is off.');
+  };
+  const save = h('button', { class: 'btn primary', id: 'sat-save', onclick: () => { apply(); redraw(); } }, 'Use this');
   const check = () => { const why = satelliteProblem(d); problem.textContent = why; problem.hidden = !why; save.disabled = !!why; };
+  const foundKey = () => `${d.preset}|${String(d.key || '').trim()}`, found = satFound?.for === foundKey() ? satFound : null;
+  const note = h('p', { class: 'muted', id: 'sat-found-note' }, found?.note || '');
+
+  // Planet: the mosaics this key may use
+  const listMosaics = async () => {
+    const key = String(d.key || '').trim();
+    if (!key) { note.textContent = 'Paste the Planet API key first.'; return; }
+    note.textContent = 'Asking Planet for your mosaics…';
+    try {
+      let url = planetMosaicsUrl(key), all = [];
+      for (let page = 0; url && page < 8; page++) {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? 'Planet did not accept the key' : `Planet answered ${res.status}`);
+        const { list, next } = planetMosaics(await res.json());
+        all = all.concat(list);
+        url = next && !/api_key=/.test(next) ? `${next}${next.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(key)}` : next;
+      }
+      satFound = { for: foundKey(), mosaics: all, note: all.length ? `${all.length} mosaics. Pick one below, or type a name.` : 'Your Planet account has no basemap mosaics.' };
+    } catch (ex) {
+      satFound = { for: foundKey(), mosaics: [], note: `The list could not be read (${ex.message || 'no answer'}). Find the mosaic's name in Planet Explorer under Basemaps and type it.` };
+    }
+    redraw();
+  };
+
+  // Sentinel-2: the passes over what the map shows
+  const findPasses = async () => {
+    const bbox = mapview.viewExtent3857?.();
+    if (!bbox) { note.textContent = 'The map is not ready yet.'; return; }
+    const w = bbox[2] - bbox[0], hgt = bbox[3] - bbox[1];
+    if (w * hgt > 4e10) { note.textContent = 'Zoom in to your fields first (to less than about 200 km across).'; return; }
+    note.textContent = 'Looking for Sentinel-2 pictures over the map, the last 12 months…';
+    const to = new Date(), from = new Date(Date.UTC(to.getUTCFullYear() - 1, to.getUTCMonth(), to.getUTCDate()));
+    const iso = (t) => t.toISOString().slice(0, 10);
+    try {
+      const passes = await fetchPasses(d, bbox, iso(from), iso(to));
+      satFound = { for: foundKey(), passes, note: passes.length ? `${passes.length} dates with at most ${cloudLimit(d)} % cloud. Tap a date or a month to show it.` : `No pictures with at most ${cloudLimit(d)} % cloud. Raise the cloud limit and look again.` };
+    } catch (ex) {
+      satFound = { for: foundKey(), passes: [], note: `The pictures could not be listed (${ex.message || 'no answer'}). Check the instance id.` };
+    }
+    redraw();
+  };
+  const show = (patch) => { Object.assign(d, patch); if (!satelliteProblem(d)) { apply(true); toast(`Showing ${satelliteBackground(d).name}.`); } redraw(); };
+  const passList = found?.passes?.length ? h('div', { id: 'sat-passes', class: 'tablewrap' }, passesByMonth(found.passes).map((g) => h('div', { class: 'field' },
+    h('div', { class: 'seg' },
+      h('button', { class: 'chip', 'data-month': g.month, 'aria-pressed': String(d.when === 'month' && d.month === g.month), onclick: () => show({ when: 'month', month: g.month }) }, `${g.month}: clearest`),
+      g.passes.map((x) => h('button', { class: 'chip', 'data-date': x.date, 'aria-pressed': String(d.when === 'date' && d.date === x.date), onclick: () => show({ when: 'date', date: x.date }) },
+        `${Number(x.date.slice(8))}${x.cloud == null ? '' : ` · ${Math.round(x.cloud)} %`}`)))))) : null;
+
+  const dated = p.dated ? [
+    h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Which pictures'),
+      h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Which pictures', id: 'sat-when' }, WHEN_CHOICES.map((x) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String((d.when || 'latest') === x.key), 'data-key': x.key, onclick: () => { d.when = x.key; redraw(); } }, x.label)))),
+    d.when === 'date' ? field('sat-date', 'Date', 'date', '', 'date') : null,
+    d.when === 'month' ? field('sat-month', 'Month', 'month', 'YYYY-MM', 'month') : null,
+    field('sat-cloud', 'Most cloud in a picture (%)', 'cloud', '30', 'number', { min: '0', max: '100', step: '5' }),
+    h('div', { class: 'seg' }, h('button', { class: 'btn', id: 'sat-find', onclick: findPasses }, 'Find pictures over the map')),
+    note, passList] : [];
+  const mosaics = p.needsMosaic ? [
+    h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, 'Mosaic'),
+      h('input', { class: 'textfield', id: 'sat-mosaic', list: 'sat-mosaic-list', value: d.mosaic || '', placeholder: 'global_monthly_2026_10_mosaic', autocomplete: 'off', spellcheck: 'false', oninput: (e) => { d.mosaic = e.target.value; check(); } }),
+      h('datalist', { id: 'sat-mosaic-list' }, (found?.mosaics || []).map((m) => h('option', { value: m.name }, m.from ? `${m.from} to ${m.to}` : '')))),
+    h('div', { class: 'seg' }, h('button', { class: 'btn', id: 'sat-mosaics', onclick: listMosaics }, 'List my mosaics')),
+    note] : [];
+
   const box = h('div', { class: 'field', id: 'sat-settings' }, h('div', { class: 'lab' }, 'Satellite imagery'),
     h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Satellite imagery', id: 'sat-preset' }, SAT_PRESETS.map((x) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(x.id === d.preset), 'data-key': x.id, onclick: () => { d.preset = x.id; redraw(); } }, x.name))),
     p.help ? h('p', { class: 'muted' }, p.help) : null,
     p.custom ? field('sat-url', p.kind === 'wms' ? 'Address of the service' : 'Tile address', 'url', p.kind === 'wms' ? 'https://…/wms' : 'https://…/{z}/{x}/{y}.jpg?key={key}') : null,
     p.kind === 'wms' ? field('sat-layers', 'Layer', 'layers', p.layers || '') : null,
-    p.needsKey || p.custom ? field('sat-key', p.keyName || (p.custom ? 'Key (if the address has {key})' : 'Key'), 'key', '', 'password') : null,
+    p.needsKey || p.custom || p.optionalKey ? field('sat-key', p.keyName || (p.custom ? 'Key (if the address has {key})' : 'Key'), 'key', '', 'password') : null,
+    ...mosaics, ...dated,
     p.custom ? field('sat-name', 'Name in the list of backgrounds', 'name', 'Satellite') : null,
     problem, h('div', { class: 'seg' }, save),
-    h('p', { class: 'muted' }, 'The pictures come straight from the source you choose, so that source sees which area you look at. The key is kept in this browser only and is not written to workspace files.'));
+    h('p', { class: 'muted' }, 'The pictures come straight from the source you choose, so that source sees your address on the internet and which area you look at. The key is kept in this browser only and is not written to workspace files.'));
   check();
   return box;
 }
@@ -2129,7 +2210,7 @@ function settingsSheet() {
       h('p', { class: 'muted' }, 'It updates by itself when you open it with a connection. After an update it tells you what is new.'),
       h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-news', onclick: () => { sheet.close(); whatsNewSheet(RELEASES, 'What is new, release by release'); } }, 'What is new…')),
     ];
-    if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: 'Settings', body, onClose: () => { satDraft = null; } });
+    if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: 'Settings', body, onClose: () => { satDraft = null; satFound = null; } });
   };
   draw();
 }
@@ -2296,7 +2377,8 @@ const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => what
   sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
 const here = setupHere({ mapview, toast, S, shapes: () => shapes, beforeStart: () => trials.stopStake() });
 $('#btn-here').addEventListener('click', () => here.toggle());
-window.planner = { farmBoundaryFrom, here, farmsSheet, undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
+const timebar = setupTimebar({ S, store, mapview, satPref: () => ({ ...EMPTY_SATELLITE, ...loadPref('satellite', EMPTY_SATELLITE) }), fetchPasses });
+window.planner = { farmBoundaryFrom, here, timebar, farmsSheet, undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

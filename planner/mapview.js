@@ -438,11 +438,11 @@ export function createMapView(target, cb = {}) {
     vectorLayers.clear();
   }
 
-  /** @param {{url: string, maxZoom?: number, attribution?: string}|null} cfg */
+  /** @param {{url: string, maxZoom?: number, attribution?: string, wms?: {layers: string, params?: object}}|null} cfg */
   function setBackground(cfg) {
     if (!cfg) { background.setVisible(false); background.setSource(null); return; }
     background.setSource(cfg.wms
-      ? new ol.source.TileWMS({ url: cfg.url, params: { LAYERS: cfg.wms.layers, FORMAT: 'image/jpeg' }, attributions: cfg.attribution || '', crossOrigin: 'anonymous', transition: 0 })
+      ? new ol.source.TileWMS({ url: cfg.url, params: { LAYERS: cfg.wms.layers, FORMAT: 'image/jpeg', ...(cfg.wms.params || {}) }, attributions: cfg.attribution || '', crossOrigin: 'anonymous', transition: 0 })
       : new ol.source.XYZ({ url: cfg.url, maxZoom: cfg.maxZoom || 18, attributions: cfg.attribution || '', crossOrigin: 'anonymous', transition: 0 }));
     background.setVisible(true);
   }
@@ -771,6 +771,8 @@ export function createMapView(target, cb = {}) {
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
+    /** What the map shows now, in web mercator: [minX, minY, maxX, maxY], or null before the map has a size. */
+    viewExtent3857: () => { const size = map.getSize(); return size && size[0] && size[1] ? ol.proj.transformExtent(map.getView().calculateExtent(size), map.getView().getProjection(), 'EPSG:3857') : null; },
     /** Keep a point in the middle of the map; from far out, come close enough to see plots. */
     centerOn(p) { const v = map.getView(); if (!(v.getResolution() <= 2)) v.setResolution(0.25); v.setCenter(p); },
     /** The fields with a shape layer shown on the map now. */
