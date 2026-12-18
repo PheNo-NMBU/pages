@@ -7,7 +7,7 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
-  { version: '0.75.0', date: '2026-12-18T14:40:00Z', items: [
+  { version: '0.77.0', date: '2026-12-18T14:40:00Z', items: [
     { text: 'The history of changes reads clearly: what was done, then the full name and the time on a line of their own.', guide: 'tidy' },
     { text: 'One action on many layers is one line in the history, such as 37 layers given another category; it opens to list them.', guide: 'tidy' },
   ] },
