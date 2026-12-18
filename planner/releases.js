@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.74.0', date: '2026-12-18T14:00:00Z', items: [
+    { text: 'Double click an ortho, on the map or in the list, to open its properties, as a double click opens a layer\'s table.', guide: '' },
+    { text: 'Where is it shows the ortho\'s file name and sync-folder path with Copy buttons, to paste into Explorer\'s search.', guide: '' },
+    { text: 'The table of a layer stays over the map, not the side bar, and closes when you turn to the side bar or the top bar.', guide: '' },
+  ] },
   { version: '0.71.0', date: '2026-12-18T13:10:00Z', items: [
     { text: 'An ortho the browser cannot read now is no longer just "not copied": the save note says why and has Allow or Choose the file.', guide: '' },
     { text: 'Once allowed or chosen, the ortho is copied into the shared folder at once, so colleagues see it too.', guide: '' },
