@@ -283,6 +283,7 @@ export function setupBackup(app) {
       entries.push({ name: B.BACKUP_FILE, size: main.size, getFile: async () => main });
     }
     entries.confirmed = confirmed;
+    entries.shared = dir.name;
     restoring = true;
     let saved;
     try { saved = await restore(entries, say); } finally { setTimeout(() => { restoring = false; }, 1500); }
@@ -933,11 +934,18 @@ export function setupBackup(app) {
     const shown = await images.addPreviews(lacking);
     if (shown) await images.restoreSettings(parsed.images);
     if (entries.dir) { await waitFor(entries.dir, wanted, light); await dbPut('kv', { id: LASTDIR_KEY, value: entries.dir }).catch(() => {}); }
+    // the shared folder is what all see: a picture that came from its images folder and that it no longer lists was removed there
+    let pruned = 0;
+    if (entries.shared) {
+      const listed = new Set(parsed.images.map(key)), from = `${entries.shared}/${B.IMAGE_DIR}/`;
+      const gone = S().images.filter((r) => !listed.has(key(r)) && String(r.where || '').startsWith(from));
+      if (gone.length) { await images.drop(gone.map((r) => r.id)); pruned = gone.length; }
+    }
     const still = lacking.filter((m) => !PV.canPreview(m));
     const parts = [`Restored: ${n} season${n === 1 ? '' : 's'}`, parsed.images.length ? `${found.length + lightN + known} of ${parsed.images.length} pictures${lightN ? `, ${lightN === found.length + lightN + known ? 'all' : lightN} light (half resolution, the .tif files not opened)` : ''}${known ? ` (${known} listed here already)` : ''}` : ''].filter(Boolean).join(', ');
     const fromZip = entries.fromZip && found.length ? ` The pictures are read from ${entries.fromZip}: after closing this page open it again, or choose "Keep a copy in this browser" in a picture's menu.` : '';
     const waiting = entries.dir && lacking.length ? ` ${lacking.length} picture${lacking.length === 1 ? ' is' : 's are'} not in the folder yet; if it is still syncing, ${lacking.length === 1 ? 'it is' : 'they are'} taken as soon as ${lacking.length === 1 ? 'it arrives' : 'they arrive'}.` : '';
-    toast(`${parts}.${fromZip}${waiting}${shown ? ` ${shown} shown as a light preview; add the file for full resolution.` : ''}${still.length ? ` Not found next to the backup: ${still.map((m) => m.name).join(', ')}. Add them with Add, Orthomosaics.` : ''}`, still.length ? 'warn' : '');
+    toast(`${parts}.${fromZip}${waiting}${shown ? ` ${shown} shown as a light preview; add the file for full resolution.` : ''}${pruned ? ` ${pruned} picture${pruned === 1 ? ' was' : 's were'} removed in the shared folder and left the list here.` : ''}${still.length ? ` Not found next to the backup: ${still.map((m) => m.name).join(', ')}. Add them with Add, Orthomosaics.` : ''}`, still.length ? 'warn' : '');
     return parsed.saved || '';
   }
 

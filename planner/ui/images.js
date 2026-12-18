@@ -87,6 +87,9 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     // one message for the whole batch, changed as each picture is done, instead of one more for every picture
     const n = entries.length;
     for (const [i, e] of entries.entries()) {
+      // removed from this computer on purpose: a workspace or the sync folder does not bring it back; adding it by hand does
+      if (!quiet && !forId) undismiss(e.file);
+      else if (isDismissed(e.file)) { onEach(e.file.name); continue; }
       const note = quiet ? () => {} : (t) => toast(n > 1 ? `${i + 1} of ${n}: ${t}` : t, '', false, 'ortho-add');
       try { const id = await addOne(e.file, await e.handle || null, forId, note, e.where || '', auto); if (id && !auto && find(id)?.pending) bare.push(id); } catch (ex) { toast(`${e.file.name}: ${ex.message}`, 'bad'); }
       onEach(e.file.name);
@@ -96,6 +99,22 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       toast(`${one ? find(bare[0]).name : `${bare.length} orthomosaics`} ${one ? 'is' : 'are'} not cloud optimized (no small levels for zooming out). ${one ? 'It is' : 'They are'} shown straight from the file when you zoom in. To zoom out over ${one ? 'it' : 'them'}, use Make small levels in My images: that runs in the background. Saving ${one ? 'it' : 'them'} as a Cloud Optimized GeoTIFF makes this unnecessary.`, 'warn', true, 'ortho-bare');
     }
   }
+  // ---- pictures removed from this computer only: name and size, kept in this browser ----
+  const DISMISS_KEY = 'planner-removed-orthos';
+  const dkey = (x) => `${String(x.name).toLowerCase()}|${x.size}`;
+  const dismissed = () => { try { return new Set(JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]')); } catch { return new Set(); } };
+  const isDismissed = (x) => dismissed().has(dkey(x));
+  const setDismissed = (set) => { try { localStorage.setItem(DISMISS_KEY, JSON.stringify([...set])); } catch { /* private mode */ } };
+  function dismiss(x) { const d = dismissed(); d.add(dkey(x)); setDismissed(d); }
+  function undismiss(x) { const d = dismissed(); if (d.delete(dkey(x))) setDismissed(d); }
+
+  /** Take pictures off the list (what was kept for them goes too; the files are not touched). */
+  async function drop(ids) {
+    const set = new Set(ids);
+    for (const id of set) { stopLevels(id); hide(id); await removeImage(id); }
+    store.set({ images: S().images.filter((x) => !set.has(x.id)) });
+  }
+
   const addFiles = (files, forId = null) => add(files.map((file) => ({ file })), forId);
   // small levels made on another computer, offered by a backup or a shared folder: 'name|size' -> files
   const offered = new Map();
@@ -124,6 +143,11 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       const nm = file.name.toLowerCase();
       const same = S().images.find((r) => !r.preview && r.print === print) || S().images.find((r) => r.light && !r.print && r.size === file.size && String(r.name).toLowerCase() === nm);
       if (same) id = same.id;
+      // an entry from before 0.54 has no fingerprint of its content: name and size are all there is to go by
+      else {
+        const older = S().images.find((r) => !r.preview && !r.light && !r.print && r.size === file.size && String(r.name).toLowerCase() === nm);
+        if (older) id = older.id;
+      }
     }
     const known = find(id), kept = await keptVersion(id);
     if (known && kept === 2) {
@@ -557,13 +581,16 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     else if (key === 'down') move(id, i + 1);
     else if (key === 'bottom') move(id, n - 1);
     else if (key === 'remove') {
-      if (!mayRemove(r)) { toast(`${r.name} is in the sync folder: it is removed only while editing the master or in your own copy. Tap the label at the top to switch.`, 'warn', true); return; }
+      if (!mayRemove(r)) {
+        // viewing the master: it stays there for colleagues, and leaves this computer's list for good
+        if (!(await confirmSheet('Remove it from this computer?', `"${r.name}" leaves the list here and is not brought back when the shared folder is opened again. It stays in the master for colleagues (removing it there needs Edit the master). Adding the file by hand brings it back. Your file is not touched.`, 'Remove here'))) return;
+        dismiss(r);
+        await drop([id]);
+        return;
+      }
       const keptBytes = (r.bytes || 0) + (r.kept ? r.size : 0);
       if (!(await confirmSheet('Remove this image?', `"${r.name}" leaves the list${keptBytes ? ` and what was kept for it in this browser (${fmtBytes(keptBytes)}) is deleted` : ''}. Your original file is not touched.`, 'Remove'))) return;
-      stopLevels(id);
-      hide(id);
-      await removeImage(id);
-      store.set({ images: S().images.filter((x) => x.id !== id) });
+      await drop([id]);
     }
   }
 
@@ -704,6 +731,8 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
         : r.inFile ? { ok: null, text: 'In the file itself: Light shows a preview of it' }
           : r.pending ? { ok: false, text: 'No: Make small levels makes it' } : { ok: true, text: 'Not needed: a small picture' };
     const acts = [];
+    const twin = S().images.find((x) => x.id !== r.id && x.size === r.size && String(x.name).toLowerCase() === String(r.name).toLowerCase());
+    if (twin) acts.push(['m-drop', 'Remove this entry']);
     if (r.status === 'missing' && !r.preview) acts.push(['m-file', r.light ? 'Use full quality…' : 'Choose the file…']);
     if (r.status === 'locked') acts.push(['m-allow', 'Allow']);
     if (r.preview || (r.light && r.status === 'ready')) acts.push(['m-file', r.preview ? 'Choose the full file…' : 'Use full quality…']);
@@ -711,7 +740,8 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     else if (needsLevels(r)) acts.push(['m-levels', 'Make small levels']);
     if (sync === false && !r.preview && (open || r.kept)) acts.push(['m-folder', 'Add to the sync folder']);
     if (r.status === 'ready' && !r.preview) acts.push(['m-zoom', 'Zoom to']);
-    return { shown, synced, optimized, light, acts, where: whereText(r) };
+    const double = twin ? { ok: false, text: `Listed twice: the other entry is read from ${whereText(twin)}. Remove one of them.` } : null;
+    return { shown, synced, optimized, light, acts, double, where: whereText(r) };
   }
 
   function manage() {
@@ -735,7 +765,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
           unsynced.length ? h('button', { class: 'btn small', id: 'm-folder-all', onclick: async () => { for (const r of unsynced) await folder?.add(r.id); paint(); } }, `Add ${unsynced.length === 1 ? unsynced[0].name : `all ${unsynced.length}`} to the sync folder`) : null) : null,
         h('ul', { class: 'mlist' }, ...facts.map(([r, f]) => h('li', { 'data-image': r.id },
           h('div', { class: 'mname' }, r.name),
-          h('div', { class: 'mfacts' }, line('Where', { ok: null, text: f.where }), line('Shown', f.shown), line('In the sync folder', f.synced), line('Optimized', f.optimized), line('Light version', f.light)),
+          h('div', { class: 'mfacts' }, line('Where', { ok: null, text: f.where }), line('Shown', f.shown), line('In the sync folder', f.synced), line('Optimized', f.optimized), line('Light version', f.light), line('Double', f.double)),
           f.acts.length ? h('div', { class: 'row' }, ...f.acts.map(([act, label]) => h('button', { class: 'btn small', 'data-m': act, onclick: () => run(act, r.id) }, label))) : null))));
     }
     async function run(act, id) {
@@ -743,6 +773,11 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       else if (act === 'm-stop') stopLevels(id);
       else if (act === 'm-folder') await folder?.add(id);
       else if (act === 'm-allow') await allow(id);
+      else if (act === 'm-drop') {
+        const r = find(id);
+        if (!(await confirmSheet('Remove this entry?', `This entry of "${r.name}" leaves the list; the other one stays. Your file is not touched.`, 'Remove'))) return;
+        await drop([id]);
+      }
       else if (act === 'm-file') { sheet.close(); pick(find(id)?.light && !String(id).startsWith('light-') ? id : find(id)?.preview ? null : id); return; }
       else if (act === 'm-zoom') { sheet.close(); mapview.fit(mapview.imageExtent(id)); closeLayerSheet(); return; }
       paint();
@@ -784,6 +819,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     const here = new Set(S().images.map((r) => `${String(r.name).toLowerCase()}|${r.size}`));
     let n = 0;
     for (const e of entries) {
+      if (isDismissed(e)) continue;
       if (!PV.canPreview(e) || here.has(`${String(e.name).toLowerCase()}|${e.size}`)) continue;
       const rec = PV.previewRecord(e);
       await saveImage(rec);
@@ -803,6 +839,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     let n = 0;
     for (const { saved, files: lv, where } of list) {
       onEach(saved.name);
+      if (isDismissed(saved)) continue;
       if (!saved.geo?.resX) continue;
       const id = saved.id || `light-${(await fingerprint(new File([], saved.name, { lastModified: saved.lastModified || 0 }), `${saved.name}|${saved.size}`))}`;
       if (find(id)?.status === 'ready') continue;
@@ -831,5 +868,5 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     await setOrder(list);
   }
 
-  return { allow, setFolder, inFolder, topAt, describe, footprint, groupsNow, whereText, addLight, keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, manage, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
+  return { allow, setFolder, inFolder, topAt, describe, footprint, groupsNow, whereText, addLight, keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, manage, drop, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
 }
