@@ -659,6 +659,19 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
 .ppkg > .prow.sub2 { scroll-margin-top: calc(var(--sh, 0px) + var(--gh, 0px) + var(--row) * .86); }
 .pgrp > .pghead > .prow, .psection > .pshead > :last-child { box-shadow: 0 1px 0 var(--line); }
 
+
+/* Manage orthomosaics (ui/images.js) */
+#img-manager .mview { margin: 8px 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+#img-manager .mview .row, #img-manager .mlist .row, #img-manager .mall { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#img-manager .mlabel { color: var(--muted); font-size: .87em; }
+#img-manager .mlist { list-style: none; margin: 10px 0 0; padding: 0; }
+#img-manager .mlist > li { padding: 10px 0; border-top: 1px solid var(--line); }
+#img-manager .mname { font-weight: 600; overflow-wrap: anywhere; }
+#img-manager .mfacts { display: grid; gap: 2px; margin-top: 4px; font-size: .92em; }
+#img-manager .mfact { display: grid; grid-template-columns: 9.5em 1fr; gap: 8px; }
+#img-manager .mfact.ok > span:last-child::before { content: '✓ '; color: var(--accent); }
+#img-manager .mfact.no > span:last-child { color: var(--warn); }
+@media (max-width: 520px) { #img-manager .mfact { grid-template-columns: 1fr; gap: 0; margin-bottom: 4px; } }
 /* where an ortho is: its name and paths, each with a copy button */
 .wherebox { display: grid; gap: 10px; }
 .wherebox p { margin: 0; }
