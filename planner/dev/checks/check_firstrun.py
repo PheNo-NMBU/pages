@@ -38,6 +38,26 @@ with server() as url, browser() as b:
             assert after[0] < before[0] and after[1] > before[1], (before, after)
             page.evaluate("([c, r]) => { const v = planner.mapview.map.getView(); v.setCenter(c); v.setResolution(r); }", view0)
 
+        # the history of changes: what, then who and when on a line of its own; one action on many layers is one row that opens
+        page.evaluate("""(() => { const ws = planner.store.get().ws, at = '2026-12-18T13:33:00.000Z';
+          const log = [...['1_BOUNDARY', '14_BOUNDARY', '23_BOUNDARY', '38_BOUNDARY', 'SKPUMB_poly 2027'].map((n) => ({ at, by: 'Wenche Sørensen', what: `Gave "${n}" another category` })),
+            { at: '2026-12-18T13:40:00.000Z', by: 'Kari', what: 'Renamed "A field with a rather long name, to see it wrap" to "B"' }];
+          planner.store.set({ ws: { ...ws, log } }); })()""")
+        page.click('#btn-settings')
+        page.click('#set-history')
+        page.wait_for_selector('#history-list .histrow')
+        assert page.locator('#history-list .histrow').count() == 2
+        assert 'Wenche Sørensen' in page.inner_text('#history-list'), 'the whole name'
+        summary = page.inner_text('#history-list .histmany summary')
+        assert '"SKPUMB_poly 2027", "38_BOUNDARY" and 3 more' in summary and '5' in summary, summary
+        page.click('#history-list .histmany summary')
+        assert page.locator('#history-list .histmany li').count() == 5
+        overlap = page.evaluate("""[...document.querySelectorAll('#history-list .histmeta')].some((m) => { const [a, b] = m.children; const r1 = a.getBoundingClientRect(), r2 = b.getBoundingClientRect(); return r1.right > r2.left + 1 && r1.bottom > r2.top + 1 && r2.bottom > r1.top + 1; })""")
+        assert not overlap, 'name and time do not overlap'
+        shot(page, f'firstrun-history-{device}')
+        page.keyboard.press('Escape')
+        page.evaluate("planner.store.set({ ws: { ...planner.store.get().ws, log: [] } })")
+
         # messages: one with the same key changes in place, and no more than four show at once
         page.evaluate("for (let i = 0; i < 5; i++) planner.toast(`Copying: ${i} of 5`, '', true, 'progress')")
         assert page.locator('.toast').count() == 1 and page.inner_text('.toast') .startswith('Copying: 4 of 5')

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addToLog, describeChange, linesAbout, logCsv, SAME_WITHIN_MS } from '../history.js';
+import { addToLog, describeChange, groupLog, linesAbout, logCsv, SAME_WITHIN_MS } from '../history.js';
 
 const base = () => ({ groups: [{ id: 'g1', name: 'Season 2026', fields: ['a'] }], fields: { a: { id: 'a', name: 'Oats', visible: true, layers: [{ count: 4 }] } }, notes: [] });
 
@@ -64,4 +64,21 @@ test('copyAgainstMaster: new, changed, same and older', async () => {
   const copy = { workspace: { log: [{ at: '2026-12-01T00:00:00Z', what: 'Added "B"' }], groups: [{ id: 'g', name: 'S', fields: ['a', 'b', 'c', 'n'] }], fields: { a: { id: 'a', name: 'A', visible: false }, b: { id: 'b', name: 'B' }, c: { id: 'c', name: 'C' }, n: { id: 'n', name: 'N' } } }, shapes: { a: [1], b: [2], c: [2], n: [1] } };
   const r = copyAgainstMaster(copy, master);
   assert.deepEqual([r.a.state, r.b.state, r.c.state, r.n.state], ['same', 'changed', 'older', 'new']);
+});
+
+test('history: one bulk action reads as one line that holds the others', () => {
+  const at = '2026-12-18T13:33:00.000Z', later = '2026-12-18T13:40:00.000Z';
+  const log = [
+    { at: later, by: 'WS', what: 'Renamed "A" to "B"' },
+    ...['38_BOUNDARY', '23_BOUNDARY', '14_BOUNDARY', '1_BOUNDARY'].map((n) => ({ at, by: 'WS', what: `Gave "${n}" another category` })),
+    { at, by: 'Kari', what: 'Gave "X" another category' },
+    { at, by: 'WS', what: 'Made the season "2027"' },
+  ];
+  const g = groupLog(log);
+  assert.equal(g.length, 4);
+  assert.equal(g[1].what, 'Gave "38_BOUNDARY", "23_BOUNDARY" and 2 more another category');
+  assert.equal(g[1].items.length, 4);
+  assert.equal(g[0].what, 'Renamed "A" to "B"');
+  assert.equal(g[2].by, 'Kari', 'another person is another line');
+  assert.equal(groupLog(log.slice(1, 3))[0].what, 'Gave "38_BOUNDARY" and "23_BOUNDARY" another category');
 });
