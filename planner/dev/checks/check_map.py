@@ -467,15 +467,14 @@ with server() as url, browser() as b:
             page.click('.choice[data-key="toggle"]')
             page.wait_for_function("id => !(window.planner.store.get().ws.fields[id].off || []).includes(1)", arg=multi)
             P = panel(page, device)
-            # a layer inside: one click flies to it, the next selects it; a double click opens its table, and a second table takes the place of the first
-            page.click(f'{P} .prow.sub2[data-field="{multi}"][data-layer="0"] [data-act="fl-table"]')
-            page.wait_for_timeout(600)
-            assert page.locator('#at-wrap').count() == 0 and page.evaluate("window.planner.mapview.debug().picked") == 0, 'the first click only flies there'
-            P = panel(page, device)
-            page.click(f'{P} .prow.sub2[data-field="{multi}"][data-layer="0"] [data-act="fl-table"]')
-            page.wait_for_function("window.planner.mapview.debug().picked > 0")
-            page.wait_for_timeout(500)
-            assert page.locator('#at-wrap').count() == 0, 'clicks open no table'
+            # a layer inside: every click flies to it and flashes it, nothing stays selected; a double click opens its table, and a second table takes the place of the first
+            for _ in range(2):
+                flashes = page.evaluate("window.planner.mapview.flashes()")
+                P = panel(page, device)
+                page.click(f'{P} .prow.sub2[data-field="{multi}"][data-layer="0"] [data-act="fl-table"]')
+                page.wait_for_function("n => window.planner.mapview.flashes() > n", arg=flashes)
+                page.wait_for_timeout(600)
+                assert page.locator('#at-wrap').count() == 0 and page.evaluate("window.planner.mapview.debug().picked") == 0, 'a click only flies there and flashes'
             P = panel(page, device)
             page.dblclick(f'{P} .prow.sub2[data-field="{multi}"][data-layer="0"] [data-act="fl-table"]')
             page.wait_for_selector('#at-wrap')
@@ -1333,6 +1332,15 @@ with server() as url, browser() as b:
         page.wait_for_selector('#dup-list .dupset')
         pair = page.locator('.dupset[data-kind="same"]:has-text("Other name")')
         assert pair.count() == 1 and 'Old plots' in pair.inner_text() and 'different names' in pair.inner_text(), page.inner_text('#dup-list')
+        # at a glance: the same shapes in green, the other names and labels called out in orange, without comparing
+        assert pair.get_attribute('data-clean') == 'false' and 'odd' in pair.get_attribute('class')
+        assert pair.locator('.dupfacet.same[data-facet="shapes"]').count() == 1
+        assert pair.locator('.dupfacet.unexpected[data-facet="name"]').count() == 1
+        assert pair.locator('.dupfacet.unexpected[data-facet="labels"]').count() == 1
+        assert pair.locator('.dupfacet.expected[data-facet="source"]').count() == 1
+        assert 'Compare before you remove one' in pair.locator('.dupverdict').inner_text()
+        ok, warn = page.evaluate("[getComputedStyle(document.querySelector('.dupfacet.same')).color, getComputedStyle(document.querySelector('.dupfacet.unexpected')).color]")
+        assert ok != warn, (ok, warn)
         page.wait_for_timeout(300)
         shot(page, f'{device}-doubles')
         # the doubles take the room they need: the whole width on a phone, wide on a computer
@@ -1474,7 +1482,16 @@ with server() as url, browser() as b:
         page.wait_for_function(f"window.planner.store.get().ws.fields['{op}'].layers[0].count === 5")
         page.evaluate("window.planner.store.set({ expanded: new Set(window.planner.store.get().ws.groups.map(g => g.id)) })")
         P = panel(page, device)
+        # a click on a layer in the list: the list keeps its scroll, nothing stays selected on the map, the layer flashes
+        flashes = page.evaluate("window.planner.mapview.flashes()")
+        page.locator(f'{P} [data-act="f-zoom"][data-id="{op}"]').scroll_into_view_if_needed()
+        top0 = page.evaluate("p => p === '#panel' ? document.querySelector(p).scrollTop : -1", P)
         page.click(f'{P} [data-act="f-zoom"][data-id="{op}"]')
+        page.wait_for_function("n => window.planner.mapview.flashes() > n", arg=flashes)
+        assert page.evaluate("window.planner.mapview.debug().picked") == 0, 'nothing stays selected on the map'
+        if top0 >= 0:
+            page.wait_for_timeout(200)
+            assert abs(page.evaluate("document.querySelector('#panel').scrollTop") - top0) <= 1, ('the list keeps its scroll', top0, page.evaluate("document.querySelector('#panel').scrollTop"))
         page.wait_for_selector('#strays-open')
         page.wait_for_timeout(600)
         page.wait_for_function("window.planner.mapview.map.getView().getResolution() < 1")     # the view stays on the plots

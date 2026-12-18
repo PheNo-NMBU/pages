@@ -880,7 +880,7 @@ async function panelAction(e) {
   else if (act === 'lg-toggle') setWs(toggleGuideGroup(ws, id));
   else if (act === 'l-toggle') setWs(toggleGuide(ws, id));
   else if (act === 'lg-all') setWs(toggleAllGuides(ws, !visibleGuides(ws).length));
-  else if (act === 'f-zoom') { selectField(id); zoomToField(id); }
+  else if (act === 'f-zoom') { showField(id); zoomToField(id); }
   else if (images.action(act, id)) return;
   else if (act === 'bg') setWs({ ...ws, background: id });
   else if (act === 'new-group') { const name = await nameSheet('New season', `Season ${new Date().getFullYear()}`, 'Create'); if (name) setWs(M.addGroup(S().ws, name)); }
@@ -974,22 +974,29 @@ function straysSheet(fieldId) {
 }
 
 /** A right click (or a long press on a touch screen) on a row opens the menu its three dots open. */
-/** A layer inside a package: the first click flies to it, the next one selects it (a double click opens its table, see panelDouble). */
-let layerZoomed = '', layerTimer = 0;
+/** A layer inside a package: a click flies to it and flashes it (a double click opens its table, see panelDouble). */
+let layerTimer = 0;
 function layerClick(fieldId, n) {
-  const key = `${fieldId}|${n}`;
   clearTimeout(layerTimer);
   // waits a moment: when a second click follows at once it is a double click, which opens the table instead
   layerTimer = setTimeout(() => {
-    if (layerZoomed === key) { layerZoomed = ''; selectField(fieldId, { layer: n }); return; }
-    layerZoomed = key;
     const list = pickedList(fieldId, { layer: n });
     if (!list.length) return;
-    clearSelection();
+    showField(fieldId, { layer: n });
     closeLayerSheet();
-    mapview.setPicked(list, true);       // fits the view to it; nothing stays marked until the next click
+    mapview.setPicked(list, true);       // fits the view to it; nothing stays marked
     mapview.setPicked(null);
+    mapview.flash(list);
   }, 460);
+}
+/** A click on a layer in the list: its row is marked there (for copy and paste), the list does not scroll, and on the map
+ *  nothing stays selected: the shapes flash twice once the view has moved to them. */
+function showField(fieldId, only = null) {
+  if (!S().ws.fields[fieldId]) return;
+  selectedHit = null;
+  mapview.setPicked(null);
+  store.set({ selField: fieldId });
+  if (!only) mapview.flash(pickedList(fieldId));
 }
 
 /** A double click on a layer in the list opens its table (for a package of several, the one to open is asked). */
@@ -1633,7 +1640,15 @@ function duplicatesSheet() {
   const body = sets.length ? sets.map((set, i) => {
     const { keep, drop } = U.extras(set), plain = drop.filter((x) => !x.trial);
     const title = set.kind === 'same' ? `The same shapes ${set.fields.length} times${set.sameName ? '' : ', under different names'}` : `The name "${set.fields[0].name}" ${set.fields.length} times in "${set.fields[0].group}", with different shapes`;
-    return h('div', { class: 'dupset', 'data-kind': set.kind, 'data-set': String(i) }, h('h4', {}, title),
+    const glance = U.setSummary(S().ws, shapes, set.fields.map((x) => x.id));
+    const said = glance.facets.filter((f) => f.kind === 'unexpected').map((f) => f.text.toLowerCase());
+    const verdict = glance.clean
+      ? `Nothing else differs${glance.facets.some((f) => f.kind === 'expected') ? `: only the ${glance.facets.filter((f) => f.kind === 'expected').map((f) => (f.key === 'season' ? 'season' : 'source file')).join(' and ')}` : ''}. One of them can go without comparing.`
+      : `Not only season and file: ${said.join(', ')}. Compare before you remove one.`;
+    return h('div', { class: `dupset ${glance.clean ? 'clean' : 'odd'}`, 'data-kind': set.kind, 'data-set': String(i), 'data-clean': String(glance.clean) }, h('h4', {}, title),
+      h('div', { class: 'dupfacets', role: 'list', 'aria-label': 'Where they are the same and where they differ' },
+        glance.facets.map((f) => h('span', { class: `dupfacet ${f.kind}`, role: 'listitem', 'data-facet': f.key, title: f.kind === 'same' ? 'The same in every layer of the set' : f.kind === 'expected' ? 'Differs, as expected for a copy' : 'Differs: not expected for a copy' }, `${f.kind === 'same' ? '= ' : f.kind === 'expected' ? '~ ' : '≠ '}${f.text}`))),
+      h('p', { class: 'dupverdict' }, verdict),
       set.fields.map((x) => h('div', { class: 'duprow' }, h('span', { class: 'dupname' }, h('div', {}, x.name), h('div', { class: 'sub' }, `${x.group}, ${x.shapes} shape${x.shapes === 1 ? '' : 's'}${x.trial ? ', a trial made here' : ''}${set.kind === 'same' && x.id === keep.id ? ', kept' : ''}`)),
         h('button', { class: 'btn small', 'data-dup': 'zoom', onclick: () => { store.set({ selField: x.id, expanded: new Set([...S().expanded, x.groupId]) }); mapview.fit(mapview.fieldExtent(x.id)); } }, 'Show'),
         x.trial ? null : h('button', { class: 'btn small', 'data-dup': 'remove', 'data-id': x.id, onclick: async () => { if (await confirmSheet('Remove this layer?', `"${x.name}" in "${x.group}" is removed from this app. Files are not touched.`, 'Remove')) { await removeLayers([x]); again(); } } }, 'Remove'))),
@@ -1650,6 +1665,7 @@ function duplicatesSheet() {
         } }, 'Number the names: (2), (3)…') : null));
   }) : h('p', { id: 'dup-none' }, `No layer is here twice${dupSeasons ? ' in the chosen seasons' : ''}: no two layers have the same shapes, and no season has one name twice.`);
   const rules = h('details', { class: 'duprules', id: 'dup-rules' }, h('summary', {}, 'When layers count as doubles, and what can still differ'),
+    h('p', {}, h('b', {}, 'Colours. '), 'Green (=) is the same in every layer of a set. Grey (~) differs as expected for a copy: the season and the file it came from. Orange (≠) differs in anything else: names, labels, values, columns, parts, colour, category, trial or lock.'),
     h('p', {}, h('b', {}, 'Same shapes. '), U.RULES.same), h('p', {}, h('b', {}, 'Same name. '), U.RULES.name), h('p', {}, h('b', {}, 'Still different? '), U.RULES.differ),
     h('p', { class: 'muted' }, 'When you add a file, a layer is flagged as here already only when everything matches: name, system, parts, every shape, label and value.'));
   sheet = openSheet({ title: sets.length ? `${sets.length} set${sets.length === 1 ? '' : 's'} of doubles` : 'Doubles', body: h('div', { id: 'dup-list' }, groups.length > 1 ? seasonsRow : null, rules, body,

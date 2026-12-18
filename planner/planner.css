@@ -1,7 +1,11 @@
 /* Planner layout on top of the shared tokens and controls in ../mgis2x/styles.css */
+/* --ok: green for "the same, all good", per theme */
+:root { --ok: #4ade80; }
+@media (prefers-color-scheme: light) { :root:not([data-theme]) { --ok: #15803d; } }
+:root[data-theme="day"] { --ok: #15803d; }
 /* Soft: a calm mid grey between day and night, easy on the eyes in long sessions */
 :root[data-theme="soft"] { --bg: #2a3038; --panel: #333a44; --line: #4a5462; --fg: #e4e8ed; --muted: #b0b9c4; --accent: #5cc8b8;
-  --on-accent: #0b2420; --warn: #f2c35a; --bad: #f59a9a; --shade: rgba(10, 14, 20, .35); color-scheme: dark; }
+  --on-accent: #0b2420; --warn: #f2c35a; --bad: #f59a9a; --ok: #7bd88f; --shade: rgba(10, 14, 20, .35); color-scheme: dark; }
 main.work { max-width: none; flex-direction: row; min-height: 0; }
 #mapwrap { position: relative; flex: 1; min-width: 0; min-height: 0; }
 #map { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg) 70%, var(--line)); }
@@ -279,6 +283,15 @@ td.fs-edit:hover { background: color-mix(in srgb, var(--accent) 10%, transparent
 .duprow { display: flex; align-items: center; gap: 6px; }
 .duprow .dupname { flex: 1; min-width: 0; }
 .duprow .sub { font-size: .87em; color: var(--muted); }
+.dupset.clean { border-left: 4px solid var(--ok, #2f855a); padding-left: 8px; }
+.dupset.odd { border-left: 4px solid var(--warn); padding-left: 8px; }
+.dupfacets { display: flex; flex-wrap: wrap; gap: 4px; }
+.dupfacet { padding: 1px 8px; border-radius: 999px; font-size: .82em; border: 1px solid var(--line); }
+.dupfacet.same { color: var(--ok, #2f855a); border-color: color-mix(in srgb, var(--ok, #2f855a) 50%, transparent); background: color-mix(in srgb, var(--ok, #2f855a) 12%, transparent); }
+.dupfacet.expected { color: var(--muted); }
+.dupfacet.unexpected { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 60%, transparent); background: color-mix(in srgb, var(--warn) 14%, transparent); font-weight: 600; }
+.dupverdict { margin: 0; font-size: .92em; }
+.dupset.clean .dupverdict { color: var(--ok, #2f855a); } .dupset.odd .dupverdict { color: var(--warn); }
 .prow.sub2 { min-height: calc(var(--row) * .74); padding-left: calc(var(--ctl) * 1.6); background: color-mix(in srgb, var(--panel) 45%, transparent); font-size: .94em; }
 .psec .ptick { margin-right: 6px; }
 #bk-shared h3, #bk-mgis h3 { margin: 14px 0 4px; font-size: 1em; }

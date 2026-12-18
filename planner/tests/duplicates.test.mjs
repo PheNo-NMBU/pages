@@ -80,3 +80,21 @@ test('doubles only in the chosen seasons, and a set compared shape by shape', ()
   assert.equal(c.shapes.length, 2);
   assert.ok(U.RULES.same && U.RULES.name && U.RULES.differ.includes('labels'));
 });
+
+test('a set at a glance: season and file may differ, anything else is called out', () => {
+  const ws = { groups: [{ id: 'g1', name: '2025', fields: ['a', 'c'] }, { id: 'g2', name: '2026', fields: ['b', 'd'] }],
+    fields: { a: { ...field('a', 'North'), source: 'a.shp' }, b: { ...field('b', 'North'), source: 'b.mgis2x' }, c: field('c', 'South'), d: field('d', 'North 2') } };
+  const relabelled = plots(100).map((l) => ({ ...l, features: l.features.map((f, i) => (i ? f : { ...f, label: 'other' })) }));
+  const shapes = { a: plots(100), b: plots(100), c: plots(500), d: relabelled };
+  const clean = U.setSummary(ws, shapes, ['a', 'b']);
+  assert.equal(clean.clean, true); assert.deepEqual(clean.unexpected, []);
+  const kind = (s, k) => s.facets.find((f) => f.key === k)?.kind;
+  assert.equal(kind(clean, 'shapes'), 'same'); assert.equal(kind(clean, 'name'), 'same'); assert.equal(kind(clean, 'labels'), 'same');
+  assert.equal(kind(clean, 'season'), 'expected'); assert.equal(kind(clean, 'source'), 'expected');
+  assert.equal(kind(clean, 'colour'), undefined, 'the same colour is not worth a chip');
+  const odd = U.setSummary(ws, shapes, ['a', 'd']);
+  assert.equal(odd.clean, false); assert.deepEqual(odd.unexpected, ['name', 'labels']);
+  assert.equal(odd.facets.find((f) => f.key === 'labels').text, '1 label differs');
+  const other = U.setSummary(ws, shapes, ['a', 'c']);
+  assert.deepEqual(other.unexpected, ['shapes', 'name']);
+});
