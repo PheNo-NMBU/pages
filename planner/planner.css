@@ -667,3 +667,19 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
 .wherebox p { margin: 0; }
 .wherefield .row { display: flex; gap: 8px; align-items: center; }
 .wherepath { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--fg) 7%, transparent); font-size: .88em; }
+
+/* history of changes: what was done, then who and when on a quieter line; one action on many layers is one row that opens */
+.histlist { list-style: none; margin: 0; padding: 0; }
+.histrow { padding: 8px 10px; border-top: 1px solid var(--line); display: grid; gap: 2px; }
+.histrow:first-child { border-top: 0; }
+.histwhat { overflow-wrap: anywhere; }
+.histmeta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: .85em; color: var(--muted); }
+.histmeta b { color: var(--fg); font-weight: 600; }
+.histmany summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+.histmany summary .histwhat { flex: 1; }
+.histcount { flex: none; min-width: 1.6em; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent); font-size: .8em; font-weight: 600; text-align: center; }
+.histmany ul { margin: 6px 0 2px; padding-left: 1.2em; display: grid; gap: 2px; font-size: .92em; }
+.histmany summary { list-style: none; }
+.histmany summary::-webkit-details-marker { display: none; }
+.histmany summary::before { content: "▸"; flex: none; color: var(--muted); transition: transform .15s; }
+.histmany[open] summary::before { transform: rotate(90deg); }

@@ -7,10 +7,14 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
-  { version: '0.75.0', date: '2026-12-18T14:30:00Z', items: [
+  { version: '0.78.0', date: '2026-12-18T14:45:00Z', items: [
     { text: 'A tick on a layer goes when a search or filter hides it, and ends with the search, so actions reach only the ticked layers you see.', guide: '' },
     { text: 'Layers you moved, copied, hid, showed or gave a category from the ticks are no longer ticked, so they do not ride along next time.', guide: '' },
     { text: 'The top of the layer list, with the search and the seasons heading, never scrolls away; the next sections stack under it.', guide: '' },
+  ] },
+  { version: '0.77.0', date: '2026-12-18T14:40:00Z', items: [
+    { text: 'The history of changes reads clearly: what was done, then the full name and the time on a line of their own.', guide: 'tidy' },
+    { text: 'One action on many layers is one line in the history, such as 37 layers given another category; it opens to list them.', guide: 'tidy' },
   ] },
   { version: '0.74.0', date: '2026-12-18T14:00:00Z', items: [
     { text: 'Double click an ortho, on the map or in the list, to open its properties, as a double click opens a layer\'s table.', guide: '' },

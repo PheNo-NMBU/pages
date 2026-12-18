@@ -2451,10 +2451,18 @@ function historySheet(about = null, title = 'History of changes') {
   const all = [...(S().ws.log || [])].reverse();
   const rows = about ? all.filter((e) => about.some((n) => e.what.includes(`"${n}"`))) : all;
   const list = h('div', { id: 'history-list' });
+  const when = (iso) => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const meta = (g) => h('div', { class: 'histmeta' }, h('b', {}, g.by), h('span', {}, when(g.at)));
   const fill = (q = '') => {
-    const t = q.trim().toLowerCase(), shown = rows.filter((e) => !t || `${e.by} ${e.what}`.toLowerCase().includes(t)).slice(0, 400);
-    list.replaceChildren(shown.length ? h('table', { class: 'histtable' }, h('tbody', {}, shown.map((e) => h('tr', {},
-      h('td', { class: 'num' }, releaseTime(e.at)), h('td', {}, h('b', {}, e.by)), h('td', {}, e.what)))))
+    const t = q.trim().toLowerCase(), hit = (e) => !t || `${e.by} ${e.what}`.toLowerCase().includes(t);
+    // one action that changed many layers is one row; it opens to list them
+    const groups = H.groupLog(rows).map((g) => ({ ...g, all: g.items.length, items: g.items.filter(hit) })).filter((g) => g.items.length).slice(0, 400);
+    list.replaceChildren(groups.length ? h('ul', { class: 'histlist' }, groups.map((g) => h('li', { class: 'histrow' },
+      g.all > 1
+        ? h('details', { class: 'histmany', open: t && g.items.length < g.all ? true : null }, h('summary', {}, h('span', { class: 'histwhat' }, g.what), h('span', { class: 'histcount', title: `${g.all} changes at once` }, String(g.all))),
+          h('ul', {}, g.items.map((e) => h('li', {}, e.what))))
+        : h('div', { class: 'histwhat' }, g.items[0].what),
+      meta(g))))
       : h('p', { class: 'muted' }, rows.length ? 'Nothing matches.' : 'Nothing written down yet. Changes from now on are listed here, with the name set under Settings.'));
   };
   fill();
