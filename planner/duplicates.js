@@ -169,3 +169,44 @@ export function compareLayers(ws, shapesById, ids) {
   for (const r of rows) if (['labels', 'values', 'missing'].includes(r.key)) r.differ = Number(r.values[0]) > 0;
   return { rows, shapes, differing: { labels, values, missing } };
 }
+
+/** What may differ between doubles without anything being wrong: the season they lie in and the file they came from. */
+export const EXPECTED = new Set(['season', 'source']);
+
+// how each point of a set reads on its chip: when it is the same, and when it differs
+const FACETS = [
+  ['shapes', 'Same shapes', 'Different shapes'],
+  ['epsg', 'Same coordinate system', 'Other coordinate system'],
+  ['name', 'Same name', 'Different names'],
+  ['labels', 'Same labels', (n) => (n === 1 ? '1 label differs' : `${n} labels differ`)],
+  ['values', 'Same values', (n) => `Values differ in ${n} shape${n === 1 ? '' : 's'}`],
+  ['columns', 'Same columns', 'Different columns'],
+  ['parts', 'Same parts', 'Different parts'],
+  ['trial', 'Both trials or neither', 'Only some are trials made here'],
+  ['colour', 'Same colour', 'Different colours'],
+  ['category', 'Same category', 'Different categories'],
+  ['locked', 'Same lock', 'Only some are locked'],
+  ['season', 'Same season', 'Different seasons'],
+  ['source', 'Same file', 'Different files'],
+];
+// shown when they are the same as well; the rest only when they differ
+const ALWAYS = new Set(['shapes', 'name', 'labels', 'values', 'columns']);
+
+/**
+ * At a glance, for the list of doubles: in what the layers of a set are the same, where they differ as expected
+ * (season, file), and where they differ in anything else. clean: nothing else differs, so one can go without a look.
+ * @returns {{facets: {key: string, text: string, kind: 'same'|'expected'|'unexpected'}[], unexpected: string[], clean: boolean}}
+ */
+export function setSummary(ws, shapesById, ids) {
+  const c = compareLayers(ws, shapesById, ids), d = c.differing;
+  const differ = Object.fromEntries(c.rows.map((r) => [r.key, r.differ]));
+  differ.shapes = differ.shapes || d.missing > 0;
+  const facets = [];
+  for (const [key, same, other] of FACETS) {
+    if (!differ[key]) { if (ALWAYS.has(key)) facets.push({ key, text: same, kind: 'same' }); continue; }
+    const text = typeof other === 'function' ? other(d[key]) : other;
+    facets.push({ key, text, kind: EXPECTED.has(key) ? 'expected' : 'unexpected' });
+  }
+  const unexpected = facets.filter((f) => f.kind === 'unexpected').map((f) => f.key);
+  return { facets, unexpected, clean: !unexpected.length };
+}

@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.68.0', date: '2026-12-18T10:30:00Z', items: [
+    { text: 'Doubles show what is the same (green), what a copy may change: season, file (grey), the rest (orange), and say if nothing else differs.', guide: '' },
+    { text: 'A click on a layer in the list zooms to it and flashes it twice. Nothing stays selected, and the list keeps its scroll.', guide: '' },
+    { text: 'Headings stay in view in the list: the top with the search, each section, season, group and open package, until their rows have gone by.', guide: '' },
+    { text: 'Groups not tied to a season have their own row of Plots, AB lines, Points and Labels, as the seasons have.', guide: '' },
+  ] },
   { version: '0.67.0', date: '2026-12-18T10:00:00Z', items: [
     { text: 'Saving to the shared folder shows as a word beside the label at the top, not over the map. Tap it for the whole message.', guide: '' },
     { text: 'Progress while adding or copying orthomosaics stays in one message that updates, and at most four messages show at once.', guide: '' },

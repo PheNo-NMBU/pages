@@ -640,6 +640,34 @@ export function createMapView(target, cb = {}) {
     }
     if (show && !pickedSource.isEmpty()) { const ex = ol.extent.buffer(pickedSource.getExtent(), 5); fit(ex, true, cover); }
   }
+  // a calm double flash over shapes, to show which ones a click in the list meant; nothing stays marked
+  const flashSource = new ol.source.Vector();
+  const flashLayer = new ol.layer.Vector({ source: flashSource, zIndex: 8400, opacity: 0, updateWhileAnimating: true, updateWhileInteracting: true,
+    style: [new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#ffffff', width: 6 }) }), new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#eab308', width: 3 }), fill: new ol.style.Fill({ color: 'rgba(250,204,21,0.35)' }), image: new ol.style.Circle({ radius: 9, fill: new ol.style.Fill({ color: 'rgba(250,204,21,0.5)' }), stroke: new ol.style.Stroke({ color: '#ca8a04', width: 3 }) }) })] });
+  map.addLayer(flashLayer);
+  let flashRun = 0, flashCount = 0;
+  /** Flash shapes twice, softly, after the view has settled (about 1.8 s), then leave nothing behind. @param list as setPicked */
+  function flash(list, delay = 380) {
+    const run = ++flashRun;
+    flashSource.clear(); flashLayer.setOpacity(0);
+    for (const s of list || []) {
+      const tf = transformer(s.epsg, zone);
+      if (!tf) continue;
+      const c = s.coords.map((p) => tf(p.slice()));
+      flashSource.addFeature(new ol.Feature(s.kind === 'plots' ? new ol.geom.Polygon([[...c, c[0]]]) : s.kind === 'points' || c.length === 1 ? new ol.geom.Point(c[0]) : new ol.geom.LineString(c)));
+    }
+    if (flashSource.isEmpty()) return;
+    flashCount++;
+    const PULSE = 700, PULSES = 2, start = performance.now() + delay;
+    const step = (now) => {
+      if (run !== flashRun) return;
+      const t = (now - start) / PULSE;
+      if (t >= PULSES) { flashLayer.setOpacity(0); flashSource.clear(); return; }
+      flashLayer.setOpacity(t < 0 ? 0 : 0.9 * Math.sin(Math.PI * (t % 1)) ** 2);
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
   function fillStyle(g, colour) {
     const w = g.style.polygon.width, e = effectiveStyle(g, 'plots'), key = `${colour}:${w}:${e.dash || ''}`;
     let s = fillCache.get(key);
@@ -798,7 +826,7 @@ export function createMapView(target, cb = {}) {
   }
 
   return {
-    map, setOnly, getOnly: () => (only ? [...only] : null), setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, startPoint, stopMode, startShape, shapeFinish, shapeUndo, setSnap, getSnap: () => ({ ...snapOpts }),
+    map, flash, flashes: () => flashCount, setOnly, getOnly: () => (only ? [...only] : null), setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, startPoint, stopMode, startShape, shapeFinish, shapeUndo, setSnap, getSnap: () => ({ ...snapOpts }),
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
