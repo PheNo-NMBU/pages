@@ -48,7 +48,7 @@ import * as TL from '../timeline.js';
 import { noteTitle } from '../notes.js';
 import { DRAWN_SOURCE } from '../drawing.js';
 import * as D from '../drawing.js';
-import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, WHEN_CHOICES, cloudLimit, passesByMonth, passesFrom, passesUrl, planetMosaics, planetMosaicsUrl, satelliteBackground, satelliteProblem, withSatellite } from '../satellite.js';
+import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, WHEN_CHOICES, cloudLimit, passesByMonth, passesFrom, passesUrl, planetMosaics, planetMosaicsUrl, satelliteBackground, satelliteProblem, stepParts, withSatellite } from '../satellite.js';
 import { setupImages } from './images.js';
 import { storageEstimate } from '../imagestore.js';
 
@@ -2138,6 +2138,9 @@ function satelliteSettings(redraw) {
   const box = h('div', { class: 'field', id: 'sat-settings' }, h('div', { class: 'lab' }, 'Satellite imagery'),
     h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Satellite imagery', id: 'sat-preset' }, SAT_PRESETS.map((x) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(x.id === d.preset), 'data-key': x.id, onclick: () => { d.preset = x.id; redraw(); } }, x.name))),
     p.help ? h('p', { class: 'muted' }, p.help) : null,
+    p.setup ? h('details', { class: 'sat-setup', id: 'sat-setup', open: !!satelliteProblem(d) },
+      h('summary', {}, 'How to set it up, step by step'),
+      h('ol', {}, p.setup.map((step) => h('li', {}, stepParts(step, location.origin).map((x) => (x.href ? h('a', { href: x.href, target: '_blank', rel: 'noopener' }, x.label) : x.text)))))) : null,
     p.custom ? field('sat-url', p.kind === 'wms' ? 'Address of the service' : 'Tile address', 'url', p.kind === 'wms' ? 'https://…/wms' : 'https://…/{z}/{x}/{y}.jpg?key={key}') : null,
     p.kind === 'wms' ? field('sat-layers', 'Layer', 'layers', p.layers || '') : null,
     p.needsKey || p.custom || p.optionalKey ? field('sat-key', p.keyName || (p.custom ? 'Key (if the address has {key})' : 'Key'), 'key', '', 'password') : null,

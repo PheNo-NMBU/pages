@@ -7,6 +7,9 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.66.0', date: '2026-12-18T09:00:00Z', items: [
+    { text: 'Each satellite source in Settings has step-by-step setup: making the account, getting the key or instance id, and where to paste it.', guide: 'satellite' },
+  ] },
   { version: '0.64.0', date: '2026-12-17T23:00:00Z', items: [
     { text: 'Sentinel-2 from Copernicus, free: find the pictures over your fields by date and cloud, and show one date or the clearest of a month.', guide: 'satellite' },
     { text: 'New satellite sources: a cloud-free Sentinel-2 picture of 2025 (no account) and Planet basemaps, with a list of your mosaics.', guide: 'satellite' },

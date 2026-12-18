@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EMPTY_SATELLITE, SAT_ID, cloudLimit, passesByMonth, passesFrom, passesUrl, planetMosaics, planetMosaicsUrl, satelliteBackground, satelliteProblem, sentinelParams, withSatellite } from '../satellite.js';
+import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, cloudLimit, passesByMonth, passesFrom, passesUrl, planetMosaics, planetMosaicsUrl, satelliteBackground, satelliteProblem, sentinelParams, stepParts, withSatellite } from '../satellite.js';
 
 test('a satellite source becomes a background only when it is complete', () => {
   assert.equal(satelliteBackground(EMPTY_SATELLITE), null);
@@ -99,4 +99,14 @@ test('Planet basemaps: key and mosaic go into the address; the mosaic list reads
     { name: 'm_2026_10', first_acquired: '2026-10-01T00:00:00Z', last_acquired: '2026-11-01T00:00:00Z' }, { nope: 1 }], _links: { _next: 'https://api.planet.com/x?page=2' } });
   assert.deepEqual(list.map((m) => m.name), ['m_2026_10', 'm_2026_09']);
   assert.equal(next, 'https://api.planet.com/x?page=2');
+});
+
+test('every source has setup steps, and their links are https', () => {
+  for (const p of SAT_PRESETS.filter((x) => x.id !== 'none')) {
+    assert.ok(Array.isArray(p.setup) && p.setup.length >= 2, `${p.id} has steps`);
+    for (const step of p.setup) for (const part of stepParts(step, 'https://site.example')) if (part.href) assert.match(part.href, /^https:\/\/[^\s]+$/);
+  }
+  assert.deepEqual(stepParts('Open [the dashboard](https://a.example/x#/y) and put {site} there.', 'https://s.example'),
+    [{ text: 'Open ' }, { label: 'the dashboard', href: 'https://a.example/x#/y' }, { text: ' and put https://s.example there.' }]);
+  assert.deepEqual(stepParts('No links, {z} stays.'), [{ text: 'No links, {z} stays.' }]);
 });

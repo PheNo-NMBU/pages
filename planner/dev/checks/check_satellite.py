@@ -69,6 +69,9 @@ with server() as url, browser() as b:
         page.click('#sat-preset [data-key="copernicus"]')
         page.wait_for_selector('#sat-key')
         assert 'Instance id is needed' in page.inner_text('#sat-problem')
+        assert page.get_attribute('#sat-setup', 'open') is not None, 'the steps are open while the source is not complete'
+        assert page.locator('#sat-setup a[href^="https://dataspace.copernicus.eu"]').count() == 1
+        assert page.locator('#sat-setup a[href*="shapps.dataspace.copernicus.eu/dashboard"]').count() == 1
         page.fill('#sat-key', 'inst-test-1')
         page.fill('#sat-cloud', '20')
         page.click('#sat-find')
