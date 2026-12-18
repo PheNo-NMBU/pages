@@ -68,3 +68,41 @@ test('names: many at once, and through a CSV', () => {
   assert.deepEqual(byName, { changes: [{ id: 'd', from: 'Soil probes', to: 'Probes' }], missed: ['Nobody'] });
   assert.throws(() => L.namesFromCsv(ws, 'a,b\r\n1,2'), /new_name/);
 });
+
+test('names: find with case, whole words and patterns; cut, letters, spaces', () => {
+  assert.equal(L.renamed('North barley', { find: 'NORTH', replace: 'South' }), 'South barley', 'case does not count unless asked');
+  assert.equal(L.renamed('North barley', { find: 'NORTH', replace: 'South', matchCase: true }), 'North barley');
+  assert.equal(L.renamed('Oat oats', { find: 'oat', replace: 'Wheat', wholeWord: true }), 'Wheat oats');
+  assert.equal(L.renamed('Price $1 (a)', { find: '$1 (a)', replace: '$2' }), 'Price $2', 'plain text is not a pattern, and $ stays $');
+  assert.equal(L.renamed('Plot_12_B', { find: '^Plot_(\\d+)_(\\w)$', replace: '$2-$1', regex: true }), 'B-12');
+  assert.throws(() => L.findPattern({ find: '(', regex: true }), /not a pattern/);
+  assert.equal(L.renamed('2026_North barley', { cutStart: 5 }), 'North barley');
+  assert.equal(L.renamed('North barley_AB', { cutEnd: 3 }), 'North barley');
+  assert.equal(L.renamed('ab', { cutStart: 1, cutEnd: 1 }), 'ab', 'cut to nothing keeps the name');
+  assert.equal(L.renamed('north BARLEY plot', { letters: 'title' }), 'North Barley Plot');
+  assert.equal(L.renamed('north BARLEY', { letters: 'sentence' }), 'North barley');
+  assert.equal(L.renamed('North barley', { letters: 'upper' }), 'NORTH BARLEY');
+  assert.equal(L.renamed(' North   barley  2026 ', { spaces: 'underscore' }), 'North_barley_2026');
+  assert.equal(L.renamed('North_barley__2026', { spaces: 'space' }), 'North barley 2026');
+  assert.equal(L.renamed('North   barley', { spaces: 'tidy' }), 'North barley');
+  assert.equal(L.renamed('North barley', { pattern: '{season} {n} {name} ({old})', digits: 3 }, { n: 7, season: 'S26' }), 'S26 007 North barley (North barley)');
+});
+
+test('names: a plan for many layers, with numbers, names typed by hand, left-out layers and clashes', () => {
+  const ids = ['c', 'b', 'a'];
+  let p = L.renamePlan(ws, ids, { pattern: 'Field {n}', start: 10, step: 5 });
+  assert.deepEqual(p.rows.map((r) => [r.id, r.to]), [['a', 'Field 10'], ['b', 'Field 15'], ['c', 'Field 20']], 'in the order of the list');
+  assert.equal(p.changes.length, 3);
+  assert.equal(p.clashes, 0);
+  p = L.renamePlan(ws, ids, { pattern: 'Field {n}', order: 'name' }, { skip: new Set(['a']) });
+  assert.deepEqual(p.rows.map((r) => [r.id, r.to]), [['a', '26 North barley'], ['b', 'Field 1'], ['c', 'Field 2']], 'by name, and a left-out layer takes no number');
+  p = L.renamePlan(ws, ids, { suffix: ' x' }, { edits: { a: 'Mine', b: ' ' } });
+  assert.deepEqual(p.rows.map((r) => [r.to, r.edited]), [['Mine', true], ['26 North barley_AB x', false], ['Lindmark outline x', false]]);
+  p = L.renamePlan(ws, ['a', 'b'], { pattern: 'Same' });
+  assert.equal(p.clashes, 2, 'two new names the same in one season');
+  p = L.renamePlan(ws, ['a'], { find: '26 North barley', replace: 'lindmark OUTLINE' });
+  assert.equal(p.clashes, 1, 'a name another layer of the season has already');
+  assert.equal(L.renamePlan(ws, ['d'], { find: 'Soil', replace: '26 North barley' }).clashes, 0, 'another season does not count');
+  p = L.renamePlan(ws, ['a'], { find: '[', regex: true });
+  assert.ok(p.error && !p.changes.length);
+});

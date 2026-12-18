@@ -1115,6 +1115,7 @@ async function groupMenu(id) {
     ...(i > 0 && !g.locked ? [{ key: 'up', label: 'Move up', sub: 'Groups higher in the list are drawn on top' }] : []),
     ...(i < n - 1 && !g.locked ? [{ key: 'down', label: 'Move down' }] : []),
     ...(g.fields.length > 1 && !g.locked ? [{ key: 'sortaz', icon: 'order', label: 'Sort its layers…', sub: 'By name A to Z or Z to A, trials first, or most shapes first' }] : []),
+    ...(g.fields.length ? [{ key: 'renamemany', icon: 'rename', label: 'Rename its layers…', sub: 'Many names at once: replace text, add before or after, number them; every new name is shown first' }] : []),
     ...(g.fields.length ? [{ key: 'names', label: 'Layer names to a CSV file', sub: 'Fill the column new_name in a spreadsheet, then read the file back' }, { key: 'names-in', label: 'Update layer names from a CSV file…' }] : []),
     { head: 'Keep safe' },
     { key: 'history', label: 'History…', sub: 'Who changed what in it' },
@@ -1137,6 +1138,7 @@ async function groupMenu(id) {
   if (key === 'protect') { setWs(M.protectGroup(S().ws, id)); toast(g.protected ? `"${g.name}" can be changed again.` : `"${g.name}" is protected: its layers cannot be changed until you allow it here.`); return; }
   if (key === 'lock') { setWs(M.lockGroup(S().ws, id)); return; }
   if (key === 'names') { const name = `layer-names_${safeName(g.name)}_${timeStamp(new Date())}.csv`; download(name, L.namesCsv(S().ws, id), 'text/csv'); toast(`Saved ${name}. Fill the column new_name and read the file back from this menu.`); return; }
+  if (key === 'renamemany') { const shut = g.protected ? g.name : g.fields.map(protectedName).find(Boolean); if (shut) { tellProtected(shut); return; } renameManySheet([...g.fields]); return; }
   if (key === 'names-in') { namesFromFile(); return; }
   if (key === 'showall' || key === 'hideall') { setWs(L.setFieldsVisible(key === 'showall' ? M.toggleGroup(S().ws, id, true) : S().ws, g.fields, key === 'showall')); return; }
   if (key === 'style') styleSheet(id);
@@ -1210,29 +1212,100 @@ async function orderSheet(permanent) {
   else if (key === 'lock' || key === 'unlock') setWs(M.lockGroups(S().ws, permanent, key === 'lock'));
 }
 
-/** Rename the ticked layers together: text before, text after, text replaced. Shows what the names become. */
+/**
+ * Rename many layers together. Rules on the left (find and replace, with case, whole words or a pattern; text
+ * before and after; characters off the start and end; letters and spaces; a new name from a pattern with a number,
+ * the season or the category), and every new name on the right before anything is done. A new name can be typed
+ * over by hand, a layer can be left out, and names that would be the same in one season are marked.
+ */
 function renameManySheet(ids) {
-  const rule = { prefix: '', suffix: '', find: '', replace: '' };
-  const list = h('ul', { class: 'rn-list', id: 'rn-list' }), go = h('button', { class: 'btn primary', id: 'rn-go' }, 'Rename');
-  const plan = () => ids.map((id) => ({ id, from: S().ws.fields[id]?.name || '', to: L.renamed(S().ws.fields[id]?.name || '', rule) })).filter((x) => x.from && x.to !== x.from);
-  const draw = () => {
+  const rule = { find: '', replace: '', matchCase: false, wholeWord: false, regex: false, prefix: '', suffix: '', cutStart: 0, cutEnd: 0, letters: '', spaces: '', pattern: '', start: 1, step: 1, digits: 0, order: 'list' };
+  const edits = {}, skip = new Set(), rowEls = new Map();
+  const go = h('button', { class: 'btn primary', id: 'rn-go' }, 'Rename'), sum = h('div', { class: 'rn-sum', id: 'rn-sum', 'aria-live': 'polite' });
+  const err = h('div', { class: 'note bad', id: 'rn-err', hidden: true });
+  const tbody = h('tbody', {});
+  const plan = () => L.renamePlan(S().ws, ids, rule, { edits, skip });
+  const refresh = () => {
     const p = plan();
-    go.disabled = !p.length; go.textContent = p.length ? `Rename ${p.length}` : 'Rename';
-    list.replaceChildren(...(p.length ? p.slice(0, 40).map((x) => h('li', {}, h('span', { class: 'muted' }, x.from), ' → ', h('b', {}, x.to))) : [h('li', { class: 'muted' }, 'No name changes yet.')]), ...(p.length > 40 ? [h('li', { class: 'muted' }, `and ${p.length - 40} more`)] : []));
+    err.hidden = !p.error; err.textContent = p.error;
+    for (const r of p.rows) {
+      const el = rowEls.get(r.id); if (!el) continue;
+      if (document.activeElement !== el.input) el.input.value = r.to;
+      el.input.placeholder = r.auto; el.input.disabled = r.skipped;
+      el.tr.classList.toggle('changes', r.to !== r.from); el.tr.classList.toggle('clash', r.clash); el.tr.classList.toggle('skipped', r.skipped); el.tr.classList.toggle('edited', r.edited);
+      el.undo.hidden = !r.edited;
+      el.tr.title = r.clash ? 'Another layer of this season has this name, or will have it' : r.edited ? 'Typed by hand: the rules do not change it' : '';
+    }
+    const n = p.changes.length;
+    go.disabled = !n || !!p.error; go.textContent = n ? `Rename ${n}` : 'Rename';
+    sum.replaceChildren(n ? `${n} of ${p.rows.length} name${p.rows.length === 1 ? '' : 's'} change.` : 'No name changes yet.',
+      p.clashes ? h('span', { class: 'pwarn' }, ` ${p.clashes} would be the same as another name in their season.`) : '');
   };
-  const input = (id, label, k, ph) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', id, placeholder: ph, autocomplete: 'off', oninput: (e) => { rule[k] = e.target.value; draw(); } }));
-  const sheet = openSheet({ title: `Rename ${ids.length} layer${ids.length === 1 ? '' : 's'}`, body: [
-    h('div', { class: 'tb-grid' }, input('rn-prefix', 'Put before', 'prefix', '27 '), input('rn-suffix', 'Put after', 'suffix', '_2027'), input('rn-find', 'Replace this text', 'find', '2026'), input('rn-replace', 'with', 'replace', '2027')),
-    h('div', { class: 'tablewrap', 'data-own-touch': true }, list)], foot: [go] });
-  go.onclick = () => {
+  const set = (k, v) => { rule[k] = v; refresh(); };
+  const text = (id, label, k, ph, extra = {}) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label),
+    h('input', { class: 'textfield', type: 'text', id, placeholder: ph, autocomplete: 'off', spellcheck: 'false', oninput: (e) => set(k, e.target.value), ...extra }));
+  const num = (id, label, k, min) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label),
+    h('input', { class: 'textfield', type: 'number', id, value: String(rule[k]), min, step: '1', inputmode: 'numeric', oninput: (e) => set(k, e.target.value === '' ? (k === 'start' ? 1 : k === 'step' ? 1 : 0) : Number(e.target.value)) }));
+  const check = (id, label, k, tip) => h('label', { class: 'checkrow rn-chk', title: tip }, h('input', { type: 'checkbox', id, onchange: (e) => set(k, e.target.checked) }), label);
+  const pick = (id, label, k, options) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label),
+    h('select', { class: 'textfield', id, onchange: (e) => set(k, e.target.value) }, options.map(([v, t]) => h('option', { value: v }, t))));
+  const patternIn = text('rn-pattern', 'New name', 'pattern', '{name}', { title: 'Leave empty to keep the name. {name} is the name after the rules above, {n} a number, {season}, {category}, {old} the name it has now' });
+  const field = patternIn.querySelector('input');
+  const token = (t) => h('button', { class: 'chip rn-token', type: 'button', 'data-token': t, title: `Put ${t} in the new name`, onclick: () => {
+    const at = field.selectionStart ?? field.value.length, to = field.selectionEnd ?? at;
+    field.value = field.value.slice(0, at) + t + field.value.slice(to); field.focus(); field.setSelectionRange(at + t.length, at + t.length); set('pattern', field.value);
+  } }, t);
+  const section = (title, ...kids) => h('fieldset', { class: 'rn-sec' }, h('legend', {}, title), ...kids);
+  const rules = h('div', { class: 'rn-rules' },
+    section('Replace text',
+      h('div', { class: 'tb-grid' }, text('rn-find', 'Find', 'find', '2026'), text('rn-replace', 'Replace with', 'replace', '2027')),
+      h('div', { class: 'rn-checks' }, check('rn-case', 'Match case', 'matchCase'), check('rn-word', 'Whole words', 'wholeWord', 'Only where the text is not part of a longer word'),
+        check('rn-regex', 'Pattern', 'regex', 'A regular expression: \\d is a digit, .* anything, ^ the start, $ the end; $1 in Replace with puts back what the first ( ) found'))),
+    section('Add and take off',
+      h('div', { class: 'tb-grid' }, text('rn-prefix', 'Put before', 'prefix', '27 '), text('rn-suffix', 'Put after', 'suffix', '_2027'),
+        num('rn-cut-start', 'Characters off the start', 'cutStart', '0'), num('rn-cut-end', 'Characters off the end', 'cutEnd', '0'))),
+    section('Letters and spaces',
+      h('div', { class: 'tb-grid' }, pick('rn-letters', 'Letters', 'letters', L.NAME_CASES), pick('rn-spaces', 'Spaces', 'spaces', L.NAME_SPACES))),
+    section('Whole new names and numbers',
+      patternIn,
+      h('div', { class: 'rn-tokens' }, ['{name}', '{n}', '{season}', '{category}', '{old}'].map(token)),
+      h('div', { class: 'tb-grid' }, num('rn-start', 'First number', 'start'), num('rn-step', 'Count by', 'step'), num('rn-digits', 'Digits (3 gives 007)', 'digits', '0'),
+        pick('rn-order', 'Numbers go', 'order', [['list', 'In the order of the list'], ['name', 'By name, A to Z']]))));
+  const p0 = plan();
+  for (const r of p0.rows) {
+    const input = h('input', { class: 'textfield rn-new', type: 'text', 'data-id': r.id, 'aria-label': `New name for ${r.from}`, autocomplete: 'off', spellcheck: 'false',
+      oninput: (e) => { edits[r.id] = e.target.value; refresh(); }, onblur: () => refresh() });
+    const undo = h('button', { class: 'btn icon small rn-undo', type: 'button', title: 'Back to the name the rules give', 'aria-label': 'Back to the rules', hidden: true, onclick: () => { delete edits[r.id]; refresh(); } }, '↺');
+    const box = h('input', { type: 'checkbox', checked: true, 'data-id': r.id, 'aria-label': `Rename ${r.from}`, onchange: (e) => { e.target.checked ? skip.delete(r.id) : skip.add(r.id); refresh(); } });
+    const tr = h('tr', { 'data-id': r.id }, h('td', { class: 'rn-tick' }, box), h('td', { class: 'rn-old' }, r.from, new Set(p0.rows.map((x) => x.season)).size > 1 ? h('div', { class: 'sub muted' }, r.season) : ''), h('td', { class: 'rn-to' }, h('div', { class: 'rn-cell' }, input, undo)));
+    rowEls.set(r.id, { tr, input, undo });
+    tbody.append(tr);
+  }
+  const all = h('input', { type: 'checkbox', checked: true, 'aria-label': 'Rename all', onchange: (e) => { for (const r of p0.rows) { e.target.checked ? skip.delete(r.id) : skip.add(r.id); tbody.querySelector(`input[type=checkbox][data-id="${CSS.escape(r.id)}"]`).checked = e.target.checked; } refresh(); } });
+  const reset = h('button', { class: 'btn small', type: 'button', id: 'rn-reset', title: 'Empty every rule and every name typed by hand' }, 'Start over');
+  const table = h('div', { class: 'rn-preview' }, sum, err,
+    h('div', { class: 'tablewrap rn-wrap', 'data-own-touch': true }, h('table', { class: 'rn-table', id: 'rn-table' },
+      h('thead', {}, h('tr', {}, h('th', { class: 'rn-tick' }, all), h('th', {}, 'Now'), h('th', { title: 'Type in a box to give that layer a name of your own' }, 'New name'))), tbody)));
+  const sheet = openSheet({ title: `Rename ${ids.length} layer${ids.length === 1 ? '' : 's'}`, body: h('div', { class: 'rn' }, rules, table), foot: [reset, h('span', { class: 'grow' }), go] });
+  sheet.el.classList.add('rn-sheet');
+  reset.onclick = () => {
+    for (const k of Object.keys(edits)) delete edits[k];
+    Object.assign(rule, { find: '', replace: '', matchCase: false, wholeWord: false, regex: false, prefix: '', suffix: '', cutStart: 0, cutEnd: 0, letters: '', spaces: '', pattern: '', start: 1, step: 1, digits: 0, order: 'list' });
+    for (const el of rules.querySelectorAll('input, select')) { if (el.type === 'checkbox') el.checked = false; else if (el.type === 'number') el.value = el.id === 'rn-start' || el.id === 'rn-step' ? '1' : '0'; else el.value = el.tagName === 'SELECT' ? el.options[0].value : ''; }
+    refresh();
+  };
+  go.onclick = async () => {
     const p = plan();
+    if (!p.changes.length || p.error) return;
+    if (p.clashes && !(await confirmSheet('Rename anyway?', `${p.clashes} new name${p.clashes === 1 ? ' is' : 's are'} the same as another name in the season, for example "${p.rows.find((r) => r.clash).to}". Layers that are here twice can be numbered later under Settings, Find layers that are here twice.`, 'Rename anyway'))) return;
     let ws = S().ws;
-    for (const x of p) ws = renameField(ws, x.id, x.to);
+    for (const x of p.changes) ws = renameField(ws, x.id, x.to);
     setWs(ws);
     sheet.close();
-    toast(`Renamed ${p.length} layer${p.length === 1 ? '' : 's'}.`);
+    toast(`Renamed ${p.changes.length} layer${p.changes.length === 1 ? '' : 's'}. Undo brings the old names back.`);
   };
-  draw();
+  refresh();
+  sheet.el.querySelector('#rn-find').focus();
 }
 
 /** Read a CSV of names (written here, filled in a spreadsheet) and rename the layers it names. */
@@ -1416,7 +1489,7 @@ async function bulkSheet(ids) {
   const n = `${ids.length} field${ids.length === 1 ? '' : 's'}`;
   const key = await ask(`${n} ticked`, [
     { key: 'export', label: 'Export…', sub: 'Files, Google My Maps KML as plots or as outlines, or a package for a machine' },
-    { key: 'rename', label: 'Rename…', sub: 'Put text before or after every name, or replace text in them' },
+    { key: 'rename', label: 'Rename…', sub: 'Replace text, add before or after, change letters, number them; every new name is shown first' },
     { key: 'category', label: 'Set the category…' }, { key: 'show', label: 'Show on the map' }, { key: 'hide', label: 'Hide on the map' },
     { key: 'move', label: 'Move to a season…' }, { key: 'copy', label: 'Copy to a season…' }, { key: 'remove', label: 'Remove…', danger: true }]);
   const ws = S().ws, groupsOf = new Set(ids.map((id) => M.groupOfField(ws, id)?.id));

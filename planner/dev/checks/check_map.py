@@ -525,11 +525,32 @@ with server() as url, browser() as b:
         page.click(f'{P} [data-act="bulk"]')
         page.click('.choice[data-key="rename"]')
         page.fill('#rn-suffix', '_ML')
-        page.wait_for_function("n => document.querySelectorAll('#rn-list li b').length === n", arg=n_in)
+        page.wait_for_function("n => document.querySelectorAll('#rn-table tr.changes').length === n", arg=n_in)
         page.wait_for_timeout(400)
         shot(page, f'{device}-rename-many')
         page.click('#rn-go')
         page.wait_for_function("id => { const ws = window.planner.store.get().ws; return ws.groups.find(g => g.id === id).fields.every(f => ws.fields[f].name.endsWith('_ML')); }", arg=gid)
+        # the season's own menu: numbers from a pattern, one name typed by hand, one layer left out, a clash marked
+        before = page.evaluate("id => { const ws = window.planner.store.get().ws; return ws.groups.find(g => g.id === id).fields.map(f => [f, ws.fields[f].name]); }", gid)
+        page.click(f'{P} .prow[data-group="{gid}"] [data-act="g-menu"]')
+        page.click('.choice[data-key="renamemany"]')
+        page.fill('#rn-pattern', 'Plot {n}')
+        page.fill('#rn-digits', '2')
+        page.wait_for_function("() => document.querySelector('#rn-table tbody tr .rn-new').value === 'Plot 01'")
+        second, third = before[1][0], before[2][0]
+        page.fill(f'#rn-table .rn-new[data-id="{second}"]', 'Plot 01')
+        page.wait_for_function("id => document.querySelector(`#rn-table tr[data-id='${id}']`).classList.contains('clash')", arg=second)
+        page.fill(f'#rn-table .rn-new[data-id="{second}"]', 'By hand')
+        page.uncheck(f'#rn-table input[type=checkbox][data-id="{third}"]')
+        page.wait_for_function("n => document.querySelectorAll('#rn-table tr.changes').length === n", arg=n_in - 1)
+        assert page.locator('#rn-table tr.clash').count() == 0
+        page.wait_for_timeout(300)
+        shot(page, f'{device}-rename-many-numbers')
+        page.click('#rn-go')
+        got = page.evaluate("id => { const ws = window.planner.store.get().ws; return ws.groups.find(g => g.id === id).fields.map(f => ws.fields[f].name); }", gid)
+        assert got[0] == 'Plot 01' and got[1] == 'By hand' and got[2] == before[2][1] and (n_in < 4 or got[3] == 'Plot 03'), got
+        page.keyboard.press('Control+z')
+        page.wait_for_function("([id, n]) => { const ws = window.planner.store.get().ws; return ws.groups.find(g => g.id === id).fields.map(f => ws.fields[f].name).join('|') === n; }", arg=[gid, '|'.join(x[1] for x in before)])
         page.evaluate("window.planner.store.set({ picked: new Set() })")
         page.click(f'{P} .prow[data-group="{gid}"] [data-act="g-menu"]')
         with page.expect_download() as dl:
