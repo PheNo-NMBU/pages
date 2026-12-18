@@ -600,6 +600,15 @@ with server() as url, browser() as b:
             page.evaluate("document.querySelector('#shared-status').textContent = ''")
             page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs(window.planner.M.addGroup(ws, 'Auto saved', 'g-auto')); })()")
             page.wait_for_function("document.querySelector('#shared-status')?.textContent.startsWith('Saved to the shared folder')", timeout=60000)
+            # saving shows as a word beside the label at the top, not over the map; a tap shows the whole message under it
+            assert page.is_visible('#save-chip') and page.inner_text('#save-chip').startswith('Saved') and page.is_hidden('#shared-status')
+            chip, pill = page.evaluate("[document.querySelector('#save-chip').getBoundingClientRect().top, document.querySelector('#where-pill').getBoundingClientRect().top]")
+            assert abs(chip - pill) < 12, (chip, pill)
+            page.click('#save-chip')
+            assert page.is_visible('#shared-status')
+            shot(page, f'{device}-shared-saved')
+            page.click('#save-chip')
+            assert page.is_hidden('#shared-status')
             held = page.evaluate(SHARED_JSON)
             assert 'Auto saved' in [g['name'] for g in held['workspace']['workspace']['groups']], [g['name'] for g in held['workspace']['workspace']['groups']]
             # a change the log does not name (a colour) is saved into the master too; showing and hiding is not
@@ -674,10 +683,12 @@ with server() as url, browser() as b:
             # showing and hiding still works while viewing
             assert page.evaluate("(() => { const ws = window.planner.store.get().ws; return window.planner.setWs({ ...ws, groups: ws.groups.map((g, i) => i === 0 ? { ...g, visible: !g.visible } : g) }); })()") is not False
             page.evaluate("document.querySelector('#shared-status').textContent = ''")
+            # the name comes from the set-up at the start; asked here only when it was put off ("Later")
+            page.evaluate("localStorage.removeItem('mgis2x.me')")
             page.click('.toast #ro-copy')
-            if page.evaluate("!!document.querySelector('#name-input')") or page.wait_for_selector('#name-input', timeout=3000):
-                page.fill('#name-input', 'me')
-                page.click('#name-save')
+            page.wait_for_selector('#name-input', timeout=3000)
+            page.fill('#name-input', 'me')
+            page.click('#name-save')
             page.wait_for_function("document.querySelector('#where-pill').textContent === 'My copy'", timeout=60000)
             page.evaluate("document.querySelector('#shared-status').textContent = ''")
             page.evaluate("(() => { const ws = window.planner.store.get().ws; window.planner.setWs(window.planner.M.addGroup(ws, 'Mine', 'g-mine')); })()")

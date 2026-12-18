@@ -87,12 +87,32 @@ function fmtBytes(n) {
   return `${Math.max(1, Math.round(n / 1e3))} kB`;
 }
 
-/** A short message at the bottom. Every message goes by itself (a problem after 15 seconds), unless `stay`; ✕ takes it away at once. */
-function toast(text, kind = '', stay = false) {
-  const el = h('div', { class: `toast ${kind}`, role: kind === 'bad' ? 'alert' : 'status' }, h('span', {}, text),
-    h('button', { class: 'iconbtn', 'aria-label': 'Dismiss', onclick: () => el.remove() }, '✕'));
-  $('#toasts').append(el);
-  if (!stay) setTimeout(() => el.remove(), kind === 'bad' ? 15000 : kind === 'warn' ? 9000 : 4500);
+/**
+ * A short message at the bottom. Every message goes by itself (a problem after 15 seconds), unless `stay`; ✕ takes it away at once.
+ * `key`: a message with the same key that is still shown is changed in place (progress, one picture after another), not stacked.
+ * At most four are shown at once: a new one pushes the oldest out, so they never fill the screen.
+ */
+const TOASTS_MAX = 4;
+function toast(text, kind = '', stay = false, key = '') {
+  const box = $('#toasts');
+  let el = key ? [...box.children].find((x) => x.dataset.key === key) : null;
+  if (el) {
+    el.className = `toast ${kind}`;
+    el.setAttribute('role', kind === 'bad' ? 'alert' : 'status');
+    el.firstChild.textContent = text;
+    clearTimeout(el.goTimer);
+    if (stay) el.dataset.stay = '1'; else delete el.dataset.stay;
+    box.append(el);       // the newest at the bottom, where the eye is
+  } else {
+    el = h('div', { class: `toast ${kind}`, role: kind === 'bad' ? 'alert' : 'status' }, h('span', {}, text),
+      h('button', { class: 'iconbtn', 'aria-label': 'Dismiss', onclick: () => el.remove() }, '✕'));
+    if (key) el.dataset.key = key;
+    if (stay) el.dataset.stay = '1';
+    box.append(el);
+    // the oldest passing message goes first; one that was meant to stay only when nothing else can
+    while (box.children.length > TOASTS_MAX) (box.querySelector('.toast:not([data-stay])') || box.firstElementChild).remove();
+  }
+  if (!stay) el.goTimer = setTimeout(() => el.remove(), kind === 'bad' ? 15000 : kind === 'warn' ? 9000 : 4500);
   return el;
 }
 
@@ -2183,7 +2203,9 @@ function historySheet(about = null, title = 'History of changes') {
       : h('p', { class: 'muted' }, rows.length ? 'Nothing matches.' : 'Nothing written down yet. Changes from now on are listed here, with the name set under Settings.'));
   };
   fill();
-  openSheet({ title, body: [
+  const hs = openSheet({ title, body: [
+    myName() ? null : h('p', { class: 'note', id: 'history-noname' }, 'Your changes are written down as "Someone" until you give your name. ',
+      h('button', { class: 'btn small', id: 'history-setname', onclick: () => { hs.close(); setupSheet(); } }, 'Give my name…')),
     rows.length > 8 ? h('input', { class: 'textfield', id: 'history-find', type: 'search', placeholder: 'Find a name or a layer', oninput: (e) => fill(e.target.value) }) : null,
     h('div', { class: 'tablewrap', 'data-own-touch': true }, list)].filter(Boolean),
   foot: rows.length ? [h('button', { class: 'btn', id: 'history-csv', onclick: () => download(`planner-history_${timeStamp(new Date())}.csv`, H.logCsv({ log: [...rows].reverse() }), 'text/csv') }, 'Save as CSV')] : null });
@@ -2202,7 +2224,8 @@ function settingsSheet() {
         h('input', { class: 'textfield', id: 'set-me', type: 'text', maxlength: '40', value: myName(), placeholder: 'For example Kari or "Field team"',
           onchange: (e) => savePref('me', e.target.value.trim()) }),
         h('p', { class: 'muted' }, 'Kept on this device. Every change to seasons, layers, trials and notes is written down with it; the history travels with the workspace, the backup and the shared folder.')),
-      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-history', onclick: () => { sheet.close(); historySheet(); } }, 'History of changes…'), h('button', { class: 'btn', id: 'set-timeline', onclick: () => { sheet.close(); timelineSheet(); } }, 'Timeline and keys…')),
+      backup.qualityRow(),
+      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-setup', onclick: () => { sheet.close(); setupSheet(); } }, 'Name and shared folder…'), h('button', { class: 'btn', id: 'set-history', onclick: () => { sheet.close(); historySheet(); } }, 'History of changes…'), h('button', { class: 'btn', id: 'set-timeline', onclick: () => { sheet.close(); timelineSheet(); } }, 'Timeline and keys…')),
       satelliteSettings(draw),
       h('p', { class: 'note', id: 'storage-note' }, `What is kept for your images takes ${fmtBytes(images.keptBytes())}.` + (space.quota ? ` This browser allows about ${fmtBytes(space.quota)} for all PheNo tools; ${fmtBytes(space.used)} is used.` : '')),
       h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the list of images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
@@ -2281,6 +2304,45 @@ installGestures({ topSheet, listEl: document.createElement('div'), groupOpen: ()
   motion: () => S().motion === 'full' || (S().motion === 'device' && !matchMedia('(prefers-reduced-motion: reduce)').matches) });
 matchMedia('(min-width: 1000px)').addEventListener('change', () => { if (wide()) closeLayerSheet(); mapview.map.updateSize(); });
 
+/**
+ * Set up this browser: whose changes these are (the history of changes names them), where the work is kept (a shared folder
+ * or this browser only), and full or light orthomosaics. Shown at the start until a name is given; Settings opens it again.
+ */
+async function setupSheet({ atStart = false } = {}) {
+  const input = h('input', { class: 'textfield', id: 'setup-name', type: 'text', maxlength: '40', value: myName(), placeholder: 'For example Kari or "Field team"', autocomplete: 'name' });
+  const err = h('p', { class: 'pwerr', id: 'setup-err' });
+  const syncBox = h('div', { class: 'field', id: 'setup-sync' });
+  const say = (t) => toast(t, '', false, 'setup');
+  const busy = (fn) => async () => { try { await fn(); } catch (ex) { toast(`That did not work: ${ex.message}`, 'bad'); } paintSync(); };
+  async function paintSync() {
+    const sh = await backup.shared(), folders = typeof window.showDirectoryPicker === 'function';
+    const where = !sh?.handle ? null : backup.mode() === 'edit' ? 'you edit the master' : sh.view === 'copy' ? 'you plan in your own copy' : 'you view the master';
+    syncBox.replaceChildren(h('div', { class: 'lab' }, 'Working with colleagues'),
+      sh?.handle ? h('p', { id: 'setup-sync-state' }, `Shared folder "${sh.name}" is set up: ${where}. Every change is saved there by itself; the label at the top says how.`)
+        : h('p', { class: 'muted', id: 'setup-sync-state' }, folders ? 'No shared folder yet: your work is kept in this browser only. Open the folder a colleague shared in your synced OneDrive or Teams files, or share yours into one.'
+          : 'This browser cannot open folders (use Chrome or Edge on a computer for a shared folder). Your work is kept in this browser; save a workspace file to carry it.'),
+      folders ? h('div', { class: 'row' },
+        h('button', { class: 'btn', id: 'setup-open-shared', onclick: busy(async () => { await backup.openShared(say); }) }, sh?.handle ? 'Open another shared folder…' : 'Open a shared folder…'),
+        sh?.handle ? null : h('button', { class: 'btn', id: 'setup-share', onclick: busy(async () => { await backup.publish(say); }) }, 'Share to a folder…')) : null);
+  }
+  await paintSync();
+  return new Promise((resolve) => {
+    const done = () => {
+      const name = input.value.trim();
+      if (!name) { err.textContent = 'Give a name, so colleagues see who changed what. "Later" asks again next time.'; input.focus(); return; }
+      savePref('me', name); sheet.close();
+    };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } });
+    const sheet = openSheet({ title: atStart ? 'Before you start' : 'Name and shared folder', onClose: () => resolve(myName()),
+      body: h('div', { class: 'setup', id: 'setup' },
+        h('div', { class: 'field' }, h('label', { for: 'setup-name' }, 'Your name'), input, err,
+          h('p', { class: 'muted' }, 'It goes beside every change you make in the history of changes, which travels with the shared folder. Without it your changes show as "Someone". Kept on this device.')),
+        syncBox, backup.qualityRow()),
+      foot: [h('button', { class: 'btn', id: 'setup-later', onclick: () => sheet.close() }, atStart ? 'Later' : 'Close'), h('button', { class: 'btn primary', id: 'setup-done', onclick: done }, 'Done')] });
+    if (!myName()) input.focus();
+  });
+}
+
 async function start() {
   let backgrounds = DEFAULT_BACKGROUNDS;
   try { backgrounds = (await (await fetch('config.json')).json()).backgrounds || []; } catch { toast('The list of background maps could not be loaded; only "None" is offered.', 'warn'); }
@@ -2302,13 +2364,15 @@ async function start() {
   paintUndo();
   if (ws.groups.length || loaded.length) setTimeout(() => mapview.fit(mapview.allExtent(), false), 80);
   await takeHandedOver();
-  greetAfterUpdate(ws.groups.length > 0 || loaded.length > 0);
   backup.checkShared();
   backup.checkReconnect();
   backup.paintWhere();
   backup.refreshFolder();
   document.getElementById('where-pill')?.after(unsavedPill);
   paintUnsaved();
+  // a start-up check: someone who has not said who they are is asked, with the shared folder and the picture quality
+  if (!myName()) await setupSheet({ atStart: true });
+  greetAfterUpdate(ws.groups.length > 0 || loaded.length > 0);
   setTimeout(checkForUpdate, 5000);
 }
 
@@ -2381,7 +2445,7 @@ const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => what
 const here = setupHere({ mapview, toast, S, shapes: () => shapes, beforeStart: () => trials.stopStake() });
 $('#btn-here').addEventListener('click', () => here.toggle());
 const timebar = setupTimebar({ S, store, mapview, satPref: () => ({ ...EMPTY_SATELLITE, ...loadPref('satellite', EMPTY_SATELLITE) }), fetchPasses });
-window.planner = { farmBoundaryFrom, here, timebar, farmsSheet, undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
+window.planner = { toast, setupSheet, farmBoundaryFrom, here, timebar, farmsSheet, undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

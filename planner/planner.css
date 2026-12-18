@@ -467,8 +467,16 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 .keys { width: 100%; } .keys td { white-space: normal; } .keys td:first-child { width: 45%; }
 
 /* the state of the shared folder: saved, waiting, or a colleague's newer version */
-.sharedstatus { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 7; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: calc(100vw - 24px); padding: 6px 10px; border-radius: 12px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 4px 16px var(--shade); font-size: .85em; }
-.sharedstatus.ok { opacity: .9; }
+/* how saving into the shared folder goes: a word beside the label at the top; a tap shows the whole message just under it */
+.savechip { flex: none; max-width: 22vw; min-height: 32px; padding: 4px 10px; border-radius: 999px; border: 1px solid transparent; background: none; color: var(--muted); font: inherit; font-size: .8em; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.savechip::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok, #2f855a); margin-right: 6px; vertical-align: middle; }
+.savechip.warn { color: var(--fg); border-color: color-mix(in srgb, var(--warn) 60%, var(--line)); background: color-mix(in srgb, var(--warn) 12%, var(--panel)); }
+.savechip.warn::before { background: var(--warn); }
+.savechip.bad { color: var(--fg); font-weight: 600; border-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, var(--panel)); }
+.savechip.bad::before { background: var(--bad); }
+.savechip:not(.ok):not(.warn):not(.bad)::before { background: var(--accent); }
+.sharedstatus { position: fixed; z-index: 31; display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 8px; box-sizing: border-box; padding: 8px 10px; border-radius: 12px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 6px 22px var(--shade); font-size: .85em; }
+.sharedstatus > .row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
 .sharedstatus.warn { border-color: #b7791f; }
 .sharedstatus.bad { border-color: var(--bad); }
 .bk-quality { margin: 6px 0 10px; }
@@ -552,6 +560,8 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
 @media (max-width: 699px) {
   .unsavedpill { font-size: 0; width: 28px; min-height: 28px; padding: 0; border: 0; background: none; margin-left: -6px; }
   .unsavedpill::before { width: 10px; height: 10px; margin: 0; }
+  .savechip { font-size: 0; width: 28px; min-height: 28px; padding: 0; margin-left: -6px; border: 0; background: none; }
+  .savechip::before { width: 10px; height: 10px; margin: 0; }
 }
 .pwsheet { display: grid; gap: 10px; }
 .pwsheet .pwerr { margin: 0; color: var(--bad); min-height: 1.2em; font-size: .9em; }
@@ -586,3 +596,10 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
 .sat-setup summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .sat-setup ol { margin: 6px 0 4px; padding-left: 1.4em; display: grid; gap: 6px; }
 .sat-setup a { color: var(--accent); word-break: break-word; }
+
+/* set-up at the start: name, shared folder, picture quality */
+.setup { display: grid; gap: 14px; }
+.setup .field, .setup .bk-quality { margin: 0; }
+.setup p { margin: 4px 0 0; }
+.setup .pwerr:empty { display: none; }
+.setup .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }

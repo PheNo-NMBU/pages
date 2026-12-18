@@ -4,12 +4,46 @@ from common import DEVICES, browser, finish, open_page, server, shot, stand_in_t
 errors = []
 with server() as url, browser() as b:
     for device in DEVICES:
-        ctx, page = open_page(b, device, 'about:blank', errors)
+        ctx, page = open_page(b, device, 'about:blank', errors, name=None)
         stand_in_tiles(ctx)
         page.set_default_timeout(8000)
         page.goto(url + 'planner/')
         page.wait_for_function("window.planner && planner.store.get().ready")
+
+        # a start-up check: a new user is asked for a name (for the history of changes), the shared folder and the picture quality
+        page.wait_for_selector('#setup')
+        assert page.is_visible('#setup-sync-state') and page.is_visible('#bk-quality'), 'folder and quality are part of the set-up'
+        shot(page, f'firstrun-setup-{device}')
+        page.click('#setup-done')
+        assert 'Give a name' in page.inner_text('#setup-err'), 'Done needs a name'
+        page.click('#bk-q-light')
+        assert page.evaluate("localStorage.getItem('planner-quality')") == 'light'
+        page.click('#bk-q-full')
+        page.fill('#setup-name', 'Kari')
+        page.click('#setup-done')
+        page.wait_for_selector('#setup', state='detached')
+        assert page.evaluate("JSON.parse(localStorage.getItem('mgis2x.me'))") == 'Kari'
         page.wait_for_timeout(300)
+
+        # holding the middle mouse button pans the map
+        if device == 'desktop':
+            view0 = page.evaluate("(() => { const v = planner.mapview.map.getView(); return [v.getCenter(), v.getResolution()]; })()")
+            page.evaluate("planner.mapview.map.getView().setZoom(12)")
+            before = page.evaluate("planner.mapview.map.getView().getCenter()")
+            box = page.locator('#map').bounding_box()
+            x, y = box['x'] + box['width'] - 200, box['y'] + 80        # beside the words on the empty map
+            page.mouse.move(x, y)
+            page.mouse.down(button='middle'); page.mouse.move(x + 120, y + 60, steps=6); page.mouse.up(button='middle')
+            after = page.evaluate("planner.mapview.map.getView().getCenter()")
+            assert after[0] < before[0] and after[1] > before[1], (before, after)
+            page.evaluate("([c, r]) => { const v = planner.mapview.map.getView(); v.setCenter(c); v.setResolution(r); }", view0)
+
+        # messages: one with the same key changes in place, and no more than four show at once
+        page.evaluate("for (let i = 0; i < 5; i++) planner.toast(`Copying: ${i} of 5`, '', true, 'progress')")
+        assert page.locator('.toast').count() == 1 and page.inner_text('.toast') .startswith('Copying: 4 of 5')
+        page.evaluate("for (let i = 0; i < 7; i++) planner.toast(`Message ${i}`)")
+        assert page.locator('.toast').count() == 4, page.locator('.toast').count()
+        page.evaluate("document.querySelectorAll('.toast').forEach((t) => t.remove())")
 
         # a first visit is not an update: nothing pops up, and the version is noted
         assert page.locator('#news').count() == 0, 'no news on a first visit'
@@ -127,12 +161,46 @@ with server() as url, browser() as b:
         ctx.close()
 
         # an empty map opens far out on the equator over Africa, and "Try the sample" asks where the sample should lie
-        ctx, page = open_page(b, device, 'about:blank', errors)
+        ctx, page = open_page(b, device, 'about:blank', errors, name=None)
         stand_in_tiles(ctx)
         page.set_default_timeout(8000)
         page.goto(url + 'planner/')
         page.wait_for_function("window.planner && planner.store.get().ready")
+
+        # a start-up check: a new user is asked for a name (for the history of changes), the shared folder and the picture quality
+        page.wait_for_selector('#setup')
+        assert page.is_visible('#setup-sync-state') and page.is_visible('#bk-quality'), 'folder and quality are part of the set-up'
+        shot(page, f'firstrun-setup-{device}')
+        page.click('#setup-done')
+        assert 'Give a name' in page.inner_text('#setup-err'), 'Done needs a name'
+        page.click('#bk-q-light')
+        assert page.evaluate("localStorage.getItem('planner-quality')") == 'light'
+        page.click('#bk-q-full')
+        page.fill('#setup-name', 'Kari')
+        page.click('#setup-done')
+        page.wait_for_selector('#setup', state='detached')
+        assert page.evaluate("JSON.parse(localStorage.getItem('mgis2x.me'))") == 'Kari'
         page.wait_for_timeout(300)
+
+        # holding the middle mouse button pans the map
+        if device == 'desktop':
+            view0 = page.evaluate("(() => { const v = planner.mapview.map.getView(); return [v.getCenter(), v.getResolution()]; })()")
+            page.evaluate("planner.mapview.map.getView().setZoom(12)")
+            before = page.evaluate("planner.mapview.map.getView().getCenter()")
+            box = page.locator('#map').bounding_box()
+            x, y = box['x'] + box['width'] - 200, box['y'] + 80        # beside the words on the empty map
+            page.mouse.move(x, y)
+            page.mouse.down(button='middle'); page.mouse.move(x + 120, y + 60, steps=6); page.mouse.up(button='middle')
+            after = page.evaluate("planner.mapview.map.getView().getCenter()")
+            assert after[0] < before[0] and after[1] > before[1], (before, after)
+            page.evaluate("([c, r]) => { const v = planner.mapview.map.getView(); v.setCenter(c); v.setResolution(r); }", view0)
+
+        # messages: one with the same key changes in place, and no more than four show at once
+        page.evaluate("for (let i = 0; i < 5; i++) planner.toast(`Copying: ${i} of 5`, '', true, 'progress')")
+        assert page.locator('.toast').count() == 1 and page.inner_text('.toast') .startswith('Copying: 4 of 5')
+        page.evaluate("for (let i = 0; i < 7; i++) planner.toast(`Message ${i}`)")
+        assert page.locator('.toast').count() == 4, page.locator('.toast').count()
+        page.evaluate("document.querySelectorAll('.toast').forEach((t) => t.remove())")
         lon, lat, res = page.evaluate("(() => { const v = planner.mapview.map.getView(); return [...ol.proj.transform(v.getCenter(), v.getProjection(), 'EPSG:4326'), v.getResolution()]; })()")
         assert abs(lon - 15) < 0.01 and abs(lat) < 0.01 and res == 4000, (lon, lat, res)
         page.click('#btn-sample')

@@ -84,13 +84,16 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
    *  with a workspace or a shared folder do not: they are shown from the file at once, and making the levels is offered instead. */
   async function add(entries, forId = null, { quiet = false, onEach = () => {}, auto = !quiet } = {}) {
     const bare = [];
-    for (const e of entries) {
-      try { const id = await addOne(e.file, await e.handle || null, forId, quiet ? () => {} : toast, e.where || '', auto); if (id && !auto && find(id)?.pending) bare.push(id); } catch (ex) { toast(`${e.file.name}: ${ex.message}`, 'bad'); }
+    // one message for the whole batch, changed as each picture is done, instead of one more for every picture
+    const n = entries.length;
+    for (const [i, e] of entries.entries()) {
+      const note = quiet ? () => {} : (t) => toast(n > 1 ? `${i + 1} of ${n}: ${t}` : t, '', false, 'ortho-add');
+      try { const id = await addOne(e.file, await e.handle || null, forId, note, e.where || '', auto); if (id && !auto && find(id)?.pending) bare.push(id); } catch (ex) { toast(`${e.file.name}: ${ex.message}`, 'bad'); }
       onEach(e.file.name);
     }
     if (bare.length) {
       const one = bare.length === 1;
-      toast(`${one ? find(bare[0]).name : `${bare.length} orthomosaics`} ${one ? 'is' : 'are'} not cloud optimized (no small levels for zooming out). ${one ? 'It is' : 'They are'} shown straight from the file when you zoom in. To zoom out over ${one ? 'it' : 'them'}, use Make small levels in My images: that runs in the background. Saving ${one ? 'it' : 'them'} as a Cloud Optimized GeoTIFF makes this unnecessary.`, 'warn', true);
+      toast(`${one ? find(bare[0]).name : `${bare.length} orthomosaics`} ${one ? 'is' : 'are'} not cloud optimized (no small levels for zooming out). ${one ? 'It is' : 'They are'} shown straight from the file when you zoom in. To zoom out over ${one ? 'it' : 'them'}, use Make small levels in My images: that runs in the background. Saving ${one ? 'it' : 'them'} as a Cloud Optimized GeoTIFF makes this unnecessary.`, 'warn', true, 'ortho-bare');
     }
   }
   const addFiles = (files, forId = null) => add(files.map((file) => ({ file })), forId);
@@ -242,7 +245,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
           if (!r) continue;          // removed meanwhile
           await patch(id, { pending: null, made: done.made, bytes: done.bytes, ms: done.ms, inFile: done.inFile });
           if (files.get(id) === file) { await show(id, file); refresh(); }      // the map now uses the small levels too
-          toast(`${r.name}: small levels made in ${fmtTime(Date.now() - t0)} (${fmtBytes(done.bytes)}). It now shows when zoomed out as well.`);
+          toast(`${r.name}: small levels made in ${fmtTime(Date.now() - t0)} (${fmtBytes(done.bytes)}). It now shows when zoomed out as well.`, '', false, 'ortho-levels');
         } catch (ex) {
           levelJobs.delete(id);
           refresh();

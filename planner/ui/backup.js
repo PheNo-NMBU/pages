@@ -221,12 +221,12 @@ export function setupBackup(app) {
     }
     const used = new Set();
     try {
-      const out = await copyPictures(sh.handle, [{ file: `${B.IMAGE_DIR}/${B.freeFileName(used, r.name)}` }], [r], (t) => toast(t), true);
+      const out = await copyPictures(sh.handle, [{ file: `${B.IMAGE_DIR}/${B.freeFileName(used, r.name)}` }], [r], (t) => toast(t, '', true, `copy-${id}`), true);
       await refreshFolder();
-      if (out.skipped.length) return;
-      toast(`${r.name} is in the sync folder "${sh.name}": the full .tif and its light version.`, 'ok');
+      if (out.skipped.length) { toast(`${r.name} was not copied into the sync folder.`, 'bad', false, `copy-${id}`); return; }
+      toast(`${r.name} is in the sync folder "${sh.name}": the full .tif and its light version.`, 'ok', false, `copy-${id}`);
       changed();
-    } catch (ex) { toast(`${r.name} could not be copied: ${ex.message}`, 'bad'); }
+    } catch (ex) { toast(`${r.name} could not be copied: ${ex.message}`, 'bad', false, `copy-${id}`); }
   }
 
   /** The remembered folder, readable (or writable) now. Call from a tap or click: the browser may ask. */
@@ -259,11 +259,11 @@ export function setupBackup(app) {
     localStorage.setItem(MODE_KEY, 'edit');      // who shares the folder keeps the master; others view it until they choose to edit
     paintWhere();
     if (!(await editorLock(dir))) {
-      const t = toast('Guard the master with an editor password, so only editors change it.', 'warn');
+      const t = toast('Guard the master with an editor password, so only editors change it.', 'warn', false, 'guard-master');
       t.id = 'pw-hint';
-      t.querySelector('span').after(h('button', { class: 'btn small primary', id: 'pw-hint-set', onclick: () => { t.remove(); unlockEditor(dir); } }, 'Set a password'));
+      if (!t.querySelector('#pw-hint-set')) t.querySelector('span').after(h('button', { class: 'btn small primary', id: 'pw-hint-set', onclick: () => { t.remove(); unlockEditor(dir); } }, 'Set a password'));
     }
-    paintStatus(`Saved to the shared folder "${dir.name}" at ${new Date(data.saved).toLocaleTimeString()}.`, 'ok');
+    paintStatus(`Saved to the shared folder "${dir.name}" at ${new Date(data.saved).toLocaleTimeString()}.`, 'ok', [], `Saved ${hm(data.saved)}`);
     return { name: dir.name, ...r };
   }
 
@@ -326,7 +326,7 @@ export function setupBackup(app) {
       await writeText(await sh.handle.getDirectoryHandle(USERS_DIR, { create: true }), copyName(), content);
       setTimeout(() => afterWrite(started));
       await remember({ ...sh, view: 'copy', copySaved: data.saved });
-      paintStatus(`Saved to your own copy (${USERS_DIR}/${copyName()}) at ${new Date(data.saved).toLocaleTimeString()}. The master is unchanged.`, 'ok');
+      paintStatus(`Saved to your own copy (${USERS_DIR}/${copyName()}) at ${new Date(data.saved).toLocaleTimeString()}. The master is unchanged.`, 'ok', [], `Saved ${hm(data.saved)}`);
       paintWhere();
     } catch (ex) {
       paintStatus(`Could not save your copy: ${ex.message}`, 'bad', [h('button', { class: 'btn small', id: 'shared-retry', onclick: () => syncNow(true) }, 'Try again')]);
@@ -556,12 +556,13 @@ export function setupBackup(app) {
     if (!canFolder() || !needing().length) return;
     const got = await reconnect(false);
     const left = needing().length, dirs = await foldersToTry();
-    if (!left || !dirs.length) { if (got) paintStatus(`${got} orthomosaic${got === 1 ? '' : 's'} read again from the folder.`, 'ok'); return; }
+    if (!left || !dirs.length) { if (got) paintStatus(`${got} orthomosaic${got === 1 ? '' : 's'} read again from the folder.`, 'ok', [], 'Orthos read'); return; }
     paintStatus(`${left} orthomosaic${left === 1 ? ' is' : 's are'} read from the folder "${dirs[0].name}". After a reload the browser asks once more.`, 'warn', [
       h('button', { class: 'btn small primary', id: 'reconnect-folder', onclick: async () => {
         const n = await reconnect(true), still = needing().length;
-        paintStatus(still ? `${n} read again; ${still} not found in the folder: choose those files in their menu.` : `All ${n} orthomosaic${n === 1 ? '' : 's'} read again from the folder.`, still ? 'warn' : 'ok');
-      } }, 'Allow the folder')]);
+        paintStatus(still ? `${n} read again; ${still} not found in the folder: choose those files in their menu.` : `All ${n} orthomosaic${n === 1 ? '' : 's'} read again from the folder.`, still ? 'warn' : 'ok', [], still ? `${still} orthos missing` : 'Orthos read');
+      } }, 'Allow the folder')], 'Orthos need leave');
+    showPop();
   }
 
   // ---- full or light pictures on this computer ----------------------------------------------------------------------
@@ -580,7 +581,8 @@ export function setupBackup(app) {
       const q = quality(), btn = (k, label, title) => h('button', { class: `chip${q === k ? ' on' : ''}`, id: `bk-q-${k}`, 'aria-pressed': String(q === k), title, onclick: () => { localStorage.setItem('planner-quality', k); paint(); } }, label);
       row.replaceChildren(h('div', { class: 'lab' }, 'Orthomosaics on this computer'),
         h('div', { class: 'row' }, btn('full', 'Full quality', 'Read each .tif file at full resolution'), btn('light', 'Light', 'Half resolution and less, from the prepared levels; the .tif files are not opened, so OneDrive can keep them online only')),
-        h('p', { class: 'muted' }, q === 'light' ? 'When you restore or open a shared folder, pictures come from images/prepared and the .tif files are not opened. In OneDrive, set images/prepared to Always keep on this device. A picture\'s menu has Use full quality.' : 'Restores read the .tif files. Light saves space: only images/prepared is needed on this computer.'));
+        h('p', { class: 'muted' }, q === 'light' ? 'When you restore or open a shared folder, pictures come from images/prepared and the .tif files are not opened. In OneDrive, set images/prepared to Always keep on this device. A picture\'s menu has Use full quality.' : 'Restores read the .tif files. Light saves space: only images/prepared is needed on this computer.'),
+        h('p', { class: 'muted' }, 'Kept for this browser only; colleagues choose for themselves. It counts for pictures opened from now on: those on the map now stay as they are.'));
     };
     paint();
     return row;
@@ -619,7 +621,7 @@ export function setupBackup(app) {
         const got = levels.length ? await images.addLight(lightLevels(w.list.filter((m) => levels.some((l) => l.name === m.file)), levels, w.dir.name)) : 0;
         const missed = w.list.filter((m) => levels.some((l) => l.name === m.file) && !S().images.some((r) => r.light && r.name === m.name && r.size === m.size));
         await dbPut('kv', { id: WAIT_KEY, value: left.length + missed.length ? { ...w, list: [...left, ...missed] } : null }).catch(() => {});
-        if (got) { await images.restoreSettings(w.list); toast(`${got === 1 ? 'A picture has' : `${got} pictures have`} arrived in the folder and ${got === 1 ? 'is' : 'are'} on the map, light.${left.length ? ` Still on the way: ${left.length}.` : ''}`); }
+        if (got) { await images.restoreSettings(w.list); toast(`${got === 1 ? 'A picture has' : `${got} pictures have`} arrived in the folder and ${got === 1 ? 'is' : 'are'} on the map, light.${left.length ? ` Still on the way: ${left.length}.` : ''}`, '', false, 'arrived'); }
         return;
       }
       for (const m of w.list) {
@@ -634,7 +636,7 @@ export function setupBackup(app) {
       await images.add(came.map((c) => ({ file: c.file, handle: c.handle, where: `${w.dir.name}/${B.IMAGE_DIR}/${c.m.file}` })), null, { quiet: true });
       await images.restoreSettings(came.map((c) => c.m));
       const names = came.map((c) => c.m.name);
-      toast(`${names.length === 1 ? `${names[0]} has` : `${names.length} pictures have`} arrived in the folder and ${names.length === 1 ? 'is' : 'are'} now on the map at full resolution.${left.length ? ` Still on the way: ${left.length}.` : ''}`);
+      toast(`${names.length === 1 ? `${names[0]} has` : `${names.length} pictures have`} arrived in the folder and ${names.length === 1 ? 'is' : 'are'} now on the map at full resolution.${left.length ? ` Still on the way: ${left.length}.` : ''}`, '', false, 'arrived');
     } catch { /* the folder is not there just now */ } finally { looking = false; }
   }
   setInterval(lookForPictures, 30000);
@@ -647,14 +649,35 @@ export function setupBackup(app) {
   let restoring = false, timer = 0, writing = false, stopped = '', lastChange = 0;
   // a change made while a save runs is not in what that save wrote: it is saved once that save is done
   const afterWrite = (started) => { if (lastChange > started) changed(); else app.onSaved?.(); };
+  // How saving into the shared folder goes: a short word beside the label at the top ("Saved 09:38"), never over the map.
+  // A tap on it shows the whole message and its buttons just under it; a problem that needs an answer opens that by itself.
+  const chip = h('button', { class: 'savechip', id: 'save-chip', type: 'button', hidden: true, 'aria-expanded': 'false', 'aria-controls': 'shared-status', onclick: () => (status.hidden ? showPop() : hidePop()) });
   const status = h('div', { class: 'sharedstatus', id: 'shared-status', hidden: true, role: 'status' });
+  whereBtn.after(chip);
   document.body.append(status);
-  function paintStatus(text, kind = '', buttons = []) {
+  function placePop() {
+    const r = chip.getBoundingClientRect(), w = Math.min(420, innerWidth - 16);
+    status.style.width = `${w}px`;
+    status.style.top = `${Math.round(r.bottom + 6)}px`;
+    status.style.left = `${Math.round(Math.max(8, Math.min(r.left, innerWidth - w - 8)))}px`;
+  }
+  function showPop() { if (chip.hidden) return; status.hidden = false; chip.setAttribute('aria-expanded', 'true'); placePop(); }
+  function hidePop() { status.hidden = true; chip.setAttribute('aria-expanded', 'false'); }
+  document.addEventListener('pointerdown', (e) => { if (!status.hidden && !status.contains(e.target) && !chip.contains(e.target)) hidePop(); });
+  window.addEventListener('resize', () => { if (!status.hidden) placePop(); });
+  const hm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  /** The few words on the chip for a message, unless the caller gives them. */
+  const shortOf = (text, kind) => (/^Saving/.test(text) ? 'Saving…' : kind === 'bad' ? 'Not saved' : kind === 'warn' ? 'Needs a look' : 'Up to date');
+  function paintStatus(text, kind = '', buttons = [], short = '') {
     status.className = `sharedstatus ${kind}`;
-    status.replaceChildren(h('span', {}, text), ...buttons);
-    status.hidden = !text;
-    clearTimeout(paintStatus.t);
-    if (kind === 'ok' && !buttons.length) paintStatus.t = setTimeout(() => { status.hidden = true; }, 6000);       // a quiet "saved" goes by itself
+    status.replaceChildren(h('span', {}, text), h('button', { class: 'iconbtn', 'aria-label': 'Close', onclick: hidePop }, '✕'), ...(buttons.length ? [h('div', { class: 'row' }, ...buttons)] : []));
+    chip.className = `savechip ${kind}`;
+    chip.textContent = short || shortOf(text, kind);
+    chip.title = text;
+    chip.hidden = !text;
+    if (!text) hidePop();
+    else if (kind === 'bad') showPop();            // it needs an answer: shown at once, under the chip
+    else if (!status.hidden) placePop();
   }
   /** Something changed here: save it into the shared folder soon. */
   function changed(byPictures = false) {
@@ -672,7 +695,7 @@ export function setupBackup(app) {
     let ok = false;
     try { ok = (await sh.handle.queryPermission({ mode: 'readwrite' })) === 'granted' || (fromTap && (await sh.handle.requestPermission({ mode: 'readwrite' })) === 'granted'); } catch { ok = false; }
     if (!ok) {
-      paintStatus(`Changes are not yet saved to the shared folder "${sh.name}".`, 'warn', [h('button', { class: 'btn small', id: 'shared-allow', onclick: () => syncNow(true) }, 'Save them now')]);
+      paintStatus(`Changes are not yet saved to the shared folder "${sh.name}".`, 'warn', [h('button', { class: 'btn small', id: 'shared-allow', onclick: () => syncNow(true) }, 'Save them now')], 'Not saved');
       return;
     }
     if (mode() === 'view') { if (sh.view === 'copy') await saveCopy(sh); return; }
@@ -701,7 +724,7 @@ export function setupBackup(app) {
       await snapshot(sh.handle, content);
       await remember({ ...sh, saved: data.saved });
       const lightOnly = r.lightOnly.length ? ` Only light here, the full .tif is not in the folder: ${r.lightOnly.join(', ')}. Add the .tif files with Add, Orthomosaics to copy them in.` : '';
-      paintStatus(`Saved to the shared folder "${sh.name}" at ${new Date(data.saved).toLocaleTimeString()}${r.skipped.length ? `; not copied: ${r.skipped.join(', ')}` : ''}.${lightOnly}`, r.skipped.length || lightOnly ? 'warn' : 'ok');
+      paintStatus(`Saved to the shared folder "${sh.name}" at ${new Date(data.saved).toLocaleTimeString()}${r.skipped.length ? `; not copied: ${r.skipped.join(', ')}` : ''}.${lightOnly}`, r.skipped.length || lightOnly ? 'warn' : 'ok', [], `Saved ${hm(data.saved)}${r.skipped.length || lightOnly ? ` · ${r.skipped.length + r.lightOnly.length} not copied` : ''}`);
     } catch (ex) {
       paintStatus(`Could not save to the shared folder: ${ex.message}`, 'bad', [h('button', { class: 'btn small', id: 'shared-retry', onclick: () => syncNow(true) }, 'Try again')]);
     } finally { writing = false; refreshFolder(); }
@@ -713,14 +736,14 @@ export function setupBackup(app) {
     try {
       if ((await sh.handle.queryPermission({ mode: 'read' })) !== 'granted') return;
       const there = await savedIn(sh.handle);
-      if (there && B.newerThan(there, sh.saved) && mode() === 'view' && sh.view !== 'copy') { await openShared(() => {}, sh.handle, { confirmed: true }); paintStatus(`The master in "${sh.name}" was updated: shown now.`, 'ok'); return; }
+      if (there && B.newerThan(there, sh.saved) && mode() === 'view' && sh.view !== 'copy') { await openShared(() => {}, sh.handle, { confirmed: true }); paintStatus(`The master in "${sh.name}" was updated: shown now.`, 'ok', [], 'Master updated'); return; }
       if (there && B.newerThan(there, sh.saved) && mode() === 'view') {
-        paintStatus(`The master in "${sh.name}" has a newer version (${new Date(there).toLocaleTimeString()}). Your copy is kept.`, 'warn', [h('button', { class: 'btn small', id: 'shared-view-master', onclick: () => viewMaster() }, 'View the master')]);
+        paintStatus(`The master in "${sh.name}" has a newer version (${new Date(there).toLocaleTimeString()}). Your copy is kept.`, 'warn', [h('button', { class: 'btn small', id: 'shared-view-master', onclick: () => viewMaster() }, 'View the master')], 'Newer master');
         return;
       }
       if (there && B.newerThan(there, sh.saved)) {
         paintStatus(`A colleague saved a newer version in "${sh.name}" at ${new Date(there).toLocaleTimeString()}.`, 'warn', [
-          h('button', { class: 'btn small', id: 'shared-take', onclick: async () => { if (await openShared(() => {}, sh.handle)) paintStatus(`Shared folder "${sh.name}": up to date`); } }, 'Take it')]);
+          h('button', { class: 'btn small', id: 'shared-take', onclick: async () => { if (await openShared(() => {}, sh.handle)) paintStatus(`Shared folder "${sh.name}": up to date`); } }, 'Take it')], 'Newer version');
       }
     } catch { /* the folder is not there just now */ }
   }
@@ -1017,5 +1040,5 @@ export function setupBackup(app) {
     return sheet;
   }
 
-  return { changePassword, role, masterIds: () => (role() === 'copy' ? master : null), startCopy, refreshFolder, addToFolder, paintWhere, setMode, mode, viewMaster, openMyCopy, copiesSheet, reconnect, checkReconnect, versionsSheet, lookForPictures, changed, syncNow, open, restore, restoreChosen, saveZip, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
+  return { qualityRow, changePassword, role, masterIds: () => (role() === 'copy' ? master : null), startCopy, refreshFolder, addToFolder, paintWhere, setMode, mode, viewMaster, openMyCopy, copiesSheet, reconnect, checkReconnect, versionsSheet, lookForPictures, changed, syncNow, open, restore, restoreChosen, saveZip, saveToFolder, saveMgis, text, publish, openShared, checkShared, shared };
 }
