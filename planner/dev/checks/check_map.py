@@ -66,7 +66,7 @@ with server() as url, browser() as b:
         assert page.evaluate(f"{DEBUG}.zone") == 25832
         P = panel(page, device)
         assert page.inner_text(f'{P} .prow[data-group] .pname') == 'Demo trials 2026'
-        assert page.inner_text(f'{P} #psum') == '1 of 1 season'
+        assert page.inner_text(f'{P} #psum > span:first-child') == '1 of 1 season'
         assert page.locator(f'{P} .prow[data-field]').count() == 6
         assert '48 plots, 12 AB lines' in page.inner_text(f'{P} .prow[data-field] >> nth=0')
         page.wait_for_timeout(500)
@@ -81,7 +81,7 @@ with server() as url, browser() as b:
         page.wait_for_function(f"{DEBUG}.vectors.filter(v => v.kind === 'plots' && v.visible).length === 3")
         page.click(f'{P} [data-act="g-toggle"]')
         page.wait_for_function(f"{DEBUG}.vectors.filter(v => v.visible).length === 0")
-        assert page.inner_text(f'{P} #psum') == '0 of 1 season'
+        assert page.inner_text(f'{P} #psum > span:first-child') == '0 of 1 season'
         page.click(f'{P} [data-act="g-toggle"]')
         page.click(f'{P} .prow[data-field] >> nth=0 >> [data-act="f-toggle"]')
         page.click(f'{P} [data-act="st-toggle"][data-type="ab"]')
@@ -344,11 +344,18 @@ with server() as url, browser() as b:
         assert 0 < len(shown) < total and all('north' in n.lower() for n in shown), shown
         page.click(f'{P} [data-act="pick-all"]')
         page.wait_for_function("n => window.planner.store.get().picked.size === n", arg=len(shown))
+        # how many are ticked: at the top, and beside each season or group that has ticked layers
+        P = panel(page, device)
+        assert page.inner_text(f'{P} #p-ticked') == f'{len(shown)} ticked'
+        per = page.eval_on_selector_all(f'{P} .ticktag', 'els => els.map(e => Number(e.dataset.ticked))')
+        assert per and sum(per) == len(shown), per
         page.click(f'{P} [data-act="bulk"]')
         page.click('.choice[data-key="category"]')
         page.click('.choice[data-key="tractor"]')
         page.wait_for_function("n => Object.values(window.planner.store.get().ws.fields).filter(f => f.category === 'tractor').length === n", arg=len(shown))
         assert page.evaluate("window.planner.store.get().picked.size") == 0, 'layers an action was done with are no longer ticked'
+        P = panel(page, device)
+        assert page.inner_text(f'{P} #p-ticked') == '0 ticked' and page.locator(f'{P} .ticktag').count() == 0
         # a tick goes when the search hides its layer, and every tick goes when the search ends
         P = panel(page, device)
         page.click(f'{P} [data-act="pick-all"]')
@@ -1510,7 +1517,8 @@ with server() as url, browser() as b:
         # a save that follows at once may still be writing: the browser's .crswap is its unfinished file, gone when it is done
         page.wait_for_function(f"{LYING}.then(ns => !ns.some(n => n.endsWith('.crswap')))", timeout=30000)
         # editing.json only says who edits the master now; it is written when editing starts, which may be before or after this
-        lying = [n for n in page.evaluate(LYING) if n != 'editing.json']
+        # (its own unfinished .crswap can show up at any moment for the same reason)
+        lying = [n for n in page.evaluate(LYING) if not n.startswith('editing.json')]
         assert sorted(lying) == ['history', 'planner-backup.json'], lying       # the backup, and its dated copies
         shot(page, f'{device}-shared')
         close_sheets(page)

@@ -35,7 +35,10 @@ main.work { max-width: none; flex-direction: row; min-height: 0; }
 .ol-scale-line-inner { color: var(--fg); border-color: var(--fg); }
 
 /* layer list */
-.psum { padding: var(--gap) calc(var(--gap) * 1.4) 0; color: var(--muted); font-size: .87em; }
+.psum { padding: var(--gap) calc(var(--gap) * 1.4) 0; color: var(--muted); font-size: .87em; display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; }
+.tickcount { font-weight: 600; }
+.tickcount.on, .tag.ticktag { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tickcount.on { padding: 0 8px; border-radius: 999px; border: 1px solid; }
 .psec { padding: var(--gap) calc(var(--gap) * 1.4) 4px; display: flex; align-items: center; gap: var(--gap); }
 .psec h3 { margin: 0; flex: 1; font-size: .87em; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .prow { display: flex; align-items: center; min-height: var(--row); border-top: 1px solid var(--line); padding-right: 4px; }

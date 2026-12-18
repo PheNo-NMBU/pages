@@ -7,6 +7,9 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.81.0', date: '2026-12-18T16:20:00Z', items: [
+    { text: 'The top of the layer list always says how many layers are ticked, and each season or group with ticked layers says how many.', guide: '' },
+  ] },
   { version: '0.80.0', date: '2026-12-18T15:00:00Z', items: [
     { text: 'A tick on a layer goes when a search or filter hides it, and ends with the search, so actions reach only the ticked layers you see.', guide: '' },
     { text: 'Layers you moved, copied, hid, showed or gave a category from the ticks are no longer ticked, so they do not ride along next time.', guide: '' },
