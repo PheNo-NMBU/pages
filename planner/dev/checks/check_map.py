@@ -479,7 +479,8 @@ with server() as url, browser() as b:
             page.dblclick(f'{P} .prow.sub2[data-field="{multi}"][data-layer="0"] [data-act="fl-table"]')
             page.wait_for_selector('#at-wrap')
             if device != 'phone':
-                page.dblclick(f'{P} .prow.sub2[data-field="{multi}"][data-layer="1"] [data-act="fl-table"]')
+                # the open table may cover the rows under the heads that stay at the top: two clicks straight on the button
+                page.eval_on_selector(f'{P} .prow.sub2[data-field="{multi}"][data-layer="1"] [data-act="fl-table"]', 'el => { el.click(); el.click(); }')
                 page.wait_for_function("document.querySelector('.sheet .sheet-title, .sheet h2')?.textContent.length > 0")
                 page.wait_for_timeout(400)
                 assert page.locator('#at-wrap').count() == 1, 'one table at a time'
@@ -1484,7 +1485,8 @@ with server() as url, browser() as b:
         P = panel(page, device)
         # a click on a layer in the list: the list keeps its scroll, nothing stays selected on the map, the layer flashes
         flashes = page.evaluate("window.planner.mapview.flashes()")
-        page.locator(f'{P} [data-act="f-zoom"][data-id="{op}"]').scroll_into_view_if_needed()
+        page.eval_on_selector(f'{P} [data-act="f-zoom"][data-id="{op}"]', 'el => el.scrollIntoView({ block: "end" })')
+        page.wait_for_timeout(100)
         top0 = page.evaluate("p => p === '#panel' ? document.querySelector(p).scrollTop : -1", P)
         page.click(f'{P} [data-act="f-zoom"][data-id="{op}"]')
         page.wait_for_function("n => window.planner.mapview.flashes() > n", arg=flashes)
@@ -1492,6 +1494,15 @@ with server() as url, browser() as b:
         if top0 >= 0:
             page.wait_for_timeout(200)
             assert abs(page.evaluate("document.querySelector('#panel').scrollTop") - top0) <= 1, ('the list keeps its scroll', top0, page.evaluate("document.querySelector('#panel').scrollTop"))
+            # the heads stay: the section's at the top, the season that is scrolling past right under it, until its rows have gone by
+            stuck = page.evaluate("""(() => {
+              const p = document.querySelector('#panel'), sec = p.querySelector('.psection'), head = sec.querySelector('.pshead');
+              const grp = [...sec.querySelectorAll(':scope > .pgrp')].find(g => g.scrollHeight > 300) || sec.querySelector(':scope > .pgrp');
+              p.scrollTop = grp.offsetTop - sec.offsetTop + Math.min(150, grp.offsetHeight - 120);
+              const top = p.getBoundingClientRect().top;
+              return [head.getBoundingClientRect().top - top, grp.querySelector('.pghead').getBoundingClientRect().top - top, head.offsetHeight, !!document.querySelector('#perm-types, #season-types')];
+            })()""")
+            assert abs(stuck[0]) <= 1 and abs(stuck[1] - stuck[2]) <= 1 and stuck[3], stuck
         page.wait_for_selector('#strays-open')
         page.wait_for_timeout(600)
         page.wait_for_function("window.planner.mapview.map.getView().getResolution() < 1")     # the view stays on the plots

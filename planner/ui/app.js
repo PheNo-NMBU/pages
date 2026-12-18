@@ -659,12 +659,12 @@ function panelHtml() {
       if (!f) continue;
       const cat = L.categoryOf(ws, f), other = cat.id !== L.DEFAULT_CATEGORY;
       o += `<div class="prow sub${s.selField === id ? ' sel' : ''}" data-field="${esc(id)}">${picking ? `<input type="checkbox" class="ptick" data-act="pick" data-id="${esc(id)}" ${s.picked.has(id) ? 'checked' : ''} aria-label="Tick ${esc(f.name)}">` : ''}${sw(f.visible, 'f-toggle', id, `Show ${f.name}`)}
-        <button class="grow" data-act="f-zoom" data-id="${esc(id)}" title="Select and zoom to it; double click for its table">${other ? `<i class="swatch" style="background:${esc(cat.color)}"></i>` : ''}<span><div class="pname">${esc(f.name)}${f.trial ? ` <span class="tag">${f.trial.record.final ? 'Trial, final' : 'Trial'}</span>` : ''}${f.protected ? ` ${LOCK_ICON('Locked against changes until you allow it in its menu')}` : ''}</div><div class="psub">${other ? `${esc(cat.name)} · ` : ''}${esc(fieldSub(f))}</div></span></button>
+        <button class="grow" data-act="f-zoom" data-id="${esc(id)}" title="Zoom to it and flash it; double click for its table">${other ? `<i class="swatch" style="background:${esc(cat.color)}"></i>` : ''}<span><div class="pname">${esc(f.name)}${f.trial ? ` <span class="tag">${f.trial.record.final ? 'Trial, final' : 'Trial'}</span>` : ''}${f.protected ? ` ${LOCK_ICON('Locked against changes until you allow it in its menu')}` : ''}</div><div class="psub">${other ? `${esc(cat.name)} · ` : ''}${esc(fieldSub(f))}</div></span></button>
         ${f.layers.length > 1 ? `<button class="iconbtn" data-act="f-expand" data-id="${esc(id)}" aria-expanded="${s.openFields.has(id)}" aria-label="Show the layers inside ${esc(f.name)}" title="The layers inside it">${CHEVRON}</button>` : ''}
         <button class="iconbtn" data-act="f-menu" data-id="${esc(id)}" aria-label="More for ${esc(f.name)}">⋯</button></div>`;
       if (f.layers.length > 1 && s.openFields.has(id)) f.layers.forEach((l, n) => {
         o += `<div class="prow sub2" data-field="${esc(id)}" data-layer="${n}">${sw(!f.off?.includes(n), 'fl-toggle', `${id}|${n}`, `Show ${l.name} of ${f.name}`)}
-          <button class="grow" data-act="fl-table" data-id="${esc(id)}|${n}" title="Click to fly to it, again to select it; double click for its table"><span><div class="pname">${esc(l.name)}</div><div class="psub">${l.count} ${KIND_NOUN[l.kind]}${l.count === 1 ? '' : 's'}</div></span></button>
+          <button class="grow" data-act="fl-table" data-id="${esc(id)}|${n}" title="Click to fly to it and flash it; double click for its table"><span><div class="pname">${esc(l.name)}</div><div class="psub">${l.count} ${KIND_NOUN[l.kind]}${l.count === 1 ? '' : 's'}</div></span></button>
           <button class="iconbtn" data-act="fl-menu" data-id="${esc(id)}|${n}" aria-label="More for ${esc(l.name)} of ${esc(f.name)}">⋯</button></div>`;
       });
     }
@@ -677,17 +677,21 @@ function panelHtml() {
   const secOpen = (list) => list.some((g) => s.expanded.has(g.id));
   const openClose = (list, key, what) => (list.length ? `${secBtn('sec-open', key, `Open all ${what}`, `Opens every ${what.replace(/s$/, '')} in the list`, ICON.openAll, !list.every((g) => s.expanded.has(g.id)))}${secBtn('sec-close', key, `Close all ${what}`, `Closes every ${what.replace(/s$/, '')} in the list`, ICON.closeAll, secOpen(list))}` : '');
   out += `<div class="psec">${sectionTick(seasons, 'seasons', 'all seasons')}<h3>Seasons</h3><span class="secbtns">${openClose(seasons, 'seasons', 'seasons')}${seasons.length > 1 ? secBtn('order', 'seasons', 'Order', 'Sort the seasons and fix their order', ICON.order) : ''}${secBtn('new-trial', '', 'New trial', 'Design a new trial and place it in a season', ICON.trial)}${secBtn('new-group', '', 'New season', 'Make an empty season, for example for next year', ICON.folderPlus)}</span></div>`;
+  // one row of layer types for every season (or every group not tied to one) together: a chip is on when every one that has that kind shows it
+  const holds = (g, key) => key === 'labels' ? g.fields.some((k) => ws.fields[k]?.layers?.length) : g.fields.some((k) => (ws.fields[k]?.layers || []).some((l) => M.switchFor(l) === key));
+  const typesRow = (list, id, key, what) => {
+    const chips = M.TYPE_SWITCHES.map((t) => ({ t, with: list.filter((g) => holds(g, t.key)) })).filter((x) => x.with.length);
+    return chips.length && !filtering ? `<div class="ptypes seasontypes" id="${id}" role="group" aria-label="Layer types of ${what}">${chips.map(({ t, with: w }) => `<button class="chip" aria-pressed="${w.every((g) => g.types[t.key])}" data-act="st-toggle" data-id="${key}" data-type="${t.key}" title="${esc(`${t.label} in ${what}`)}">${t.label}</button>`).join('')}</div>` : '';
+  };
   {
-    // one row of layer types for every season together: a chip is on when every season that has that kind shows it
-    const holds = (g, key) => key === 'labels' ? g.fields.some((k) => ws.fields[k]?.layers?.length) : g.fields.some((k) => (ws.fields[k]?.layers || []).some((l) => M.switchFor(l) === key));
-    const chips = M.TYPE_SWITCHES.map((t) => ({ t, with: seasons.filter((g) => holds(g, t.key)) })).filter((x) => x.with.length);
-    if (chips.length && !filtering) out += `<div class="ptypes seasontypes" id="season-types" role="group" aria-label="Layer types of every season">${chips.map(({ t, with: w }) => `<button class="chip" aria-pressed="${w.every((g) => g.types[t.key])}" data-act="st-toggle" data-type="${t.key}" title="${esc(`${t.label} in every season`)}">${t.label}</button>`).join('')}</div>`;
+    out += typesRow(seasons, 'season-types', 'seasons', 'every season');
   if (Object.keys(ws.fields).length) out += `<div class="ptypes"><button class="chip" id="names-toggle" data-act="names-toggle" aria-pressed="${!!s.fieldNames}" title="Show the name of each layer on the map: a click selects it, a double click opens its menu">Layer names on the map</button></div>`;
   }
   if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
   out += seasons.map(groupRows).join('');
-  if (seasons.length) out += '<div class="pnote" id="menu-hint">Right click or long press a row for a small menu, ⋯ for the full one. A tap on a shape on the map selects it and its layer here; a double tap opens it.</div>';
+  if (seasons.length) out += '<div class="pnote" id="menu-hint" data-sec-start>Right click or long press a row for a small menu, ⋯ for the full one. A tap on a shape on the map selects it and its layer here; a double tap opens it.</div>';
   out += `<div class="psec">${sectionTick(permanent, 'permanent', 'the groups not tied to a season')}<h3>Not tied to a season</h3><span class="secbtns">${permanent.length ? secBtn('perm-toggle', '', permanent.some((g) => g.visible) ? 'Hide all' : 'Show all', permanent.some((g) => g.visible) ? 'Hide every group here on the map' : 'Show every group here on the map', permanent.some((g) => g.visible) ? ICON.eye : ICON.eyeOff, true, `aria-pressed="${permanent.some((g) => g.visible)}"`) : ''}${openClose(permanent, 'permanent', 'groups')}${permanent.length > 1 ? secBtn('order', 'permanent', 'Order', 'Sort the groups and fix their order', ICON.order) : ''}${secBtn('draw', '', 'Draw', 'Draw an area, a line or a point by hand', ICON.pencil, true, 'id="p-draw"')}${secBtn('new-perm', '', 'New group', 'Make a group for what stays from year to year', ICON.folderPlus)}</span></div>`;
+  out += typesRow(permanent, 'perm-types', 'permanent', 'every group not tied to a season');
   if (!permanent.length) out += '<div class="pnote">For what stays from year to year: permanent sensors, reference features, larger boundaries. Move or copy fields here from a season.</div>';
   out += permanent.map(groupRows).join('');
   if (filtering && !found.ids.length) out += '<div class="pnote" id="p-nothing">No layer matches the search.</div>';
@@ -735,10 +739,61 @@ function render() {
     }
     const top = el.scrollTop, typing = active?.id === 'p-search' && el.contains(active) ? [active.selectionStart, active.selectionEnd] : null;
     el.innerHTML = html;
+    nestPanel(el);
     el.scrollTop = top;
     if (typing) { const box = el.querySelector('#p-search'); box.focus(); try { box.setSelectionRange(typing[0], typing[1]); } catch { /* not every input type has a caret */ } }
   }
 }
+
+/**
+ * The list is drawn flat; here it is nested so its headings stay in view while their contents scroll past:
+ * a section's head (the top of the list with the search, or "Not tied to a season", "Guide lines", "My images")
+ * stays at the top until its last row has gone by; under it the row of a season or group stays until its layers
+ * have gone by, and under that a package whose layers are open. Each part then scrolls away with the end of its
+ * contents, and the next one takes its place.
+ */
+const GROUP_HEAD = '.prow[data-group], .prow.ghead, .prow.igroup';
+function nestPanel(panel) {
+  const kids = [...panel.children], sections = [];
+  let sec = null;
+  for (const el of kids) {
+    if (!sec || (el.matches('.psec, [data-sec-start]') && !(sec.items.length && sec.items.at(-1).matches('[data-sec-start]')))) sections.push(sec = { items: [] });
+    sec.items.push(el);
+  }
+  const wrap = (cls, list) => { const d = document.createElement('div'); d.className = cls; d.append(...list); return d; };
+  for (const { items } of sections) {
+    const first = items.findIndex((el) => el.matches(GROUP_HEAD));
+    if (first < 0) continue;                                     // a part without groups (background, coordinate system) stays as it is
+    const section = document.createElement('div');
+    section.className = 'psection';
+    items[0].before(section);
+    section.append(wrap('pshead', items.slice(0, first)));
+    let grp = null, pkg = null;
+    for (const el of items.slice(first)) {
+      if (el.matches(GROUP_HEAD)) { grp = wrap('pgrp', [wrap('pghead', [el])]); section.append(grp); pkg = null; continue; }
+      // rows that belong to the group above: its layers, their inner layers, its kind chips, "nothing in here yet"
+      if (grp && (el.matches('.prow, .pimg, .ptypes[data-types]') || (el.matches('.pnote') && !el.id))) {
+        if (el.matches('.prow.sub2') && pkg) { pkg.append(el); continue; }
+        if (el.matches('.prow.sub') && el.nextElementSibling?.matches('.prow.sub2')) { pkg = wrap('ppkg', [wrap('ppkghead', [el])]); grp.append(pkg); continue; }
+        pkg = null; grp.append(el); continue;
+      }
+      grp = null; pkg = null; section.append(el);
+    }
+  }
+  measurePanel(panel);
+}
+/** How far down each sticky part sits: under the head of its section, and under the row of its group. */
+function measurePanel(panel) {
+  for (const sec of panel.querySelectorAll(':scope > .psection')) {
+    const head = sec.firstElementChild?.offsetHeight || 0;
+    if (!head) continue;                                         // not shown now: measured when it is
+    sec.style.setProperty('--sh', `${head}px`);
+    const row = sec.querySelector(':scope > .pgrp > .pghead')?.offsetHeight || 0;
+    if (row) sec.style.setProperty('--gh', `${row}px`);
+  }
+}
+new ResizeObserver(() => { for (const el of [$('#panel'), layerSheet?.panel]) if (el) measurePanel(el); }).observe($('#panel'));
+window.addEventListener('resize', () => { for (const el of [$('#panel'), layerSheet?.panel]) if (el) measurePanel(el); });
 
 /** The legend on the map: one block for every shown season whose plots are coloured by a value. */
 const legendEl = h('div', { class: 'maplegend', id: 'legend', hidden: true });
@@ -865,7 +920,7 @@ async function panelAction(e) {
   else if (act === 't-toggle') setWs(M.toggleType(ws, id, t.dataset.type));
   else if (act === 'search-scope') store.set({ searchScope: id });
   else if (act === 'names-toggle') { const on = !S().fieldNames; store.set({ fieldNames: on }); savePref('fieldNames', on); }
-  else if (act === 'st-toggle') { const on = t.getAttribute('aria-pressed') !== 'true'; setWs(ws.groups.filter((g) => !g.permanent).reduce((w, g) => M.toggleType(w, g.id, t.dataset.type, on), ws)); }
+  else if (act === 'st-toggle') { const on = t.getAttribute('aria-pressed') !== 'true'; setWs(ws.groups.filter((g) => !g.permanent === (id !== 'permanent')).reduce((w, g) => M.toggleType(w, g.id, t.dataset.type, on), ws)); }
   else if (act === 'g-expand') { const ex = new Set(s.expanded); ex.has(id) ? ex.delete(id) : ex.add(id); store.set({ expanded: ex }); }
   else if (act === 'g-style') styleSheet(id);
   else if (act === 'g-menu') groupMenu(id);
@@ -1882,9 +1937,10 @@ function scrollToSelected() {
     if (!box || !box.offsetParent) continue;
     const row = box.querySelector('.prow.sel');
     if (!row) continue;
-    const gid = M.groupOfField(S().ws, row.dataset.field)?.id, head = gid && box.querySelector(`.prow[data-group="${CSS.escape(gid)}"]`);
-    const sticky = box.querySelector('.pbulk')?.offsetHeight || 0, b = box.getBoundingClientRect();
-    if (head) box.scrollTop += head.getBoundingClientRect().top - b.top - sticky;
+    // the heads that stay at the top (of its section, and its season) cover the top of the list
+    const grp = row.closest('.pgrp'), shead = row.closest('.psection')?.firstElementChild;
+    const top = (shead?.offsetHeight || 0), sticky = top + (grp?.firstElementChild?.offsetHeight || 0), b = box.getBoundingClientRect();
+    if (grp) box.scrollTop += grp.getBoundingClientRect().top - b.top - top;
     const r = row.getBoundingClientRect();
     if (r.bottom > b.bottom || r.top < b.top + sticky) box.scrollTop += r.top - b.top - sticky - Math.max(0, (b.height - sticky) / 3);
   }
@@ -2075,6 +2131,8 @@ function openLayerSheet() {
   const sheet = openSheet({ title: 'Layers', body: panel, onClose: () => { layerSheet = null; } });
   layerSheet = { sheet, panel };
   panel.innerHTML = panelHtml();
+  nestPanel(panel);
+  new ResizeObserver(() => measurePanel(panel)).observe(panel);
 }
 
 /** The Sentinel-2 passes over `bbox` (web mercator) between two dates, through the source's WFS: [{date, cloud}], newest first. */

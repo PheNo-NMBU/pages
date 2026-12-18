@@ -616,3 +616,18 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
 .setup p { margin: 4px 0 0; }
 .setup .pwerr:empty { display: none; }
 .setup .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+
+/* the list keeps its headings in view: a section's head, under it the row of a season or group, under that an open package */
+.panel { --pbg: var(--bg); }
+.sheet .panelbody { --pbg: var(--panel); }
+.pshead { position: sticky; top: 0; z-index: 4; background: var(--pbg); }
+.pghead { position: sticky; top: var(--sh, 0px); z-index: 3; background: var(--pbg); }
+.ppkghead { position: sticky; top: calc(var(--sh, 0px) + var(--gh, 0px)); z-index: 2; background: var(--pbg); }
+.pshead .pbulk { position: static; }
+/* what is brought into view (a focused row, a found one) lands below the heads that stay above it */
+.pgrp > .pghead { scroll-margin-top: var(--sh, 0px); }
+.pgrp > :not(.pghead), .ppkg > :not(.ppkghead) { scroll-margin-top: calc(var(--sh, 0px) + var(--gh, 0px)); }
+.ppkg > .ppkghead { scroll-margin-top: calc(var(--sh, 0px) + var(--gh, 0px)); }
+.ppkg > .prow.sub2 { scroll-margin-top: calc(var(--sh, 0px) + var(--gh, 0px) + var(--row) * .86); }
+.pgrp > .pghead > .prow, .psection > .pshead > :last-child { box-shadow: 0 1px 0 var(--line); }
+
