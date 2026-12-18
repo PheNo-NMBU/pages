@@ -141,9 +141,9 @@ export function setupBackup(app) {
    * @param fresh true: a file of the same name and size that lies there already is left as it is
    */
   async function copyPictures(dir, list, recs, say, fresh = false) {
-    const skipped = [], lightOnly = [];
+    const skipped = [], lightOnly = [], unread = [];      // unread: the pictures whose file this browser cannot read now
     let copied = 0, same = 0;
-    if (!recs.length) return { copied, skipped, same, lightOnly };
+    if (!recs.length) return { copied, skipped, same, lightOnly, unread };
     const imgDir = await dir.getDirectoryHandle(B.IMAGE_DIR, { create: true });
     for (let i = 0; i < recs.length; i++) {
       const target = list[i].file.split('/').pop();
@@ -152,7 +152,7 @@ export function setupBackup(app) {
       }
       await copyLevels(imgDir, target, recs[i], fresh);
       const file = await images.fileOf(recs[i].id);
-      if (!file) { (recs[i].light ? lightOnly : skipped).push(recs[i].name); continue; }     // a light picture: its levels went along, but its .tif is not in the folder
+      if (!file) { if (recs[i].light) lightOnly.push(recs[i].name); else { skipped.push(recs[i].name); unread.push(recs[i]); } continue; }     // a light picture: its levels went along, but its .tif is not in the folder
       const w = await (await imgDir.getFileHandle(target, { create: true })).createWritable();
       const reader = file.stream().getReader();
       let done = 0, last = 0;
@@ -166,7 +166,7 @@ export function setupBackup(app) {
         await w.close(); copied++;
       } catch (ex) { try { await w.abort(); } catch { /* nothing to undo */ } skipped.push(recs[i].name); toast(`${recs[i].name} could not be copied: ${ex.message}`, 'bad'); }
     }
-    return { copied, skipped, same, lightOnly };
+    return { copied, skipped, same, lightOnly, unread };
   }
 
   // ---- one folder shared with colleagues (a synced OneDrive or Teams folder) -----------------------------------
@@ -215,8 +215,10 @@ export function setupBackup(app) {
     if (!sh?.handle || !r) { toast('There is no shared folder yet: share to one under Backup and restore.', 'warn'); return; }
     if (!(await unlock(sh.handle, 'readwrite'))) { toast(`The folder "${sh.name}" may not be written to.`, 'bad'); return; }
     if (!(await images.fileOf(id))) {
-      toast(`Only the light version of ${r.name} is in this browser. Choose its full .tif: it is then copied into the sync folder too.`, 'warn', true);
-      images.pick(id);
+      toast(r.light ? `Only the light version of ${r.name} is in this browser. Choose its full .tif: it is then copied into the sync folder too.`
+        : `This browser cannot read the file of ${r.name} now. Choose the .tif on your computer: it is then copied into the sync folder.`, 'warn', true, `copy-${id}`);
+      await images.pick(id);
+      if (await images.fileOf(id)) await addToFolder(id);      // chosen: copied in at once
       return;
     }
     const used = new Set();
@@ -724,10 +726,28 @@ export function setupBackup(app) {
       await snapshot(sh.handle, content);
       await remember({ ...sh, saved: data.saved });
       const lightOnly = r.lightOnly.length ? ` Only light here, the full .tif is not in the folder: ${r.lightOnly.join(', ')}. Add the .tif files with Add, Orthomosaics to copy them in.` : '';
-      paintStatus(`Saved to the shared folder "${sh.name}" at ${new Date(data.saved).toLocaleTimeString()}${r.skipped.length ? `; not copied: ${r.skipped.join(', ')}` : ''}.${lightOnly}`, r.skipped.length || lightOnly ? 'warn' : 'ok', [], `Saved ${hm(data.saved)}${r.skipped.length || lightOnly ? ` · ${r.skipped.length + r.lightOnly.length} not copied` : ''}`);
+      paintStatus(`Saved to the shared folder "${sh.name}" at ${new Date(data.saved).toLocaleTimeString()}.${notCopied(r.unread)}${r.skipped.length > r.unread.length ? ` Could not be copied: ${r.skipped.filter((n) => !r.unread.some((x) => x.name === n)).join(', ')}.` : ''}${lightOnly}`,
+        r.skipped.length || lightOnly ? 'warn' : 'ok', fetchButtons(r.unread), `Saved ${hm(data.saved)}${r.skipped.length || lightOnly ? ` · ${r.skipped.length + r.lightOnly.length} not copied` : ''}`);
     } catch (ex) {
       paintStatus(`Could not save to the shared folder: ${ex.message}`, 'bad', [h('button', { class: 'btn small', id: 'shared-retry', onclick: () => syncNow(true) }, 'Try again')]);
     } finally { writing = false; refreshFolder(); }
+  }
+  /**
+   * A picture of the workspace that is not in images/ of the shared folder yet, and whose .tif this browser cannot read now:
+   * after a reload the browser asks before it reads a file again, or the file was moved, renamed or changed. Colleagues
+   * cannot see it until it is copied in. Its menu, or the button here, gets the file; the next save copies it.
+   */
+  const notCopied = (unread) => (!unread.length ? '' : ` Not in the shared folder yet, because this browser cannot read the file now: ${unread.map((x) => x.name).join(', ')}. ${unread.length === 1 ? 'Allow it or choose the file' : 'Allow them or choose the files'} (the .tif on your computer): it is then copied in, and colleagues see it too.`);
+  function fetchButtons(unread) {
+    return unread.slice(0, 3).map((rec, i) => {
+      const r = S().images.find((x) => x.id === rec.id) || rec, locked = r.status === 'locked';
+      const short = r.name.length > 26 ? `${r.name.slice(0, 12)}…${r.name.slice(-11)}` : r.name;
+      const label = unread.length > 1 ? `${locked ? 'Allow' : 'Choose'} ${short}` : locked ? 'Allow' : 'Choose the file';
+      return h('button', { class: 'btn small primary', id: `shared-fetch-${i}`, title: r.name, onclick: async () => {
+        if (locked) await images.allow(r.id); else await images.pick(r.id);
+        if (await images.fileOf(r.id)) syncNow(true);
+      } }, label);
+    });
   }
   /** Now and then: say when a colleague saved something newer in the shared folder. */
   async function watchShared() {

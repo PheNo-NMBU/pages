@@ -7,6 +7,10 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.71.0', date: '2026-12-18T13:00:00Z', items: [
+    { text: 'An ortho the browser cannot read now is no longer just "not copied": the save note says why and has Allow or Choose the file.', guide: '' },
+    { text: 'Once allowed or chosen, the ortho is copied into the shared folder at once, so colleagues see it too.', guide: '' },
+  ] },
   { version: '0.68.0', date: '2026-12-18T10:30:00Z', items: [
     { text: 'Doubles show what is the same (green), what a copy may change: season, file (grey), the rest (orange), and say if nothing else differs.', guide: '' },
     { text: 'A click on a layer in the list zooms to it and flashes it twice. Nothing stays selected, and the list keeps its scroll.', guide: '' },
