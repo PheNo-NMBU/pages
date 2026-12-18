@@ -44,11 +44,17 @@ def browser():
             b.close()
 
 
+def named(ctx, name='Tester'):
+    """The user's name is set already in this context, so the start-up question (set-up sheet) does not cover the page."""
+    ctx.add_init_script(f"try {{ if (!localStorage.getItem('mgis2x.me')) localStorage.setItem('mgis2x.me', JSON.stringify({name!r})); }} catch {{}}")
+    return ctx
+
+
 def open_page(b, device, url, errors, name='Tester', **extra):
     """`name`: the user's name is set already, so the start-up question does not stand in the way (None: a new user)."""
     ctx = b.new_context(accept_downloads=True, **DEVICES[device], **extra)
     if name:
-        ctx.add_init_script(f"try {{ if (!localStorage.getItem('mgis2x.me')) localStorage.setItem('mgis2x.me', JSON.stringify({name!r})); }} catch {{}}")
+        named(ctx, name)
     page = ctx.new_page()
     page.on('pageerror', lambda e: errors.append(f'{device}: {e}'))
     page.on('console', lambda m: errors.append(f'{device} console: {m.text}') if m.type == 'error' else None)

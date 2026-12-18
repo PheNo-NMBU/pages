@@ -12,6 +12,10 @@ export const RELEASES = [
     { text: 'Layers you moved, copied, hid, showed or gave a category from the ticks are no longer ticked, so they do not ride along next time.', guide: '' },
     { text: 'The top of the layer list, with the search and the seasons heading, never scrolls away; the next sections stack under it.', guide: '' },
   ] },
+  { version: '0.71.0', date: '2026-12-18T13:10:00Z', items: [
+    { text: 'An ortho the browser cannot read now is no longer just "not copied": the save note says why and has Allow or Choose the file.', guide: '' },
+    { text: 'Once allowed or chosen, the ortho is copied into the shared folder at once, so colleagues see it too.', guide: '' },
+  ] },
   { version: '0.70.0', date: '2026-12-18T13:00:00Z', items: [
     { text: 'Renaming many layers: replace with or without case, whole words or a pattern; take characters off; change capitals and spaces.', guide: 'tidy' },
     { text: 'Give whole new names with a number, such as Plot {n}, or with the season or category, counted in list or name order.', guide: 'tidy' },
