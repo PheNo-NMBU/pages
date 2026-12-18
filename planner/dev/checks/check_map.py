@@ -1380,10 +1380,20 @@ with server() as url, browser() as b:
         assert page.evaluate("window.planner.mapview.getOnly()") is None and page.locator('#compare-bar').count() == 0
         assert page.evaluate("window.planner.store.get().ws") == before
         pair = page.locator('.dupset[data-kind="same"]:has-text("Other name")')
-        pair.locator('[data-dup="clean"]').click()
+        # sets are grouped by how they differ; a group is ticked at once and handled from the bar at the top
+        grp = page.locator('.dupgroup:has(.dupset:has-text("Other name"))')
+        assert grp.count() == 1 and 'Also differ' in grp.locator('.dupgrouphead').inner_text(), page.inner_text('#dup-list')
+        assert page.is_disabled('#dup-keep-ticked')
+        grp.locator('[data-dup="tick-group"]').check()
+        page.wait_for_selector('#dup-count:has-text("ticked")')
+        assert page.locator('.dupset:has-text("Other name") [data-dup="tick"]').is_checked()
+        # the list is drawn again in place: the same sheet, where it was scrolled
+        page.evaluate("document.querySelector('#dup-list').closest('.sheet-body').dataset.mark = 'same'")
+        page.click('#dup-keep-ticked')
         page.click('#confirm-yes')
         page.wait_for_function(f"Object.keys(window.planner.store.get().ws.fields).length === {nf}")
-        assert page.locator('.dupset:has-text("Other name")').count() == 0
+        page.wait_for_function("!document.querySelector('.dupset') || ![...document.querySelectorAll('.dupset')].some(e => e.textContent.includes('Other name'))")
+        assert page.evaluate("document.querySelector('#dup-list')?.closest('.sheet-body')?.dataset.mark") == 'same', 'the sheet is not opened again'
         close_sheets(page)
 
         # a backup to a folder and back: seasons, layers, styles and guide lines return as they were
