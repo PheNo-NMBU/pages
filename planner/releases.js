@@ -7,6 +7,10 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.82.0', date: '2026-12-18T17:00:00Z', items: [
+    { text: 'A layer\'s menu has Save as a MiniGIS project (.mgis2x): one project file with just that layer.', guide: '' },
+    { text: 'The menu of the ticked layers has the same for several layers in one file; layers from several seasons get one folder per season.', guide: '' },
+  ] },
   { version: '0.81.0', date: '2026-12-18T16:20:00Z', items: [
     { text: 'The top of the layer list always says how many layers are ticked, and each season or group with ticked layers says how many.', guide: '' },
   ] },

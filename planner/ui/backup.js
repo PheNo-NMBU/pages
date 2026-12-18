@@ -783,9 +783,9 @@ export function setupBackup(app) {
     return true;
   }
 
-  /** Seasons as MiniGIS project files (.mgis2x): one season, every season, what is outside seasons, or everything in one file. */
-  function saveMgis(mode, groupId, say) {
-    const r = buildMgisExport(S().ws, app.shapes(), mode, { groupId, convert: transformer });
+  /** Seasons as MiniGIS project files (.mgis2x): one season, every season, what is outside seasons, everything in one file, or chosen layers ('fields'). */
+  function saveMgis(mode, groupId, say, fieldIds) {
+    const r = buildMgisExport(S().ws, app.shapes(), mode, { groupId, fieldIds, convert: transformer });
     if (!r.files.length) { toast(r.notes[0] || 'There is nothing to write.', 'warn'); return null; }
     const one = r.files.length === 1, name = one ? r.files[0].name : `planner-seasons_${timeStamp(new Date())}.zip`;
     download(name, one ? r.files[0].bytes : makeZip(r.files, new Date()), one ? 'application/octet-stream' : 'application/zip');

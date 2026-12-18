@@ -1093,6 +1093,7 @@ export function setupTrials(app) {
       { head: 'Export' },
       { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile or a trial file for MiniGIS, with a map of what is written' },
       { key: 'machine', label: 'Files for a machine…', sub: 'WINTERSTEIGER plot seeder, Trimble display' },
+      { key: 'mgis2x', label: 'Save as a MiniGIS project (.mgis2x)', sub: 'One project file with just this trial, as its plots and its lines' },
       { head: 'In the field' },
       { key: 'stake', label: 'Set out with GPS…', sub: 'Walk to a corner of the trial or of a plot. Plot corners need a receiver with RTK correction' },
       { key: 'flight', label: 'Compare with a drone picture…', sub: 'After sowing: green in each plot, thin plots, and whether the sowing lies beside the plan' },
@@ -1114,6 +1115,7 @@ export function setupTrials(app) {
     }
     else if (key === 'export') exportSheet(fieldId);
     else if (key === 'machine') machineSheet(fieldId);
+    else if (key === 'mgis2x') app.saveMgis([fieldId]);
     else if (key === 'stake') stakeOut(fieldId);
     else if (key === 'fill') fillSheet(fieldId);
     else if (key === 'fit') fitSheet(fieldId);

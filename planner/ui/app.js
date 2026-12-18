@@ -1536,6 +1536,11 @@ async function moveShapes(fieldId, n, rows, copy = false) {
   return true;
 }
 
+/** Chosen layers as one MiniGIS project file (.mgis2x) in the downloads; the result, or null when nothing could be written. */
+function saveMgisOf(ids) {
+  return backup.saveMgis('fields', null, (text) => toast(text, /left out|nothing/i.test(text) ? 'warn' : ''), ids);
+}
+
 /** One action for all ticked fields. */
 /** Layers that an action from the ticks is done with are no longer ticked, so they do not ride along with the next one. */
 function untick(ids) { const p = new Set(S().picked); for (const id of ids) p.delete(id); store.set({ picked: p }); }
@@ -1544,12 +1549,14 @@ async function bulkSheet(ids) {
   const n = `${ids.length} field${ids.length === 1 ? '' : 's'}`;
   const key = await ask(`${n} ticked`, [
     { key: 'export', label: 'Export…', sub: 'Files, Google My Maps KML as plots or as outlines, or a package for a machine' },
+    { key: 'mgis2x', label: 'Save as one MiniGIS project (.mgis2x)', sub: 'One project file with just these layers, which MiniGIS opens like any other project; from several seasons, one folder per season' },
     { key: 'rename', label: 'Rename…', sub: 'Replace text, add before or after, change letters, number them; every new name is shown first' },
     { key: 'category', label: 'Set the category…' }, { key: 'show', label: 'Show on the map' }, { key: 'hide', label: 'Hide on the map' },
     { key: 'move', label: 'Move to a season…' }, { key: 'copy', label: 'Copy to a season…' }, { key: 'remove', label: 'Remove…', danger: true }]);
   const ws = S().ws, groupsOf = new Set(ids.map((id) => M.groupOfField(ws, id)?.id));
   if (key && ['move', 'remove', 'rename'].includes(key)) { const shut = ids.map(protectedName).find(Boolean); if (shut) { tellProtected(shut); return; } }
   if (key === 'export') { closeLayerSheet(); groupsOf.size === 1 ? exporter.open([...groupsOf][0], { fields: ids }) : exporter.open(null, { fields: ids, name: 'Ticked layers' }); }
+  else if (key === 'mgis2x') { if (saveMgisOf(ids)) untick(ids); }
   else if (key === 'rename') renameManySheet(ids);
   else if (key === 'category') { const c = await pickCategory(`Category for ${n}`); if (c) { setWs(L.setFieldCategory(S().ws, ids, c), { style: true }); untick(ids); } }
   else if (key === 'show' || key === 'hide') { setWs(L.setFieldsVisible(ws, ids, key === 'show')); untick(ids); }
@@ -1752,6 +1759,7 @@ async function fieldMenu(id) {
     ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []), { key: 'copy', label: 'Copy to a season…', sub: 'The copy stays at the same place on the map' },
     { head: 'Export' },
     { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile, or a package for a tractor or seeder' },
+    { key: 'mgis2x', label: 'Save as a MiniGIS project (.mgis2x)', sub: 'One project file with just this layer, which MiniGIS opens like any other project. Not its colours.' },
     { head: 'Keep safe' },
     { key: 'protect', label: f.protected ? 'Allow changes again' : 'Lock against changes', sub: f.protected ? 'It can be changed, moved and removed again' : 'Its shapes, name and place cannot be changed, moved or removed by accident. Looking, colours and export stay.' },
     { key: 'remove', label: 'Remove…', danger: true }]);
@@ -1759,13 +1767,14 @@ async function fieldMenu(id) {
   if (key === 'protect') { if (setWs(M.protectField(S().ws, id)) !== false) toast(f.protected ? `"${f.name}" can be changed again.` : `"${f.name}" is locked against changes.`); return; }
   if (key === 'copy') { await copyFieldsAsk([id], `Copy "${f.name}" to`, g); return; }
   if (key === 'zone') { closeLayerSheet(); zoneAroundField(id); return; }
-  if (key && (g.protected || f.protected) && !['zoom', 'export', 'table', 'colour', 'copy', 'details', 'category', 'strays', 'history', 'protect'].includes(key)) { tellProtected(f.protected ? f.name : g.name); return; }
+  if (key && (g.protected || f.protected) && !['zoom', 'export', 'mgis2x', 'table', 'colour', 'copy', 'details', 'category', 'strays', 'history', 'protect'].includes(key)) { tellProtected(f.protected ? f.name : g.name); return; }
   if (key === 'draw') { draw.editLayer(id); return; }
   if (key && !['zoom', 'colour', 'details', 'category', 'rename', 'up', 'down'].includes(key) && !(key === 'table' && draw.editing()?.fieldId === id)) draw.noteAction(key === 'table' ? 'table-other' : key);
   if (key === 'table') { closeLayerSheet(); openTable(id); return; }
   if (key === 'colour') { layerColourSheet(id); return; }
   if (key === 'up' || key === 'down') { setWs(M.stepField(S().ws, id, key === 'up' ? -1 : 1), { style: true }); return; }
   if (key === 'export') { closeLayerSheet(); exporter.open(g.id, { fields: [id] }); return; }
+  if (key === 'mgis2x') { saveMgisOf([id]); return; }
   if (key === 'rename') { const name = await nameSheet('Rename the layer', f.name); if (name && name !== f.name) setWs(renameField(S().ws, id, name)); return; }
   if (key === 'strays') { straysSheet(id); return; }
   if (key === 'zoom') zoomToField(id);
@@ -2701,7 +2710,7 @@ const backup = setupBackup({ replaceFields, askPassword: passwordSheet, onSaved:
 roleNow = () => backup.role();
 onSharedChange = () => backup.changed();
 { let shownImages = null; store.subscribe(() => { const im = S().images; if (S().ready && shownImages && im !== shownImages && im.length !== shownImages.length) backup.changed(true); shownImages = im; }); }
-const trials = setupTrials({ beforeStake: () => window.planner?.here?.stop(), protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text, opts) => guides.pickLine(text, opts), pickPoint: (text) => guides.pickPoint(text) });
+const trials = setupTrials({ beforeStake: () => window.planner?.here?.stop(), protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start), saveMgis: (ids) => saveMgisOf(ids), S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text, opts) => guides.pickLine(text, opts), pickPoint: (text) => guides.pickPoint(text) });
 store.subscribe(render);
 // every menu and sheet: an icon tile beside each choice, the title in bold, the line under it quieter
 new MutationObserver(() => decorateChoices(document.getElementById('sheets'))).observe(document.getElementById('sheets'), { childList: true, subtree: true });

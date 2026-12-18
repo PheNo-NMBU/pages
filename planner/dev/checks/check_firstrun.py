@@ -129,7 +129,7 @@ with server() as url, browser() as b:
         heads = page.evaluate("[...document.querySelectorAll('.sheet:last-child .choicehead')].map((e) => e.textContent)")
         assert heads == ['Place', 'Design and plots', 'Export', 'In the field', 'Keep and tidy'], heads
         keys = page.evaluate("[...document.querySelectorAll('.sheet:last-child .choice')].map((e) => e.dataset.key)")
-        assert set(keys) == {'position', 'anchor', 'fill', 'zoom', 'design', 'labels', 'fit', 'export', 'machine', 'stake', 'flight', 'history', 'final', 'rename', 'copy', 'category', 'remove'}, keys
+        assert set(keys) == {'position', 'anchor', 'fill', 'zoom', 'design', 'labels', 'fit', 'export', 'machine', 'mgis2x', 'stake', 'flight', 'history', 'final', 'rename', 'copy', 'category', 'remove'}, keys
         shot(page, f'firstrun-trial-menu-{device}')
 
         # the export page prints no stray word, and counts one file as one
