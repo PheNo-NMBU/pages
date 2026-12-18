@@ -47,8 +47,9 @@ export function setupTable(app) {
       trial ? h('p', { class: 'muted' }, 'A trial\'s table is worked out from its design. Labels and plot data are changed under "Labels and kinds of plot" and "Change the design" in the trial\'s menu.') : null,
       wrap), onClose: () => mapview.setPicked(null) });
     current = sheet;
-    // docked along the bottom, so the map above stays in view and can be used while the table is open
-    dock(sheet);
+    // docked along the bottom, so the map above stays in view and can be used while the table is open;
+    // turning to the side bar or the buttons around the map closes it
+    dock(sheet, { leaveOnWork: true });
 
     /** Where the marked shape lies and how big it is, to read and copy. */
     function drawInfo() {

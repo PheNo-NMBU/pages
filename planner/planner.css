@@ -662,3 +662,8 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
 .ppkg > .prow.sub2 { scroll-margin-top: calc(var(--sh, 0px) + var(--gh, 0px) + var(--row) * .86); }
 .pgrp > .pghead > .prow, .psection > .pshead > :last-child { box-shadow: 0 1px 0 var(--line); }
 
+/* where an ortho is: its name and paths, each with a copy button */
+.wherebox { display: grid; gap: 10px; }
+.wherebox p { margin: 0; }
+.wherefield .row { display: flex; gap: 8px; align-items: center; }
+.wherepath { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--fg) 7%, transparent); font-size: .88em; }

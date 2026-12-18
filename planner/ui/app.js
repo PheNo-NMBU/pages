@@ -70,6 +70,8 @@ const mapview = createMapView($('#map'), {
   // one tap selects a shape and its layer; a double tap (or double click) opens it
   onTap: (hit, ev) => { if (hit && trials.plotTap(hit)) return; if (hit && table.mapPick(hit, !!(ev?.ctrlKey || ev?.metaKey || ev?.shiftKey))) { store.set({ selField: hit.fieldId }); return; } if (hit) selectFeature(hit); else clearSelection(); },
   onOpen: (hit) => { if (!trials.plotTap(hit)) featureSheet(hit); },
+  // a double click on an ortho, where no shape lies over it: its properties, as a shape opens its own
+  onOpenImage: (coord) => { const r = S().images.length ? images.topAt(coord) : null; if (!r) return false; images.action('i-props', r.id); return true; },
   // a right click on a shape opens the menu of its layer; on empty map, what can be added
   onMenu: (hit) => { if (!hit) { addSheet(); return; } store.set({ selField: hit.fieldId }); (S().ws.fields[hit.fieldId]?.trial ? trials.trialMenu(hit.fieldId) : fieldMenu(hit.fieldId)); },
   onGuideTap: (id) => guides.guideSheet(id),
@@ -911,6 +913,15 @@ function setSearch(patch) {
   const s = S(), next = { query: s.query, catFilter: s.catFilter, searchScope: s.searchScope, ...patch };
   store.set({ ...patch, picked: L.ticksAfterSearch(s.ws, s.picked, next) });
 }
+
+/** A double click on an ortho's row opens its properties (Details), as a double click on a layer opens its table. */
+function orthoDouble(e) {
+  const row = e.target.closest?.('.pimg[data-image]');
+  if (!row || e.target.closest('[data-act="i-toggle"], [data-act="i-menu"], [data-act="i-opacity"], input, .idrag')) return;
+  e.preventDefault();
+  images.action('i-props', row.dataset.image);
+}
+
 async function panelAction(e) {
   const t = e.target.closest('[data-act]');
   if (!t || (e.type === 'click' && t.dataset.act === 'i-opacity')) return;
@@ -2294,6 +2305,7 @@ async function addSample(o = {}) {
 function openLayerSheet() {
   const panel = h('div', { class: 'panelbody' });
   panel.addEventListener('click', panelAction);
+  panel.addEventListener('dblclick', orthoDouble);
   panel.addEventListener('contextmenu', panelContext);
   panel.addEventListener('input', panelInput);
   images.bind(panel);
@@ -2506,6 +2518,7 @@ document.addEventListener('touchmove', (e) => { const t = e.touches[0]; if (pres
 for (const type of ['touchend', 'touchcancel']) document.addEventListener(type, () => { clearTimeout(pressTimer); if (swallowClick) setTimeout(() => { swallowClick = false; }, 400); }, { passive: true });
 
 $('#panel').addEventListener('click', panelAction);
+$('#panel').addEventListener('dblclick', orthoDouble);
 $('#panel').addEventListener('contextmenu', panelContext);
 $('#panel').addEventListener('input', panelInput);
 $('#btn-add').addEventListener('click', addSheet);

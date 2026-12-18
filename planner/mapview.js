@@ -84,7 +84,7 @@ export function createMapView(target, cb = {}) {
     if (mode || !cb.onOpen) return true;
     if (frame && frameHit(e.pixel, 12)) return true;
     const hit = hitAt(e.pixel);
-    if (!hit) return true;
+    if (!hit) return !cb.onOpenImage?.(e.coordinate);      // an ortho there opens its menu; else it zooms
     cb.onOpen(hit);
     return false;
   });
