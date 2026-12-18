@@ -160,17 +160,101 @@ export function suggestName(name, fromSeason, toSeason) {
 
 // ---- names: many at once, and through a spreadsheet ---------------------------------------------------------
 
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
- * A new name from an old one: text found is replaced first, then the prefix and suffix are put on
- * (not twice: a name that already starts or ends with them is left as it is there).
- * @param {{prefix?: string, suffix?: string, find?: string, replace?: string}} rule
+ * The text to look for in names, as a pattern; null when there is none.
+ * @param {{find?: string, matchCase?: boolean, wholeWord?: boolean, regex?: boolean}} rule
+ * @throws when `regex` is on and the text is not a valid pattern
  */
-export function renamed(name, rule = {}) {
-  let n = String(name);
-  if (rule.find) n = n.split(rule.find).join(rule.replace || '');
+export function findPattern(rule = {}) {
+  if (!rule.find) return null;
+  let src = rule.regex ? rule.find : escRe(rule.find);
+  if (rule.wholeWord) src = `(?<![\\p{L}\\p{N}_])(?:${src})(?![\\p{L}\\p{N}_])`;
+  try { return new RegExp(src, `g${rule.matchCase ? '' : 'i'}u`); } catch { throw new Error(`"${rule.find}" is not a pattern that can be used.`); }
+}
+
+const CASES = {
+  upper: (s) => s.toLocaleUpperCase(),
+  lower: (s) => s.toLocaleLowerCase(),
+  title: (s) => s.toLocaleLowerCase().replace(/(^|[\s_\-./(])(\p{L})/gu, (_, a, b) => a + b.toLocaleUpperCase()),
+  sentence: (s) => { const t = s.toLocaleLowerCase(); const i = t.search(/\p{L}/u); return i < 0 ? t : t.slice(0, i) + t[i].toLocaleUpperCase() + t.slice(i + 1); },
+};
+const SPACES = {
+  tidy: (s) => s.replace(/\s+/g, ' ').trim(),
+  underscore: (s) => s.trim().replace(/\s+/g, '_'),
+  space: (s) => s.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim(),
+  dash: (s) => s.trim().replace(/[\s_]+/g, '-'),
+};
+/** Ways to change letters and spaces, for a sheet. */
+export const NAME_CASES = [['', 'As they are'], ['upper', 'UPPER CASE'], ['lower', 'lower case'], ['title', 'Each Word Capital'], ['sentence', 'First letter capital']];
+export const NAME_SPACES = [['', 'As they are'], ['tidy', 'One space between words'], ['underscore', 'Spaces to _'], ['space', '_ to spaces'], ['dash', 'Spaces and _ to -']];
+
+/** A number for a name: `digits` long with zeros in front. */
+const numberText = (n, digits = 0) => { const s = String(Math.abs(n)).padStart(Math.max(0, digits | 0), '0'); return n < 0 ? `-${s}` : s; };
+
+/**
+ * A new name from an old one. In this order: text found is replaced, characters are taken off the start
+ * and the end, letters and spaces are changed, the pattern is filled ({name} is the name so far, {old} the name
+ * it had, {n} a number, {season}, {category}), and the prefix and suffix are put on (not twice: a name that
+ * already starts or ends with them is left as it is there). An empty result keeps the old name.
+ * @param {{prefix?: string, suffix?: string, find?: string, replace?: string, matchCase?: boolean, wholeWord?: boolean, regex?: boolean,
+ *   cutStart?: number, cutEnd?: number, letters?: string, spaces?: string, pattern?: string, digits?: number}} rule
+ * @param {{n?: number, season?: string, category?: string}} [ctx]
+ */
+export function renamed(name, rule = {}, ctx = {}) {
+  const old = String(name);
+  let n = old;
+  const re = findPattern(rule);
+  if (re) n = rule.regex ? n.replace(re, rule.replace || '') : n.replace(re, () => rule.replace || '');
+  const chars = Array.from(n), a = Math.max(0, rule.cutStart | 0), b = Math.max(0, rule.cutEnd | 0);
+  if (a || b) n = chars.slice(a, Math.max(a, chars.length - b)).join('');
+  if (CASES[rule.letters]) n = CASES[rule.letters](n);
+  if (SPACES[rule.spaces]) n = SPACES[rule.spaces](n);
+  if (rule.pattern && rule.pattern.trim()) {
+    const num = ctx.n ?? 1;
+    n = rule.pattern.replace(/\{(name|old|n|season|category)\}/gi, (_, k) => ({ name: n, old, n: numberText(num, rule.digits), season: ctx.season || '', category: ctx.category || '' })[k.toLowerCase()]);
+  }
   if (rule.prefix && !n.startsWith(rule.prefix)) n = rule.prefix + n;
   if (rule.suffix && !n.endsWith(rule.suffix)) n += rule.suffix;
-  return n.trim() || String(name);
+  return n.trim() || old;
+}
+
+/**
+ * What a rename of many layers does, before it is done. Layers come in the order of the list (or by name with
+ * `order: 'name'`), and those left out (`skip`) are not counted for {n}. A name typed by hand (`edits`) wins over the
+ * rule. A new name that another layer of the same season has, or will have, is a clash (case does not count).
+ * @param {object} ws
+ * @param {string[]} ids
+ * @param {object} rule as for `renamed`, with `start` and `step` for {n} and `order`
+ * @param {{edits?: Record<string, string>, skip?: Set<string>}} [opts]
+ * @returns {{rows: {id: string, season: string, from: string, auto: string, to: string, edited: boolean, skipped: boolean, clash: boolean}[],
+ *   changes: {id: string, from: string, to: string}[], clashes: number, error: string}}
+ */
+export function renamePlan(ws, ids, rule = {}, { edits = {}, skip = new Set() } = {}) {
+  const want = new Set(ids), groupOf = new Map(), list = [];
+  for (const g of ws.groups) for (const id of g.fields) { groupOf.set(id, g); if (want.has(id) && ws.fields[id]) list.push(id); }
+  if (rule.order === 'name') list.sort((x, y) => ws.fields[x].name.localeCompare(ws.fields[y].name, undefined, { numeric: true, sensitivity: 'base' }));
+  let error = '';
+  try { findPattern(rule); } catch (e) { error = e.message; }
+  const start = Number.isFinite(+rule.start) && rule.start !== '' ? +rule.start : 1, step = Number.isFinite(+rule.step) && rule.step !== '' && +rule.step !== 0 ? +rule.step : 1;
+  let i = 0;
+  const rows = list.map((id) => {
+    const f = ws.fields[id], g = groupOf.get(id), skipped = skip.has(id);
+    const auto = error || skipped ? f.name : renamed(f.name, rule, { n: start + step * i, season: g?.name || '', category: categoryOf(ws, f).name });
+    if (!skipped) i++;
+    const typed = (edits[id] ?? '').trim(), edited = !skipped && !!typed && typed !== auto;
+    return { id, season: g?.name || '', from: f.name, auto, to: skipped ? f.name : typed || auto, edited, skipped, clash: false };
+  });
+  // a clash: two names the same in one season once the rename is done
+  const after = new Map();
+  for (const g of ws.groups) for (const id of g.fields) if (ws.fields[id]) after.set(id, ws.fields[id].name);
+  for (const r of rows) after.set(r.id, r.to);
+  const count = new Map(), key = (id) => `${groupOf.get(id)?.id}\u0000${(after.get(id) || '').toLocaleLowerCase()}`;
+  for (const id of after.keys()) count.set(key(id), (count.get(key(id)) || 0) + 1);
+  for (const r of rows) r.clash = !r.skipped && r.to !== r.from && count.get(key(r.id)) > 1;
+  const changes = rows.filter((r) => !r.skipped && r.to !== r.from).map(({ id, from, to }) => ({ id, from, to }));
+  return { rows, changes, clashes: rows.filter((r) => r.clash).length, error };
 }
 
 const cell = (v) => { const t = String(v ?? ''); return /[",;\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
