@@ -621,11 +621,12 @@ function fieldSub(field) {
 
 function panelHtml() {
   const s = S(), ws = s.ws;
-  let out = `<div class="psum" id="psum">${esc(M.summary(ws, s.images))}</div>`;
   // search, categories and ticking: the list shows what the search leaves, and the ticked fields take one action together
   const scope = s.searchScope === 'shown' || ws.groups.some((g) => g.id === s.searchScope) ? s.searchScope : 'all';
   const found = L.findFields(ws, s.query, s.catFilter, scope), filtering = found.active, picking = true;
   const ticked = [...s.picked].filter((id) => ws.fields[id]);
+  // how many are ticked, always in sight at the top of the list
+  let out = `<div class="psum" id="psum"><span>${esc(M.summary(ws, s.images))}</span><span class="tickcount${ticked.length ? ' on' : ''}" id="p-ticked" title="Layers ticked for one action together">${ticked.length} ticked</span></div>`;
   out += `<div class="psearch"><input type="search" id="p-search" class="textfield" placeholder="Search layers; -word leaves out" value="${esc(s.query)}" data-act="search" aria-label="Search layers" autocomplete="off"></div>`;
   // where to search: every layer, only those shown, or one season
   {
@@ -645,9 +646,10 @@ function panelHtml() {
     if (filtering && !list.length) return '';
     const open = filtering || s.expanded.has(g.id);
     const allTicked = list.length > 0 && list.every((id) => s.picked.has(id));
+    const nTicked = g.fields.filter((id) => s.picked.has(id)).length;
     let o = `<div class="prow" data-group="${esc(g.id)}"><input type="checkbox" class="ptick" data-act="pick-group" data-id="${esc(g.id)}" ${allTicked ? 'checked' : ''} ${list.length ? '' : 'disabled'} aria-label="Tick every layer of ${esc(g.name)}" title="Tick every layer shown here">${sw(g.visible, 'g-toggle', g.id, `Show ${g.name}`)}
       <button class="swbtn" data-act="g-style" data-id="${esc(g.id)}" title="Colours and labels" aria-label="Colours and labels of ${esc(g.name)}"><i class="swatch" style="background:${esc(g.style.color)}"></i></button>
-      <button class="grow" data-act="g-zoom" data-id="${esc(g.id)}" title="Open and zoom to everything in it; once more to close the list"><span><div class="pname">${esc(g.name)}${g.protected ? ` ${LOCK_ICON('Locked against changes: its layers cannot be changed, moved or removed until you allow it in its menu')}` : ''}${g.locked ? ` ${PIN_ICON('The order of this group and of its layers is fixed')}` : ''}</div><div class="psub">${filtering ? `${list.length} of ` : ''}${g.fields.length} field${g.fields.length === 1 ? '' : 's'}</div></span></button>
+      <button class="grow" data-act="g-zoom" data-id="${esc(g.id)}" title="Open and zoom to everything in it; once more to close the list"><span><div class="pname">${esc(g.name)}${g.protected ? ` ${LOCK_ICON('Locked against changes: its layers cannot be changed, moved or removed until you allow it in its menu')}` : ''}${g.locked ? ` ${PIN_ICON('The order of this group and of its layers is fixed')}` : ''}${nTicked ? ` <span class="tag ticktag" data-ticked="${nTicked}" title="Layers of ${esc(g.name)} that are ticked">${nTicked} ticked</span>` : ''}</div><div class="psub">${filtering ? `${list.length} of ` : ''}${g.fields.length} field${g.fields.length === 1 ? '' : 's'}</div></span></button>
       <button class="iconbtn" data-act="g-expand" data-id="${esc(g.id)}" aria-expanded="${open}" aria-label="Show the fields of ${esc(g.name)}" ${filtering ? 'disabled' : ''}>${CHEVRON}</button>
       <button class="iconbtn" data-act="g-menu" data-id="${esc(g.id)}" aria-label="More for ${esc(g.name)}">⋯</button></div>`;
     if (!open) return o;
