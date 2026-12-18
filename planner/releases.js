@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.73.0', date: '2026-12-18T13:30:00Z', items: [
+    { text: 'A tick on a layer goes when a search or filter hides it, and ends with the search, so actions reach only the ticked layers you see.', guide: '' },
+    { text: 'Layers you moved, copied, hid, showed or gave a category from the ticks are no longer ticked, so they do not ride along next time.', guide: '' },
+    { text: 'The top of the layer list, with the search and the seasons heading, never scrolls away; the next sections stack under it.', guide: '' },
+  ] },
   { version: '0.70.0', date: '2026-12-18T13:00:00Z', items: [
     { text: 'Renaming many layers: replace with or without case, whole words or a pattern; take characters off; change capitals and spaces.', guide: 'tidy' },
     { text: 'Give whole new names with a number, such as Plot {n}, or with the season or category, counted in list or name order.', guide: 'tidy' },

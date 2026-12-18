@@ -137,6 +137,18 @@ export function findFields(ws, text, categoryIds = [], scope = 'all') {
   return { active: q.active || cats.size > 0 || (!!scope && scope !== 'all'), ids, byGroup };
 }
 
+/**
+ * The ticked layers after the search, the categories or where to search changed: a layer the list no longer shows
+ * is no longer ticked, so an action never reaches layers out of sight; when nothing narrows the list any more, no
+ * tick stays from the search that ended. @param search {{query, catFilter, searchScope}} the new search
+ */
+export function ticksAfterSearch(ws, picked, search) {
+  const found = findFields(ws, search.query, search.catFilter, search.searchScope);
+  if (!found.active) return new Set();
+  const shown = new Set(found.ids);
+  return new Set([...picked].filter((id) => shown.has(id)));
+}
+
 const YEAR = /(?<!\d)(19|20)(\d\d)(?!\d)/;
 
 /**

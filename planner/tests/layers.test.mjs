@@ -106,3 +106,13 @@ test('names: a plan for many layers, with numbers, names typed by hand, left-out
   p = L.renamePlan(ws, ['a'], { find: '[', regex: true });
   assert.ok(p.error && !p.changes.length);
 });
+
+test('ticks follow the search: hidden layers drop out, and an ended search leaves none', () => {
+  const all = { query: '', catFilter: new Set(), searchScope: 'all' };
+  const picked = new Set(['a', 'c']);
+  assert.deepEqual([...L.ticksAfterSearch(ws, picked, { ...all, query: 'north' })], ['a'], 'Lindmark is out of sight, so not ticked');
+  assert.deepEqual([...L.ticksAfterSearch(ws, new Set(['a', 'b']), { ...all, query: 'north' })], ['a', 'b']);
+  assert.deepEqual([...L.ticksAfterSearch(ws, picked, all)], [], 'the search ended');
+  assert.deepEqual([...L.ticksAfterSearch(ws, new Set(['a', 'd']), { ...all, searchScope: 'g2' })], ['d']);
+  assert.deepEqual([...L.ticksAfterSearch(ws, picked, { ...all, catFilter: new Set(['boundary']) })], ['c']);
+});

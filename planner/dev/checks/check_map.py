@@ -28,6 +28,11 @@ DEBUG = "window.planner.mapview.debug()"
 vis = lambda page, kind: page.evaluate(f"{DEBUG}.vectors.filter(v => v.kind === '{kind}' && v.visible).length")
 
 
+def reveal(page, sel):
+    """Bring a row of the layer list into view below the heads that stay at the top (Playwright's own scroll may leave it under them)."""
+    page.eval_on_selector(sel, 'el => el.scrollIntoView({ block: "start" })')
+
+
 def panel(page, device):
     """The layer list: beside the map on wide screens, in a sheet on narrow ones."""
     if device == 'desktop' or device == 'tablet':
@@ -343,6 +348,19 @@ with server() as url, browser() as b:
         page.click('.choice[data-key="category"]')
         page.click('.choice[data-key="tractor"]')
         page.wait_for_function("n => Object.values(window.planner.store.get().ws.fields).filter(f => f.category === 'tractor').length === n", arg=len(shown))
+        assert page.evaluate("window.planner.store.get().picked.size") == 0, 'layers an action was done with are no longer ticked'
+        # a tick goes when the search hides its layer, and every tick goes when the search ends
+        P = panel(page, device)
+        page.click(f'{P} [data-act="pick-all"]')
+        page.wait_for_function("n => window.planner.store.get().picked.size === n", arg=len(shown))
+        page.fill(f'{P} #p-search', 'zzz-nothing')
+        page.wait_for_function("window.planner.store.get().picked.size === 0")
+        page.fill(f'{P} #p-search', 'north')
+        P = panel(page, device)
+        page.click(f'{P} [data-act="pick-all"]')
+        page.wait_for_function("n => window.planner.store.get().picked.size === n", arg=len(shown))
+        page.fill(f'{P} #p-search', '')
+        page.wait_for_function("window.planner.store.get().picked.size === 0")
         P = panel(page, device)
         page.fill(f'{P} #p-search', '')
         page.click(f'{P} [data-act="cat-filter"][data-id="tractor"]')
@@ -367,7 +385,10 @@ with server() as url, browser() as b:
         page.wait_for_function("window.planner.store.get().ws.groups.some(g => g.name === 'Season 2027')")
         gid27 = page.evaluate("window.planner.store.get().ws.groups.find(g => g.name === 'Season 2027').id")
         P = panel(page, device)
-        page.click(f'{P} [data-act="pick-mode"]') if page.locator(f'{P} #p-bulk').count() == 0 else None
+        page.fill(f'{P} #p-search', 'north')
+        P = panel(page, device)
+        page.click(f'{P} [data-act="pick-all"]')
+        page.wait_for_function("n => window.planner.store.get().picked.size === n", arg=len(shown))
         page.click(f'{P} [data-act="bulk"]')
         page.click('.choice[data-key="move"]')
         page.click(f'.choice[data-key="{gid27}"]')
@@ -375,9 +396,12 @@ with server() as url, browser() as b:
         page.wait_for_function("id => window.planner.store.get().ws.groups.find(g => g.id === id).fields.length > 0", arg=gid27)
         moved = page.evaluate("id => { const ws = window.planner.store.get().ws; return ws.groups.find(g => g.id === id).fields.map(f => ws.fields[f].name); }", gid27)
         assert len(moved) == len(shown) and all(n.startswith('27 ') for n in moved), moved
+        assert page.evaluate("window.planner.store.get().picked.size") == 0, 'moved layers are no longer ticked'
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
         # the ticked fields as field outlines for Google My Maps, with a map of what is written
         P = panel(page, device)
+        page.click(f'{P} [data-act="pick-all"]')
+        page.wait_for_function("n => window.planner.store.get().picked.size === n", arg=len(shown))
         page.click(f'{P} [data-act="bulk"]')
         page.click('.choice[data-key="export"]')
         page.wait_for_selector('#xp-fields')
@@ -447,6 +471,7 @@ with server() as url, browser() as b:
         page.wait_for_function("id => { const ws = window.planner.store.get().ws; return ws.groups.find(x => x.id === id).fields.every(f => ws.fields[f].visible); }", arg=gid)
         # export sits in every layer's menu, and a layer can be renamed there
         fid0 = page.evaluate("id => window.planner.store.get().ws.groups.find(g => g.id === id).fields[0]", gid)
+        reveal(page, f'{P} .prow[data-field="{fid0}"]')
         page.click(f'{P} .prow[data-field="{fid0}"]', button='right', position={'x': 150, 'y': 12})
         page.click('#ctx-menu [data-key="export"]')
         page.wait_for_selector('#xp-fields')
@@ -1527,13 +1552,23 @@ with server() as url, browser() as b:
             assert abs(page.evaluate("document.querySelector('#panel').scrollTop") - top0) <= 1, ('the list keeps its scroll', top0, page.evaluate("document.querySelector('#panel').scrollTop"))
             # the heads stay: the section's at the top, the season that is scrolling past right under it, until its rows have gone by
             stuck = page.evaluate("""(() => {
-              const p = document.querySelector('#panel'), sec = p.querySelector('.psection'), head = sec.querySelector('.pshead');
+              const p = document.querySelector('#panel'), sec = p.querySelector('.psection'), head = p.querySelector(':scope > .ptop');
               const grp = [...sec.querySelectorAll(':scope > .pgrp')].find(g => g.scrollHeight > 300) || sec.querySelector(':scope > .pgrp');
-              p.scrollTop = grp.offsetTop - sec.offsetTop + Math.min(150, grp.offsetHeight - 120);
+              p.scrollTop += grp.getBoundingClientRect().top - p.getBoundingClientRect().top - head.offsetHeight + Math.min(150, grp.offsetHeight - 120);
               const top = p.getBoundingClientRect().top;
-              return [head.getBoundingClientRect().top - top, grp.querySelector('.pghead').getBoundingClientRect().top - top, head.offsetHeight, !!document.querySelector('#perm-types, #season-types')];
+              return [head.getBoundingClientRect().top - top, grp.querySelector('.pghead').getBoundingClientRect().top - top, head.offsetHeight, !!document.querySelector('#perm-types, #season-types'), getComputedStyle(sec).getPropertyValue('--sh'), head.className, grp.offsetHeight, grp.getBoundingClientRect().top - top, p.scrollTop, p.scrollHeight - p.clientHeight];
             })()""")
-            assert abs(stuck[0]) <= 1 and abs(stuck[1] - stuck[2]) <= 1 and stuck[3], stuck
+            assert abs(stuck[0]) <= 1 and abs(stuck[1] - float(stuck[4].replace('px', ''))) <= 1 and stuck[1] >= stuck[2] - 1 and stuck[3], stuck
+            # the top of the list never scrolls away: the next section's head stacks under it
+            stack = page.evaluate("""(() => {
+              const p = document.querySelector('#panel'), top = p.querySelector(':scope > .ptop'), sec = p.querySelectorAll(':scope > .psection')[1];
+              if (!sec) return null;
+              p.scrollTop += sec.getBoundingClientRect().top - p.getBoundingClientRect().top + 40;
+              if (sec.querySelector('.pshead').classList.contains('loose')) return null;
+              const t = p.getBoundingClientRect().top;
+              return [top.getBoundingClientRect().top - t, sec.querySelector('.pshead').getBoundingClientRect().top - t, top.offsetHeight];
+            })()""")
+            assert stack is None or (abs(stack[0]) <= 1 and abs(stack[1] - stack[2]) <= 1), stack
         page.wait_for_selector('#strays-open')
         page.wait_for_timeout(600)
         page.wait_for_function("window.planner.mapview.map.getView().getResolution() < 1")     # the view stays on the plots

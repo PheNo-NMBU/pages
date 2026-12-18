@@ -761,15 +761,38 @@ function nestPanel(panel) {
     sec.items.push(el);
   }
   const wrap = (cls, list) => { const d = document.createElement('div'); d.className = cls; d.append(...list); return d; };
-  for (const { items } of sections) {
+  sections.forEach(({ items }, n) => {
     const first = items.findIndex((el) => el.matches(GROUP_HEAD));
-    if (first < 0) continue;                                     // a part without groups (background, coordinate system) stays as it is
+    if (n === 0) {
+      // the top of the list (the search, the seasons' heading and buttons) never scrolls away: every other section's
+      // head stacks under it in turn
+      const top = wrap('pshead ptop', items.slice(0, first < 0 ? items.length : first));
+      panel.prepend(top);
+      if (first < 0) return;
+      const section = wrap('psection pfirst', []);
+      top.after(section);
+      items = items.slice(first);
+      nestSection(section, items);
+      return;
+    }
+    if (first < 0) return;                                       // a part without groups (background, coordinate system) stays as it is
     const section = document.createElement('div');
     section.className = 'psection';
     items[0].before(section);
     section.append(wrap('pshead', items.slice(0, first)));
+    nestSection(section, items.slice(first));
+  });
+  measurePanel(panel);
+  // the heads change height without a new draw too (a wrapped row of chips, fonts arriving): measure again then
+  panel._headsSeen?.disconnect();
+  panel._headsSeen = new ResizeObserver(() => measurePanel(panel));
+  for (const el of panel.querySelectorAll(':scope > .ptop, :scope > .psection > .pshead')) panel._headsSeen.observe(el);
+}
+function nestSection(section, items) {
+  const wrap = (cls, list) => { const d = document.createElement('div'); d.className = cls; d.append(...list); return d; };
+  {
     let grp = null, pkg = null;
-    for (const el of items.slice(first)) {
+    for (const el of items) {
       if (el.matches(GROUP_HEAD)) { grp = wrap('pgrp', [wrap('pghead', [el])]); section.append(grp); pkg = null; continue; }
       // rows that belong to the group above: its layers, their inner layers, its kind chips, "nothing in here yet"
       if (grp && (el.matches('.prow, .pimg, .ptypes[data-types]') || (el.matches('.pnote') && !el.id))) {
@@ -780,15 +803,27 @@ function nestPanel(panel) {
       grp = null; pkg = null; section.append(el);
     }
   }
-  measurePanel(panel);
 }
-/** How far down each sticky part sits: under the head of its section, and under the row of its group. */
+/**
+ * How far down each sticky part sits: under the top of the list, the head of its section, and the row of its group.
+ * Where the heads together would take more than about half the list's height (a short window, a phone), the parts
+ * that do not fit scroll away as usual, so there is always room to see rows.
+ */
 function measurePanel(panel) {
+  const ptop = panel.querySelector(':scope > .ptop');
+  if (!ptop?.offsetHeight) return;                               // not shown now: measured when it is
+  const box = panel.id === 'panel' ? panel : panel.closest('.sheet-body') || panel, room = box.clientHeight || innerHeight;
+  ptop.classList.toggle('loose', ptop.offsetHeight > room * 0.45);
+  // on a phone the list is a sheet with little room: there the top scrolls away as any section head does
+  const top = getComputedStyle(ptop).position === 'sticky' ? ptop.offsetHeight : 0;
+  panel.style.setProperty('--h1', `${top}px`);
   for (const sec of panel.querySelectorAll(':scope > .psection')) {
-    const head = sec.firstElementChild?.offsetHeight || 0;
-    if (!head) continue;                                         // not shown now: measured when it is
-    sec.style.setProperty('--sh', `${head}px`);
+    const headEl = sec.classList.contains('pfirst') ? null : sec.firstElementChild;
     const row = sec.querySelector(':scope > .pgrp > .pghead')?.offsetHeight || 0;
+    headEl?.classList.remove('loose');
+    let head = headEl?.offsetHeight || 0;
+    if (headEl && top + head + row > room * 0.6) { headEl.classList.add('loose'); head = 0; }
+    sec.style.setProperty('--sh', `${top + head}px`);
     if (row) sec.style.setProperty('--gh', `${row}px`);
   }
 }
@@ -871,6 +906,11 @@ function drawLegend() {
 
 // ---- panel actions --------------------------------------------------------------------------------------------
 
+/** A new search, categories or place to search: ticks on layers that drop out of the list go (see L.ticksAfterSearch). */
+function setSearch(patch) {
+  const s = S(), next = { query: s.query, catFilter: s.catFilter, searchScope: s.searchScope, ...patch };
+  store.set({ ...patch, picked: L.ticksAfterSearch(s.ws, s.picked, next) });
+}
 async function panelAction(e) {
   const t = e.target.closest('[data-act]');
   if (!t || (e.type === 'click' && t.dataset.act === 'i-opacity')) return;
@@ -879,7 +919,7 @@ async function panelAction(e) {
   draw.noteAction(act);
   if (act === 'pick') { const p = new Set(s.picked); p.has(id) ? p.delete(id) : p.add(id); store.set({ picked: p }); }
   else if (act === 'pick-mode') store.set({ picking: !s.picking, picked: s.picking ? new Set() : s.picked });
-  else if (act === 'pick-all') store.set({ picked: new Set([...s.picked, ...L.findFields(ws, s.query, s.catFilter).ids]) });
+  else if (act === 'pick-all') store.set({ picked: new Set([...s.picked, ...L.findFields(ws, s.query, s.catFilter, s.searchScope).ids]) });
   else if (act === 'pick-none') store.set({ picked: new Set() });
   else if (act === 'pick-group') {
     const g = ws.groups.find((x) => x.id === id), found = L.findFields(ws, s.query, s.catFilter), list = found.active ? found.byGroup.get(id) || [] : g?.fields || [];
@@ -911,14 +951,14 @@ async function panelAction(e) {
   else if (act === 'perm-toggle') { const on = !ws.groups.some((g) => g.permanent && g.visible); let next = ws; for (const g of ws.groups) if (g.permanent) next = M.toggleGroup(next, g.id, on); setWs(next); }
   else if (act === 'order') orderSheet(id === 'permanent');
   else if (act === 'i-compact') store.set({ imagesCompact: !s.imagesCompact });
-  else if (act === 'cat-filter') { const c = new Set(s.catFilter); c.has(id) ? c.delete(id) : c.add(id); store.set({ catFilter: c }); }
+  else if (act === 'cat-filter') { const c = new Set(s.catFilter); c.has(id) ? c.delete(id) : c.add(id); setSearch({ catFilter: c }); }
   else if (act === 'cats-manage') categoriesSheet();
   else if (act === 'bulk') bulkSheet([...s.picked].filter((k) => ws.fields[k]));
   else if (act === 'new-perm') { const name = await nameSheet('New group that is not a season', 'Permanent', 'Create'); if (name) setWs(M.addGroup(S().ws, name, undefined, true)); }
   else if (act === 'g-toggle') setWs(M.toggleGroup(ws, id));
   else if (act === 'f-toggle') { const on = !ws.fields[id]?.visible; setWs(on ? showWith(M.toggleField(ws, id, true), id) : M.toggleField(ws, id, false)); }
   else if (act === 't-toggle') setWs(M.toggleType(ws, id, t.dataset.type));
-  else if (act === 'search-scope') store.set({ searchScope: id });
+  else if (act === 'search-scope') setSearch({ searchScope: id });
   else if (act === 'names-toggle') { const on = !S().fieldNames; store.set({ fieldNames: on }); savePref('fieldNames', on); }
   else if (act === 'st-toggle') { const on = t.getAttribute('aria-pressed') !== 'true'; setWs(ws.groups.filter((g) => !g.permanent === (id !== 'permanent')).reduce((w, g) => M.toggleType(w, g.id, t.dataset.type, on), ws)); }
   else if (act === 'g-expand') { const ex = new Set(s.expanded); ex.has(id) ? ex.delete(id) : ex.add(id); store.set({ expanded: ex }); }
@@ -942,8 +982,8 @@ async function panelAction(e) {
   else if (act === 'zone') { const z = await pickZone('Map coordinate system', ws.zone); if (z && z !== ws.zone) { store.set({ shapesVersion: s.shapesVersion + 1 }); setWs({ ...S().ws, zone: z }); } }
 }
 function panelInput(e) {
-  if (e.target.dataset?.act === 'search') { store.set({ query: e.target.value }); return; }
-  if (e.target.dataset?.act === 'search-season') { store.set({ searchScope: e.target.value || 'all' }); return; }
+  if (e.target.dataset?.act === 'search') { setSearch({ query: e.target.value }); return; }
+  if (e.target.dataset?.act === 'search-season') { setSearch({ searchScope: e.target.value || 'all' }); return; }
   const t = e.target.closest('[data-act="i-opacity"]');
   if (t) images.setOpacity(t.dataset.id, Number(t.value));
 }
@@ -1196,7 +1236,7 @@ async function categoriesSheet() {
   const what = await ask(c.name, [{ key: 'rename', label: 'Rename…' }, { key: 'colour', label: 'Change the colour…' }, { key: 'remove', label: 'Remove…', danger: true }]);
   if (what === 'rename') { const name = await nameSheet('Rename the category', c.name); if (name) setWs(L.changeCategory(S().ws, c.id, { name })); }
   else if (what === 'colour') { const colour = await pickColour({ anchor: lastPressed(), title: `Colour of "${c.name}"`, colours: L.CATEGORY_COLOURS, value: c.color, custom: false }); if (colour) setWs(L.changeCategory(S().ws, c.id, { color: colour }), { style: true }); }
-  else if (what === 'remove') { if (await confirmSheet('Remove this category?', `The fields of "${c.name}" stay and go back to the category Plots.`, 'Remove')) { store.set({ catFilter: new Set([...S().catFilter].filter((k) => k !== c.id)) }); setWs(L.removeCategory(S().ws, c.id), { style: true }); } }
+  else if (what === 'remove') { if (await confirmSheet('Remove this category?', `The fields of "${c.name}" stay and go back to the category Plots.`, 'Remove')) { setSearch({ catFilter: new Set([...S().catFilter].filter((k) => k !== c.id)) }); setWs(L.removeCategory(S().ws, c.id), { style: true }); } }
 }
 
 const safeName = (s) => String(s).replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'layers';
@@ -1484,6 +1524,8 @@ async function moveShapes(fieldId, n, rows, copy = false) {
 }
 
 /** One action for all ticked fields. */
+/** Layers that an action from the ticks is done with are no longer ticked, so they do not ride along with the next one. */
+function untick(ids) { const p = new Set(S().picked); for (const id of ids) p.delete(id); store.set({ picked: p }); }
 async function bulkSheet(ids) {
   if (!ids.length) return;
   const n = `${ids.length} field${ids.length === 1 ? '' : 's'}`;
@@ -1496,9 +1538,9 @@ async function bulkSheet(ids) {
   if (key && ['move', 'remove', 'rename'].includes(key)) { const shut = ids.map(protectedName).find(Boolean); if (shut) { tellProtected(shut); return; } }
   if (key === 'export') { closeLayerSheet(); groupsOf.size === 1 ? exporter.open([...groupsOf][0], { fields: ids }) : exporter.open(null, { fields: ids, name: 'Ticked layers' }); }
   else if (key === 'rename') renameManySheet(ids);
-  else if (key === 'category') { const c = await pickCategory(`Category for ${n}`); if (c) setWs(L.setFieldCategory(S().ws, ids, c), { style: true }); }
-  else if (key === 'show' || key === 'hide') setWs(L.setFieldsVisible(ws, ids, key === 'show'));
-  else if (key === 'copy') await copyFieldsAsk(ids, `Copy ${n} to`, groupsOf.size === 1 ? ws.groups.find((g) => g.id === [...groupsOf][0]) : null);
+  else if (key === 'category') { const c = await pickCategory(`Category for ${n}`); if (c) { setWs(L.setFieldCategory(S().ws, ids, c), { style: true }); untick(ids); } }
+  else if (key === 'show' || key === 'hide') { setWs(L.setFieldsVisible(ws, ids, key === 'show')); untick(ids); }
+  else if (key === 'copy') { if (await copyFieldsAsk(ids, `Copy ${n} to`, groupsOf.size === 1 ? ws.groups.find((g) => g.id === [...groupsOf][0]) : null)) untick(ids); }
   else if (key === 'move') {
     const to = await ask(`Move ${n} to`, ws.groups.map((x) => ({ key: x.id, label: x.name, sub: x.permanent ? 'not a season' : '' })));
     const target = S().ws.groups.find((x) => x.id === to);
@@ -1510,6 +1552,7 @@ async function bulkSheet(ids) {
     for (const id of ids) next = M.moveField(next, id, to);
     store.set({ expanded: new Set([...S().expanded, to]) });
     setWs(next, { style: true });
+    untick(ids);
     toast(`Moved ${n} to "${target.name}"${rename ? ` and renamed ${hints.length}` : ''}.`);
   } else if (key === 'remove') {
     const trialsIn = ids.filter((id) => ws.fields[id]?.trial).length;
@@ -2064,8 +2107,8 @@ function scrollToSelected() {
     const row = box.querySelector('.prow.sel');
     if (!row) continue;
     // the heads that stay at the top (of its section, and its season) cover the top of the list
-    const grp = row.closest('.pgrp'), shead = row.closest('.psection')?.firstElementChild;
-    const top = (shead?.offsetHeight || 0), sticky = top + (grp?.firstElementChild?.offsetHeight || 0), b = box.getBoundingClientRect();
+    const grp = row.closest('.pgrp'), sec = row.closest('.psection');
+    const top = sec ? parseFloat(getComputedStyle(sec).getPropertyValue('--sh')) || 0 : 0, sticky = top + (grp?.firstElementChild?.offsetHeight || 0), b = box.getBoundingClientRect();
     if (grp) box.scrollTop += grp.getBoundingClientRect().top - b.top - top;
     const r = row.getBoundingClientRect();
     if (r.bottom > b.bottom || r.top < b.top + sticky) box.scrollTop += r.top - b.top - sticky - Math.max(0, (b.height - sticky) / 3);
