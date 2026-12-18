@@ -477,13 +477,7 @@ with server() as url, browser() as b:
         P = panel(page, device)
         srow = f'{P} .pimg[data-image="{sid}"]'
         page.wait_for_function(f"""document.querySelector('{srow} .ilevels')?.textContent.includes('%')""", timeout=60000)
-        page.locator(srow).scroll_into_view_if_needed()
-        clear_toasts(page)
-        # zoomed far out, the file is not read for it (too many of its tiles): a hatched outline shows where it lies
-        page.evaluate(f"""(() => {{ const m = window.planner.mapview; m.fit(m.imageExtent('{sid}')); m.map.getView().setResolution(m.map.getView().getResolution() * 2); }})()""")
-        page.wait_for_timeout(800)
-        assert page.evaluate(f"window.planner.mapview.debug().images.find(x => x.id === '{sid}').visible")
-        shot(page, f'{device}-levels-background')
+        # the map answers at once while the work runs (it takes only a few seconds here, so this comes first)
         t0 = page.evaluate("performance.now()")
         page.evaluate("window.planner.mapview.map.getView().setResolution(window.planner.mapview.map.getView().getResolution() * 0.9)")
         page.wait_for_timeout(50)
@@ -494,6 +488,13 @@ with server() as url, browser() as b:
         kept = page.evaluate(STORED)
         assert kept[sid] == ['meta.json'], kept
         assert page.evaluate(f"{IMAGES}.find(r => r.id === '{sid}').status") == 'ready', 'stopping takes the picture off the map'
+        # zoomed far out, the file is not read for it (too many of its tiles): a hatched outline shows where it lies
+        page.locator(srow).scroll_into_view_if_needed()
+        clear_toasts(page)
+        page.evaluate(f"""(() => {{ const m = window.planner.mapview; m.fit(m.imageExtent('{sid}')); m.map.getView().setResolution(m.map.getView().getResolution() * 2); }})()""")
+        page.wait_for_timeout(800)
+        assert page.evaluate(f"window.planner.mapview.debug().images.find(x => x.id === '{sid}').visible")
+        shot(page, f'{device}-levels-background')
         close_sheets(page)
         P = panel(page, device)
         page.click(f'{P} .pimg[data-image="{sid}"] [data-act="i-menu"]')
