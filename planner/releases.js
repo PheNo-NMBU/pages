@@ -7,10 +7,16 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
-  { version: '0.78.0', date: '2026-12-18T14:45:00Z', items: [
+  { version: '0.80.0', date: '2026-12-18T15:00:00Z', items: [
     { text: 'A tick on a layer goes when a search or filter hides it, and ends with the search, so actions reach only the ticked layers you see.', guide: '' },
     { text: 'Layers you moved, copied, hid, showed or gave a category from the ticks are no longer ticked, so they do not ride along next time.', guide: '' },
     { text: 'The top of the layer list, with the search and the seasons heading, never scrolls away; the next sections stack under it.', guide: '' },
+  ] },
+  { version: '0.79.0', date: '2026-12-18T14:45:00Z', items: [
+    { text: 'My images, Manage: each orthomosaic with where it is, whether it is in the sync folder, optimized and has a light version.', guide: '' },
+    { text: 'Manage fixes what is missing in one tap: make small levels, add to the sync folder, choose the file, for one or for all.', guide: '' },
+    { text: 'Manage also holds the choice between Full quality and Light for this browser.', guide: '' },
+    { text: 'Fixed: a removed ortho no longer comes back from the sync folder, and one file is no longer listed twice. Manage shows doubles.', guide: '' },
   ] },
   { version: '0.77.0', date: '2026-12-18T14:40:00Z', items: [
     { text: 'The history of changes reads clearly: what was done, then the full name and the time on a line of their own.', guide: 'tidy' },

@@ -499,13 +499,7 @@ with server() as url, browser() as b:
         P = panel(page, device)
         srow = f'{P} .pimg[data-image="{sid}"]'
         page.wait_for_function(f"""document.querySelector('{srow} .ilevels')?.textContent.includes('%')""", timeout=60000)
-        page.locator(srow).scroll_into_view_if_needed()
-        clear_toasts(page)
-        # zoomed far out, the file is not read for it (too many of its tiles): a hatched outline shows where it lies
-        page.evaluate(f"""(() => {{ const m = window.planner.mapview; m.fit(m.imageExtent('{sid}')); m.map.getView().setResolution(m.map.getView().getResolution() * 2); }})()""")
-        page.wait_for_timeout(800)
-        assert page.evaluate(f"window.planner.mapview.debug().images.find(x => x.id === '{sid}').visible")
-        shot(page, f'{device}-levels-background')
+        # the map answers at once while the work runs (it takes only a few seconds here, so this comes first)
         t0 = page.evaluate("performance.now()")
         page.evaluate("window.planner.mapview.map.getView().setResolution(window.planner.mapview.map.getView().getResolution() * 0.9)")
         page.wait_for_timeout(50)
@@ -516,6 +510,13 @@ with server() as url, browser() as b:
         kept = page.evaluate(STORED)
         assert kept[sid] == ['meta.json'], kept
         assert page.evaluate(f"{IMAGES}.find(r => r.id === '{sid}').status") == 'ready', 'stopping takes the picture off the map'
+        # zoomed far out, the file is not read for it (too many of its tiles): a hatched outline shows where it lies
+        page.locator(srow).scroll_into_view_if_needed()
+        clear_toasts(page)
+        page.evaluate(f"""(() => {{ const m = window.planner.mapview; m.fit(m.imageExtent('{sid}')); m.map.getView().setResolution(m.map.getView().getResolution() * 2); }})()""")
+        page.wait_for_timeout(800)
+        assert page.evaluate(f"window.planner.mapview.debug().images.find(x => x.id === '{sid}').visible")
+        shot(page, f'{device}-levels-background')
         close_sheets(page)
         P = panel(page, device)
         page.click(f'{P} .pimg[data-image="{sid}"] [data-act="i-menu"]')
@@ -890,9 +891,25 @@ with server() as url, browser() as b:
             kept6 = p6.evaluate(STORED)
             assert all(kept6[i] == ['meta.json'] for i in bare), kept6         # nothing made by itself
             assert p6.locator('#panel .ilevels:has-text("Making")').count() == 0
-            # made on asking, in the background
-            p6.click(f'#panel .pimg[data-image="{bare[0]}"] [data-act="i-levels"]')
+            # Manage: every ortho with where it is, how it is shown, synced, optimized and light, and what to do about it
+            p6.click('#i-manage')
+            p6.wait_for_selector('#img-manager .mlist li')
+            row6 = f'#img-manager li[data-image="{bare[0]}"]'
+            t6 = p6.text_content(row6)
+            assert 'Without overviews.tif' in t6 and 'No: shown only when zoomed in' in t6 and 'No: Make small levels makes it' in t6 and 'Full resolution, read from the .tif' in t6, t6
+            assert 'No sync folder open in this browser' in t6 and 'inside backup-' in t6, t6
+            assert len(p6.evaluate(f"{IMAGES}.filter(r => r.status === 'ready')")) == p6.locator('#img-manager .mlist li').count()
+            p6.click('#m-q-light')
+            assert p6.evaluate("localStorage.getItem('planner-quality')") == 'light' and p6.get_attribute('#m-q-light', 'aria-pressed') == 'true'
+            p6.click('#m-q-full')
+            shot(p6, f'{device}-manage-images')
+            # made on asking, in the background; the list says how far it is and then that it is done
+            p6.click(f'{row6} [data-m="m-levels"]')
+            p6.wait_for_selector(f'{row6} [data-m="m-stop"]')
             p6.wait_for_selector('.toast >> text=It now shows when zoomed out as well', timeout=120000)
+            p6.wait_for_function(f"document.querySelector('{row6}').textContent.includes('Small levels made here')")
+            assert 'Yes: made here' in p6.text_content(row6) and p6.locator(f'{row6} [data-m="m-levels"]').count() == 0
+            p6.click('.sheet .sheet-top button')
             assert not p6.evaluate(f"{IMAGES}.find(r => r.id === '{bare[0]}').pending")
             assert len(p6.evaluate(STORED)[bare[0]]) > 1
             shot(p6, f'{device}-restored-not-optimized')
