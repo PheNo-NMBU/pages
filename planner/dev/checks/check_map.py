@@ -1434,7 +1434,10 @@ with server() as url, browser() as b:
         page.click('#bk-share')
         page.wait_for_function("document.querySelector('#bk-status')?.textContent.startsWith('Shared')")
         page.wait_for_selector('#bk-share-again')
-        lying = page.evaluate("(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const out = []; for await (const [n] of d.entries()) out.push(n); return out; })()")
+        LYING = "(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared-test'); const out = []; for await (const [n] of d.entries()) out.push(n); return out; })()"
+        # a save that follows at once may still be writing: the browser's .crswap is its unfinished file, gone when it is done
+        page.wait_for_function(f"{LYING}.then(ns => !ns.some(n => n.endsWith('.crswap')))", timeout=30000)
+        lying = page.evaluate(LYING)
         assert sorted(lying) == ['history', 'planner-backup.json'], lying       # the backup, and its dated copies
         shot(page, f'{device}-shared')
         close_sheets(page)

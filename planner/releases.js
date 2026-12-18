@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.65.0', date: '2026-12-18T08:30:00Z', items: [
+    { text: 'An orthomosaic that is not cloud optimized opens at once: zoom in to see it, read straight from the file.', guide: '' },
+    { text: 'Opening a workspace or a shared folder no longer makes small levels by itself: each such picture offers Make small levels.', guide: '' },
+    { text: 'Small levels are made in the background, one picture at a time, while you keep working on the map.', guide: '' },
+  ] },
   { version: '0.64.0', date: '2026-12-17T23:00:00Z', items: [
     { text: 'Sentinel-2 from Copernicus, free: find the pictures over your fields by date and cloud, and show one date or the clearest of a month.', guide: 'satellite' },
     { text: 'New satellite sources: a cloud-free Sentinel-2 picture of 2025 (no account) and Planet basemaps, with a list of your mosaics.', guide: 'satellite' },

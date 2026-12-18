@@ -447,6 +447,21 @@ export function createMapView(target, cb = {}) {
     background.setVisible(true);
   }
 
+  let hatch = null;
+  /** A see-through hatched square with a dashed edge: where a picture lies that is not drawn at this zoom. */
+  function hatchUrl() {
+    if (hatch) return hatch;
+    const n = 256, cv = document.createElement('canvas');
+    cv.width = cv.height = n;
+    const c = cv.getContext('2d');
+    c.fillStyle = 'rgba(120, 120, 120, 0.18)'; c.fillRect(0, 0, n, n);
+    c.strokeStyle = 'rgba(80, 80, 80, 0.55)'; c.lineWidth = 2;
+    for (let k = -n; k < n; k += 16) { c.beginPath(); c.moveTo(k, n); c.lineTo(k + n, 0); c.stroke(); }
+    c.setLineDash([10, 6]); c.lineWidth = 6; c.strokeStyle = 'rgba(40, 40, 40, 0.8)'; c.strokeRect(0, 0, n, n);
+    hatch = cv.toDataURL('image/png');
+    return hatch;
+  }
+
   function makeImageLayer(rec0, tiles) {
     // a picture that sits a little off was moved by hand: `shift` is that move, in the units of the picture's own system
     const sh = rec0.shift || [0, 0], rec = { ...rec0, geo: { ...rec0.geo, originX: rec0.geo.originX + sh[0], originY: rec0.geo.originY + sh[1] } };
@@ -480,7 +495,16 @@ export function createMapView(target, cb = {}) {
         }, () => { stats.failed++; tile.setState(3); cb.onImageError?.(rec.id); });     // the file can no longer be read
       },
     });
-    const layer = new ol.layer.Tile({ source, extent: null, cacheSize: 128 });
+    let layer = new ol.layer.Tile({ source, extent: null, cacheSize: 128 });
+    if (meta.pending) {
+      // no small levels yet (the file is not cloud optimized and they are not made): the picture is read from the file only
+      // when zoomed in, where a screen needs few of its tiles; further out a hatched outline stands in for it
+      const far = resolutions[0] * (meta.striped ? 2 : 4);
+      layer.setMaxResolution(far);
+      const outline = new ol.layer.Image({ minResolution: far, source: new ol.source.ImageStatic({ url: hatchUrl(), imageExtent: extent, projection: ensureProjection(g.epsg), interpolate: true }) });
+      layer = new ol.layer.Group({ layers: [outline, layer] });
+      layer.set('pending', true);
+    }
     layer.set('extentNative', extent);
     layer.set('epsg', g.epsg);
     layer.set('tiles', tiles);
