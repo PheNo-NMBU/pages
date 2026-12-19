@@ -1,17 +1,22 @@
 name: planner
 on:
   push:
-    paths: ['planner/**', 'mgis2x/**', '.github/workflows/planner.yml']
+    paths: ['planner/**', 'planner-next/**', 'mgis2x/**', '.github/workflows/planner.yml']
   pull_request:
-    paths: ['planner/**', 'mgis2x/**', '.github/workflows/planner.yml']
+    paths: ['planner/**', 'planner-next/**', 'mgis2x/**', '.github/workflows/planner.yml']
 permissions:
   contents: read
 jobs:
   checks:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # planner-next is the test version of the planner, for review before it replaces planner/
+        app: [planner, planner-next]
     defaults:
       run:
-        working-directory: planner
+        working-directory: ${{ matrix.app }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -35,6 +40,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.app }}
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore

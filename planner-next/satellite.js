@@ -1,0 +1,218 @@
+// Satellite imagery as a background of the map. The user chooses a source in Settings and, where the
+// source asks for one, pastes its key. The choice and the key stay in this browser (they are not
+// written to workspace files).
+//
+// A source is {kind: 'xyz' | 'wms', url, layers?, key?, name?, attribution?, maxZoom?}.
+// xyz: a tile address with {z}, {x}, {y} and, if needed, {key} (and {mosaic} for Planet).
+// wms: a WMS address (with {key} if needed) and the name of its layer.
+// Sentinel-2 sources (`dated`) also take which pictures to show: the latest, one date or one month,
+// and the most cloud a picture may have. Their passes over an area are listed through WFS.
+
+export const SAT_ID = 'satellite';
+const S2_ATTRIBUTION = 'Contains modified Copernicus Sentinel data';
+export const SAT_PRESETS = [
+  { id: 'none', name: 'No satellite imagery' },
+  { id: 'esri', setup: ["Nothing is needed to start: choose Esri World Imagery and press Use this.",
+    "For the optional token, make a free account at [location.arcgis.com](https://location.arcgis.com/), sign in and open My portal.",
+    "Go to Content, My content, New item, Developer credentials, API key credentials. Choose Public application.",
+    "Under privileges tick Basemap styles service and Static basemap tiles. Under Referrers put {site}, and choose an expiry date (at most one year).",
+    "Finish, then copy the key from the Generate API key window (it is shown only once) and paste it in ArcGIS access token here."], name: 'Esri World Imagery', kind: 'xyz', optionalKey: 'token', keyName: 'ArcGIS access token (optional)', maxZoom: 19,
+    attribution: 'Sources: Esri, Vantor, Earthstar Geographics, and the GIS User Community',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    help: 'Sharp aerial and satellite pictures, often a few years old and not dated. Works without a key; Esri asks for an access token from a free ArcGIS Location Platform account (2 million tiles a month free). Limit the token to this site.' },
+  { id: 'maptiler', setup: ["Make a free account at [cloud.maptiler.com](https://cloud.maptiler.com/). The free plan is for non-commercial use.",
+    "Open [API keys](https://cloud.maptiler.com/account/keys/) in the account and press New key (or Edit on the key that is there).",
+    "Under Allowed HTTP origins put {site} only, and save. A copied key then works nowhere else.",
+    "Copy the key and paste it in Key here, then press Use this."], name: 'MapTiler Satellite', kind: 'xyz', needsKey: true, maxZoom: 20, attribution: '© MapTiler © Vantor',
+    url: 'https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key={key}',
+    help: 'Needs a key from a MapTiler account (the free plan is for non-commercial use). In the account, set the key\'s allowed origins to this site only, so a copied key is of no use elsewhere.' },
+  { id: 'eox', setup: ["Nothing to set up: choose it and press Use this.",
+    "It is free for non-commercial use. For commercial use buy a licence from [EOX](https://cloudless.eox.at/)."], name: 'Sentinel-2 cloudless (EOX)', kind: 'xyz', maxZoom: 15,
+    attribution: 'Sentinel-2 cloudless by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025)',
+    url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg',
+    help: 'One cloud-free 10 m picture of the whole of 2025, no account. Free for non-commercial use (CC BY-NC-SA 4.0); commercial use needs a licence from EOX.' },
+  { id: 'copernicus', setup: ["Open [dataspace.copernicus.eu](https://dataspace.copernicus.eu/), press the person icon at the top right, then REGISTER. Fill in the form, accept the terms, and open the link in the email Copernicus sends. The account is free.",
+    "Open the [Sentinel Hub dashboard](https://shapps.dataspace.copernicus.eu/dashboard/#/configurations) and sign in with the same account. You land in the Configuration Utility.",
+    "Use the configuration that is already there (Simple WMS Instance), or press New configuration, give it a name such as Planner, choose the Full WMS template and save.",
+    "Open the configuration. Its Instance ID, a long code, is shown under its name: copy it and paste it in Instance id here.",
+    "In the configuration's list of layers, copy the name of the true colour layer (for example TRUE-COLOR or 1_TRUE_COLOR) and paste it in Layer here.",
+    "Press Use this. Zoom to your fields and press Find pictures over the map to list the dates. The free account allows about 10 000 tiles a month."], name: 'Copernicus Sentinel-2', kind: 'wms', needsKey: true, dated: true, maxZoom: 16, attribution: S2_ATTRIBUTION,
+    url: 'https://sh.dataspace.copernicus.eu/ogc/wms/{key}', layers: 'TRUE-COLOR', keyName: 'Instance id',
+    wfs: 'https://sh.dataspace.copernicus.eu/ogc/wfs/{key}',
+    help: 'Free 10 m pictures every few days. Make a free account at dataspace.copernicus.eu; in its Configuration Utility make a configuration with a true colour layer. Paste the configuration\'s instance id, and the layer\'s name as Layer. The free account allows about 10 000 tiles a month.' },
+  { id: 'sentinelhub', setup: ["This needs a Planet account with Sentinel Hub (paid; the trial stops after 30 days). For the free service choose Copernicus Sentinel-2 instead.",
+    "Open the [Sentinel Hub dashboard](https://apps.sentinel-hub.com/dashboard/#/configurations) and sign in with the Planet account.",
+    "Press New configuration (or open one), copy its Instance ID into Instance id here, and the name of its true colour layer into Layer.",
+    "Press Use this."], name: 'Sentinel Hub by Planet (paid)', kind: 'wms', needsKey: true, dated: true, maxZoom: 16, attribution: S2_ATTRIBUTION,
+    url: 'https://services.sentinel-hub.com/ogc/wms/{key}', layers: 'TRUE-COLOR', keyName: 'Instance id',
+    wfs: 'https://services.sentinel-hub.com/ogc/wfs/{key}',
+    help: 'The same Sentinel-2 pictures from Planet\'s own Sentinel Hub, for a paid Planet account (its trial stops after 30 days). For the free service choose Copernicus Sentinel-2.' },
+  { id: 'planet', setup: ["You need a Planet account that includes basemaps (from Planet, or through your institute).",
+    "Sign in at [planet.com/account](https://www.planet.com/account/), open My Settings in the left menu, press the eye button under API Key and copy the key. On the Planet Insights Platform it is under [Settings, User Settings](https://insights.planet.com/account/#/).",
+    "Paste it in Planet API key here and press List my mosaics, then pick a mosaic.",
+    "If the list cannot be read, open [Planet Explorer](https://www.planet.com/explorer/), go to Basemaps, and type the mosaic's name (such as global_monthly_2026_10_mosaic) in Mosaic.",
+    "Press Use this. Keep the key to yourself: it opens your whole Planet account and cannot be limited to this site."], name: 'Planet basemap', kind: 'xyz', needsKey: true, needsMosaic: true, maxZoom: 18, attribution: 'Imagery © Planet Labs PBC',
+    url: 'https://tiles.planet.com/basemaps/v1/planet-tiles/{mosaic}/gmap/{z}/{x}/{y}.png?api_key={key}', keyName: 'Planet API key',
+    help: 'Monthly or quarterly mosaics from your Planet account. Paste your API key, then list your mosaics and pick one. The key opens your whole Planet account and cannot be limited to this site: use it only on your own device.' },
+  { id: 'custom_xyz', setup: ["Paste the tile address of the service, with {z}, {x} and {y} where the zoom, column and row go.",
+    "If the service needs a key, write {key} in the address where the key goes and paste the key in Key.",
+    "Addresses copied from Google Maps or Bing are refused: their terms do not allow this use."], name: 'Another tile address', kind: 'xyz', custom: true, help: 'An address with {z}, {x} and {y}; put {key} where the key goes.' },
+  { id: 'custom_wms', setup: ["Paste the address of the WMS service and the name of the layer to show.",
+    "If the service needs a key in its address, write {key} there and paste the key in Key."], name: 'Another WMS service', kind: 'wms', custom: true, help: 'The address of the service and the name of its layer; put {key} where the key goes.' },
+];
+export const EMPTY_SATELLITE = { preset: 'none', key: '', url: '', layers: '', name: '', mosaic: '', when: 'latest', date: '', month: '', cloud: 30 };
+export const WHEN_CHOICES = [{ key: 'latest', label: 'Latest' }, { key: 'date', label: 'One date' }, { key: 'month', label: 'Clearest of a month' }];
+
+/** Addresses that are taken from the Google or Bing apps without their own keys and terms. */
+const NOT_ALLOWED = [
+  [/(^|\.)google\.[a-z.]+\/(vt|kh)\b|\/\/(mt|khm|khms)\d*\.google/i, 'Google\'s own tile addresses may not be used outside Google\'s maps (Google Maps Platform terms), and Google gives no satellite tiles to projects in Norway. Choose another source.'],
+  [/virtualearth\.net|tiles\.bing\.com/i, 'Bing\'s tile addresses need a Bing Maps key, and free Bing keys ended in June 2025. Choose another source.'],
+];
+
+const presetOf = (pref) => SAT_PRESETS.find((x) => x.id === pref?.preset);
+const pad = (n) => String(n).padStart(2, '0');
+
+/** What is wrong with a choice, in words for the user; '' when it can be used (or is "none"). */
+export function satelliteProblem(pref) {
+  const p = presetOf(pref);
+  if (!p) return 'Choose a source.';
+  if (p.id === 'none') return '';
+  const url = String((p.custom ? pref.url : p.url) || '').trim(), key = String(pref.key || '').trim();
+  if (!url) return 'Paste the address of the source.';
+  if (/^http:\/\//i.test(url)) return 'The address must start with https://, not http://';
+  if (!/^https:\/\//i.test(url)) return 'The address must start with https://';
+  for (const [re, why] of NOT_ALLOWED) if (re.test(url)) return why;
+  if (/[<>]/.test(url)) return 'Replace the part in < > (for example <mosaic name>) with the real name, without the < >.';
+  if (/\s/.test(url)) return 'The address has a space in it. Remove it, or replace the words that are not part of the address.';
+  if (!/^https:\/\/[^/]+/i.test(url)) return 'The address needs a site name after https://';
+  if (p.kind === 'xyz' && !['{z}', '{x}', '{y}'].every((t) => url.includes(t))) return 'A tile address needs {z}, {x} and {y}.';
+  if (p.kind === 'wms' && !String((p.custom ? pref.layers : pref.layers || p.layers) || '').trim()) return 'Give the name of the layer.';
+  if (url.includes('{key}') && !key) return `${p.keyName || 'A key'} is needed for this source.`;
+  if (/[\s{}<>"]/.test(key)) return 'The key has a character that cannot be in an address.';
+  if (p.needsMosaic) {
+    const m = String(pref.mosaic || '').trim();
+    if (!m) return 'Choose a mosaic (List my mosaics), or type its name.';
+    if (!/^[\w.-]+$/.test(m)) return 'A mosaic name has only letters, digits, _ . and -';
+  }
+  if (p.dated) {
+    const when = pref.when || 'latest';
+    if (when === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(String(pref.date || ''))) return 'Choose the date of the pictures.';
+    if (when === 'month' && !/^\d{4}-\d{2}$/.test(String(pref.month || ''))) return 'Choose the month.';
+  }
+  return '';
+}
+
+/** Most cloud a Sentinel-2 picture may have, 0 to 100 (default 30). */
+export function cloudLimit(pref) {
+  const n = Number(pref?.cloud);
+  return Number.isFinite(n) && pref?.cloud !== '' ? Math.max(0, Math.min(100, Math.round(n))) : 30;
+}
+
+/** The WMS parameters that pick which Sentinel-2 pictures are shown. */
+export function sentinelParams(pref) {
+  const out = { MAXCC: String(cloudLimit(pref)) }, when = pref?.when || 'latest';
+  if (when === 'date' && pref.date) out.TIME = `${pref.date}T00:00:00Z/${pref.date}T23:59:59Z`;
+  else if (when === 'month' && pref.month) {
+    const [y, m] = pref.month.split('-').map(Number), last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    out.TIME = `${pref.month}-01T00:00:00Z/${pref.month}-${pad(last)}T23:59:59Z`;
+    out.PRIORITY = 'leastCC';
+  } else out.PRIORITY = 'mostRecent';
+  return out;
+}
+
+/** A short name for the pictures shown, for the list of backgrounds. */
+function whenLabel(pref) {
+  const when = pref.when || 'latest';
+  if (when === 'date') return pref.date;
+  if (when === 'month') return pref.month;
+  return 'latest';
+}
+
+/**
+ * The background entry for a choice, or null when there is none or it cannot be used.
+ * @returns {{id, name, url, maxZoom, attribution, wms?: {layers: string, params?: object}} | null}
+ */
+export function satelliteBackground(pref) {
+  const p = presetOf(pref);
+  if (!p || p.id === 'none' || satelliteProblem(pref)) return null;
+  const key = String(pref.key || '').trim();
+  let url = (p.custom ? pref.url : p.url).trim().replaceAll('{key}', encodeURIComponent(key))
+    .replaceAll('{mosaic}', encodeURIComponent(String(pref.mosaic || '').trim()));
+  if (p.optionalKey && key) url += `${url.includes('?') ? '&' : '?'}${p.optionalKey}=${encodeURIComponent(key)}`;
+  let name = (pref.name || '').trim() || (p.custom ? 'Satellite' : p.name);
+  if (p.dated && !(pref.name || '').trim()) name = `Sentinel-2, ${whenLabel(pref)}`;
+  if (p.needsMosaic && !(pref.name || '').trim()) name = `Planet, ${String(pref.mosaic).trim()}`;
+  const out = { id: SAT_ID, name, url, maxZoom: p.maxZoom || 19, attribution: p.attribution || '' };
+  if (p.kind === 'wms') out.wms = { layers: String(pref.layers || p.layers).trim(), ...(p.dated ? { params: sentinelParams(pref) } : {}) };
+  return out;
+}
+
+/** The background list with the satellite source at its end (or without it). */
+export function withSatellite(backgrounds, pref) {
+  const rest = backgrounds.filter((b) => b.id !== SAT_ID), sat = satelliteBackground(pref);
+  return sat ? [...rest, sat] : rest;
+}
+
+// ---- Sentinel-2 passes over an area --------------------------------------------------------------------------------
+
+/**
+ * The WFS address that lists Sentinel-2 L2A pictures over `bbox` (web mercator, [minX, minY, maxX, maxY])
+ * taken between `from` and `to` (YYYY-MM-DD), 100 at a time from `offset`. Null when the source has no list.
+ */
+export function passesUrl(pref, bbox, from, to, offset = 0) {
+  const p = presetOf(pref), key = String(pref?.key || '').trim();
+  if (!p?.wfs || !key) return null;
+  const q = new URLSearchParams({ SERVICE: 'WFS', REQUEST: 'GetFeature', TYPENAMES: 'DSS2', OUTPUTFORMAT: 'application/json',
+    SRSNAME: 'EPSG:3857', BBOX: bbox.map((v) => Math.round(v)).join(','), TIME: `${from}T00:00:00Z/${to}T23:59:59Z`,
+    MAXCC: String(cloudLimit(pref)), MAXFEATURES: '100', FEATURE_OFFSET: String(offset) });
+  return `${p.wfs.replace('{key}', encodeURIComponent(key))}?${q}`;
+}
+
+/** The passes in WFS answers: one per date, with the least cloud of that date's pictures, newest first. */
+export function passesFrom(features) {
+  const byDate = new Map();
+  for (const f of features || []) {
+    const pr = f?.properties || {}, date = String(pr.date || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const cloud = Number.isFinite(Number(pr.cloudCoverPercentage)) ? Number(pr.cloudCoverPercentage) : null;
+    const was = byDate.get(date);
+    if (!was || (cloud != null && (was.cloud == null || cloud < was.cloud))) byDate.set(date, { date, cloud, time: pr.time || '' });
+  }
+  return [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/** The passes grouped by month, newest month first: [{month: 'YYYY-MM', passes, clearest}]. */
+export function passesByMonth(passes) {
+  const out = new Map();
+  for (const p of passes) {
+    const m = p.date.slice(0, 7), g = out.get(m) || { month: m, passes: [] };
+    g.passes.push(p);
+    out.set(m, g);
+  }
+  return [...out.values()].map((g) => ({ ...g, clearest: g.passes.reduce((a, b) => ((b.cloud ?? 101) < (a.cloud ?? 101) ? b : a)) }));
+}
+
+// ---- Planet mosaics ------------------------------------------------------------------------------------------------
+
+/** The Planet Basemaps API address that lists the mosaics a key may use. */
+export const planetMosaicsUrl = (key, next = '') => next || `https://api.planet.com/basemaps/v1/mosaics?_page_size=250&api_key=${encodeURIComponent(String(key).trim())}`;
+
+/** Mosaic names in one answer of the Basemaps API, newest first, and the address of the next page. */
+export function planetMosaics(json) {
+  const list = (json?.mosaics || []).map((m) => ({ name: m.name, from: (m.first_acquired || '').slice(0, 10), to: (m.last_acquired || '').slice(0, 10) }))
+    .filter((m) => typeof m.name === 'string' && m.name);
+  list.sort((a, b) => b.to.localeCompare(a.to) || a.name.localeCompare(b.name));
+  return { list, next: json?._links?._next || '' };
+}
+
+/**
+ * One setup step in parts for the page: plain text and links written as [label](https://…).
+ * `{site}` stands for this site's address. @returns {({text: string}|{label: string, href: string})[]}
+ */
+export function stepParts(step, site = '') {
+  const out = [], re = /\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, s = String(step).replaceAll('{site}', site || 'the address of this site');
+  let last = 0, m;
+  while ((m = re.exec(s))) { if (m.index > last) out.push({ text: s.slice(last, m.index) }); out.push({ label: m[1], href: m[2] }); last = re.lastIndex; }
+  if (last < s.length) out.push({ text: s.slice(last) });
+  return out;
+}
