@@ -7,7 +7,7 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
-  { version: '0.91.0', date: '2026-12-20T05:00:00Z', items: [
+  { version: '0.92.0', date: '2026-12-20T22:00:00Z', items: [
     { text: 'Manage orthomosaics has Remove all doubles: one file listed twice keeps the entry that works and drops the other.', guide: '' },
     { text: 'A file listed twice by an older version is tidied by itself when the copy in the sync folder is on the map.', guide: '' },
   ] },
