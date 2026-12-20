@@ -8,6 +8,7 @@ import { loadPref, savePref } from '../../mgis2x/ui/store.js';
 import * as O from '../orthonames.js';
 import { svgIcon } from './menuicons.js';
 import * as PV from '../preview.js';
+import { findDoubles, safeDoubles } from '../orthodoubles.js';
 import { epsgInfo } from '../../mgis2x/utm.js';
 import { TiffError, openTiff } from '../tiff.js';
 import { fileReader } from '../blocks.js';
@@ -113,6 +114,20 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     const set = new Set(ids);
     for (const id of set) { stopLevels(id); hide(id); await removeImage(id); }
     store.set({ images: S().images.filter((x) => !set.has(x.id)) });
+  }
+
+  /**
+   * One file listed twice (picked by hand and read again from the sync folder, by a version before 0.72): one entry stays,
+   * the others leave the list. The files are not touched, and nothing is kept away from later restores.
+   * `safe`: only where the entry that stays is on the map and none that goes is (done by itself after a restore).
+   * @returns how many entries left the list
+   */
+  async function tidyDoubles({ safe = false } = {}) {
+    const all = findDoubles(S().images, inFolder), list = safe ? safeDoubles(all) : all;
+    for (const d of list) if (Object.keys(d.carry).length) await setImage(d.keep.id, d.carry);
+    const ids = list.flatMap((d) => d.drop.map((r) => r.id));
+    if (ids.length) await drop(ids);
+    return ids.length;
   }
 
   const addFiles = (files, forId = null) => add(files.map((file) => ({ file })), forId);
@@ -750,7 +765,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
         : r.inFile ? { ok: null, text: 'In the file itself: Light shows a preview of it' }
           : r.pending ? { ok: false, text: 'No: Make small levels makes it' } : { ok: true, text: 'Not needed: a small picture' };
     const acts = [];
-    const twin = S().images.find((x) => x.id !== r.id && x.size === r.size && String(x.name).toLowerCase() === String(r.name).toLowerCase());
+    const twin = S().images.find((x) => x.id !== r.id && !x.preview && !r.preview && x.size === r.size && String(x.name).toLowerCase() === String(r.name).toLowerCase());
     if (twin) acts.push(['m-drop', 'Remove this entry']);
     if (r.status === 'missing' && !r.preview) acts.push(['m-file', r.light ? 'Use full quality…' : 'Choose the file…']);
     if (r.status === 'locked') acts.push(['m-allow', 'Allow']);
@@ -773,19 +788,29 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       const lacking = list.filter((r) => needsLevels(r) && !levelJobs.has(r.id));
       const unsynced = list.filter((r) => inFolder(r) === false && !r.preview && (files.has(r.id) || r.kept));
       const notHere = list.filter((r) => r.status !== 'ready');
+      const doubles = findDoubles(list, inFolder), extra = doubles.reduce((a, d) => a + d.drop.length, 0);
       const chip = (k, label, title) => h('button', { class: `chip${q === k ? ' on' : ''}`, id: `m-q-${k}`, 'aria-pressed': String(q === k), title, onclick: () => { localStorage.setItem(QUALITY_KEY, k); paint(); } }, label);
-      body.replaceChildren(
+      body.replaceChildren(...[     // a part that is not needed is null, which replaceChildren would write as text
         h('p', { class: 'muted' }, `${list.length} orthomosaic${list.length === 1 ? '' : 's'}: ${list.length - notHere.length} on the map here${folder ? `, ${list.filter((r) => inFolder(r) === true).length} in the sync folder` : ''}, ${list.filter((r) => r.pending).length} not optimized. Your .tif files are only read, never changed.`),
         h('div', { class: 'mview' }, h('div', { class: 'mlabel' }, 'How this browser shows the orthomosaics of a workspace or sync folder'),
           h('div', { class: 'row' }, chip('full', 'Full quality', 'Read each .tif at full resolution'), chip('light', 'Light', 'Half resolution and less, from the light versions; the .tif files are not opened')),
           h('p', { class: 'muted' }, q === 'light' ? 'Light: the next time a workspace or the sync folder is opened, orthomosaics come from their light versions and the .tif files are not opened, so OneDrive can keep them online only. One that has no light version yet is shown in full.' : 'Full quality: each .tif is read, at full resolution. Light uses less of this computer and works with files that OneDrive keeps online only.')),
+        doubles.length ? h('div', { class: 'mdoubles', id: 'm-doubles' },
+          h('p', { class: 'note warn' }, `${doubles.length === 1 ? `${doubles[0].keep.name} is` : `${doubles.length} orthomosaics are`} listed twice: the same file, once as a file you chose and once read from another place. One entry of each is enough.`),
+          h('button', { class: 'btn small primary', id: 'm-doubles-all', onclick: async () => {
+            const what = doubles.length === 1 ? `the second entry of ${doubles[0].keep.name}` : `${extra} second entries`;
+            if (!(await confirmSheet('Remove all doubles?', `${what[0].toUpperCase()}${what.slice(1)} leave${extra === 1 ? 's' : ''} the list. Of each file the entry that works best stays: the one on the map, read from the sync folder where it can be. Your files are not touched.`, 'Remove doubles'))) return;
+            const n = await tidyDoubles();
+            toast(`${n} double${n === 1 ? '' : 's'} removed. Each orthomosaic is listed once.`, '', false, 'doubles');
+            paint();
+          } }, `Remove all doubles (${extra})`)) : null,
         lacking.length || unsynced.length ? h('div', { class: 'row mall' },
           lacking.length ? h('button', { class: 'btn small', id: 'm-levels-all', onclick: () => { for (const r of lacking) makeLevels(r.id, { quietStart: true }); refresh(); paint(); } }, `Make small levels for ${lacking.length === 1 ? lacking[0].name : `all ${lacking.length}`}`) : null,
           unsynced.length ? h('button', { class: 'btn small', id: 'm-folder-all', onclick: async () => { for (const r of unsynced) await folder?.add(r.id); paint(); } }, `Add ${unsynced.length === 1 ? unsynced[0].name : `all ${unsynced.length}`} to the sync folder`) : null) : null,
         h('ul', { class: 'mlist' }, ...facts.map(([r, f]) => h('li', { 'data-image': r.id },
           h('div', { class: 'mname' }, r.name),
           h('div', { class: 'mfacts' }, line('Where', { ok: null, text: f.where }), line('Shown', f.shown), line('In the sync folder', f.synced), line('Optimized', f.optimized), line('Light version', f.light), line('Double', f.double)),
-          f.acts.length ? h('div', { class: 'row' }, ...f.acts.map(([act, label]) => h('button', { class: 'btn small', 'data-m': act, onclick: () => run(act, r.id) }, label))) : null))));
+          f.acts.length ? h('div', { class: 'row' }, ...f.acts.map(([act, label]) => h('button', { class: 'btn small', 'data-m': act, onclick: () => run(act, r.id) }, label))) : null)))].filter(Boolean));
     }
     async function run(act, id) {
       if (act === 'm-levels') await makeLevels(id);
@@ -887,5 +912,5 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     await setOrder(list);
   }
 
-  return { allow, setFolder, inFolder, topAt, describe, footprint, groupsNow, whereText, addLight, keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, manage, drop, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
+  return { allow, setFolder, inFolder, topAt, describe, footprint, groupsNow, whereText, addLight, keptLevels, offerLevels, tiles, lost, panelHtml, action, setOpacity, pick, add, addFiles, fileOf, restoreSettings, patch, manage, drop, tidyDoubles, makePreview, addPreviews, fromInput, load, bind, keptBytes, move, sort: (key) => setOrder(sortedImages(S().images, key)) };
 }
