@@ -119,12 +119,19 @@ export function intersection([[x1, y1], [x2, y2]], [[x3, y3], [x4, y4]]) {
   return [x1 + k * (x2 - x1), y1 + k * (y2 - y1)];
 }
 
+/** For each corner: the directions of its two edges from it, in degrees from the trial's angle (along the rows, across them). */
+const CORNER_EDGES = { bl: [0, 90], br: [180, 90], tr: [180, 270], tl: [0, 270] };
+
 /**
- * Put a corner where two lines meet, with the rows along line1. The grid is laid into the quarter
- * that holds `toward` (default: the far ends of both lines). When the lines are not at a right
- * angle the grid follows line1 and `skew` says how many degrees line2 is off.
+ * Put a corner where two lines meet. The grid is laid into the quarter that holds `toward` (default: the far ends of
+ * both lines). Without `corner`, the rows run along line1 and the corner is bl or tl, whichever fits. With `corner`,
+ * that corner of the grid goes where the lines meet, and the rows run along whichever of the two lines lets it fit
+ * the quarter (`rowsAlong`: 1 or 2). When the lines are not at a right angle the grid follows the line its rows run
+ * along and `skew` says how many degrees the other is off.
+ * @returns {{trial, corner: string, position: number[], angle: number, skew: number, rowsAlong: number}}
  */
-export function alignToTwoLines(t, line1, line2, toward = null) {
+export function alignToTwoLines(t, line1, line2, toward = null, corner = null) {
+  if (corner) checkCorner(corner);
   const cross = intersection(line1, line2);
   const away = (line) => bearing(cross, line.reduce((far, p) => (Math.hypot(p[0] - cross[0], p[1] - cross[1]) > Math.hypot(far[0] - cross[0], far[1] - cross[1]) ? p : far)));
   let d1 = away(line1), d2 = away(line2);
@@ -135,8 +142,15 @@ export function alignToTwoLines(t, line1, line2, toward = null) {
       if ((span > 0 && rel >= 0 && rel <= span) || (span < 0 && rel >= span && rel <= 0)) { d1 = c1; d2 = c2; }
     }
   }
-  const turn = norm(d2 - d1), angle = norm(d1), corner = turn >= 0 ? 'bl' : 'tl';
-  return { trial: place(t, cross, angle, corner), corner, position: cross, angle, skew: Math.abs(Math.abs(turn) - 90) };
+  const turn = norm(d2 - d1), skew = Math.abs(Math.abs(turn) - 90);
+  if (!corner) {
+    const angle = norm(d1), c = turn >= 0 ? 'bl' : 'tl';
+    return { trial: place(t, cross, angle, c), corner: c, position: cross, angle, skew, rowsAlong: 1 };
+  }
+  // the corner's two edges turn one way or the other; the rows go along the line that makes them turn as the quarter does
+  const [ea, ec] = CORNER_EDGES[corner], ccw = norm(ec - ea) > 0;
+  const rowsAlong = ccw === (turn >= 0) ? 1 : 2, angle = norm((rowsAlong === 1 ? d1 : d2) - ea);
+  return { trial: place(t, cross, angle, corner), corner, position: cross, angle, skew, rowsAlong };
 }
 
 /**

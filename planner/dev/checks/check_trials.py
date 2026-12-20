@@ -169,6 +169,8 @@ with server() as base, browser() as b:
         page.click('#mt-around [data-key="centre"]')
         MIDDLE = "() => { const c = planner.mapview.debug().frame.corners; return [(c.bl[0] + c.tr[0]) / 2, (c.bl[1] + c.tr[1]) / 2]; }"
         c0 = page.evaluate(MIDDLE)
+        ta = page.evaluate("planner.mapview.debug().frame.turnAt")
+        assert ta and abs(ta[0] - c0[0]) < 0.01 and abs(ta[1] - c0[1]) < 0.01, ('the point it turns around shows on the map', ta, c0)
         page.click('#mt-turnstep [data-key="15"]')
         page.click('#mt-cw')
         page.wait_for_function("([id, b]) => planner.store.get().ws.fields[id].trial.record.bearing_udeg === b", arg=[fid, (before['bearing_udeg'] + 15000000) % 360000000])
@@ -326,7 +328,23 @@ with server() as base, browser() as b:
         page.wait_for_function("([id, n]) => planner.store.get().ws.fields[id].trial.versions.length === n", arg=[fid, v0 + 2])
         r = record(page, fid)
         assert abs(r['origin_e_mm'] / 1000 - g1['a'][0]) < 0.001 and abs(r['origin_n_mm'] / 1000 - g1['a'][1]) < 0.001, 'a corner sits where the lines meet'
+        # the start (row 1, column 1) goes into the corner first; any other corner can be chosen, and it stays where the lines meet
+        page.wait_for_selector('#a2-corner')
+        assert r['corner'] == 'bl' and page.get_attribute('#a2-corner [data-key="bl"]', 'aria-checked') == 'true'
+        page.click('#a2-corner [data-key="tr"]')
+        page.wait_for_function("id => planner.store.get().ws.fields[id].trial.record.corner === 'tr'", arg=fid)
+        r = record(page, fid)
+        assert abs(r['origin_e_mm'] / 1000 - g1['a'][0]) < 0.001 and abs(r['origin_n_mm'] / 1000 - g1['a'][1]) < 0.001, 'the chosen corner sits where the lines meet'
+        assert 'rows run along' in page.inner_text('#a2-note')
         page.wait_for_timeout(300)
+        shot(page, f'trial-two-lines-{device}')
+        page.click('#a2-corner [data-key="bl"]')
+        page.wait_for_function("id => planner.store.get().ws.fields[id].trial.record.corner === 'bl'", arg=fid)
+        page.click('#a2-done')
+        page.wait_for_timeout(300)
+        # the frame shows where the tractor starts: the A end of the first AB line, by the row 1, column 1 corner
+        fr = page.evaluate("planner.mapview.debug().frame")
+        assert fr['start'] and abs(fr['start']['a'][0]) < 5 and abs(fr['start']['a'][1]) < 5, fr['start']
         # parallel, in place: the trial only turns, around its anchor corner, until its rows run along the line
         before = record(page, fid)
         page.click('#pos-parallel')
@@ -341,6 +359,17 @@ with server() as base, browser() as b:
         assert r['corner'] == before['corner'] and abs(r['origin_e_mm'] - before['origin_e_mm']) <= 1 and abs(r['origin_n_mm'] - before['origin_n_mm']) <= 1, 'the anchor corner stays where it was'
         page.wait_for_timeout(500)
         assert page.is_visible('#tp-done'), 'the parallel sheet stays open'
+        # the corner that stays put is the one chosen, not always the anchor
+        page.click('#tp-corner [data-key="tr"]')
+        page.wait_for_function("id => planner.store.get().ws.fields[id].trial.record.corner === 'tr'", arg=fid)
+        tr0 = page.evaluate("id => { const r = planner.store.get().ws.fields[id].trial.record; return [r.origin_e_mm, r.origin_n_mm]; }", fid)
+        page.click('#tp-edge [data-key="left"]')
+        page.wait_for_timeout(200)
+        tr1 = page.evaluate("id => { const r = planner.store.get().ws.fields[id].trial.record; return [r.origin_e_mm, r.origin_n_mm, r.corner]; }", fid)
+        assert tr1[2] == 'tr' and abs(tr1[0] - tr0[0]) <= 1 and abs(tr1[1] - tr0[1]) <= 1, 'the chosen corner stays put'
+        page.click('#tp-edge [data-key="bottom"]')
+        page.click('#tp-corner [data-key="bl"]')
+        page.wait_for_function("id => planner.store.get().ws.fields[id].trial.record.corner === 'bl'", arg=fid)
         shot(page, f'trial-parallel-{device}')
         page.click('#tp-done')
         page.locator('.sheet.side [aria-label="Close"]').click()

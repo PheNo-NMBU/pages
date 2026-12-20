@@ -122,3 +122,29 @@ test('design files: written, read back, and other files refused', () => {
   for (const bad of ['', '{}', '{"schema":"pheno-planner-workspace"}', '{"schema":"trial-design","version":1,"designs":[]}']) assert.throws(() => D.parseDesigns(bad), D.TrialError);
   assert.throws(() => D.parseDesigns('{"schema":"trial-design","version":2,"designs":[]}'), /newer version/);
 });
+
+test('into the corner of two lines: any corner of the trial goes where they meet, inside the same quarter', () => {
+  const base = D.build(STARTER_DESIGNS[3].pattern, [0, 0], {}, { now: NOW });
+  // a skew corner of a field, rows of either line; the trial must lie in the quarter towards `toward`
+  for (const [l1, l2, toward] of [
+    [[[0, 0], [10, 0]], [[0, 0], [0, 10]], [5, 5]],
+    [[[0, 0], [10, 0]], [[0, 0], [0, 10]], [5, -5]],
+    [[[100, 50], [130, 70]], [[100, 50], [80, 80]], [100, 80]],
+  ]) {
+    for (const corner of P.CORNERS) {
+      const fit = P.alignToTwoLines(base, l1, l2, toward, corner), c = P.corners(fit.trial);
+      assert.equal(fit.corner, corner);
+      assert.ok(Math.hypot(c[corner][0] - fit.position[0], c[corner][1] - fit.position[1]) < 1e-6, `${corner} sits where the lines meet`);
+      // the middle of the trial lies in the quarter between the two rays that hold `toward`
+      const mid = [(c.bl[0] + c.tr[0]) / 2, (c.bl[1] + c.tr[1]) / 2], cross = P.intersection(l1, l2);
+      const side = (line, p) => Math.sign((line[1][0] - line[0][0]) * (p[1] - cross[1]) - (line[1][1] - line[0][1]) * (p[0] - cross[0]));
+      assert.equal(side(l1, mid), side(l1, toward), `${corner}: same side of the first line`);
+      assert.equal(side(l2, mid), side(l2, toward), `${corner}: same side of the second line`);
+      // the rows follow one of the two lines
+      const rows = P.bearing(c.bl, c.br), along = P.bearing(...(fit.rowsAlong === 1 ? l1 : l2));
+      assert.ok(Math.abs(Math.sin(((rows - along) * Math.PI) / 180)) < 1e-9, `${corner}: rows along line ${fit.rowsAlong}`);
+    }
+  }
+  // without a corner, as before: rows along the first line
+  assert.equal(P.alignToTwoLines(base, [[0, 0], [10, 0]], [[0, 0], [0, 10]], [5, 5]).corner, 'bl');
+});

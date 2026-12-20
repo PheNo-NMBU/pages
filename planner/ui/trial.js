@@ -30,8 +30,9 @@ import { aggpsFiles, wintersteigerFiles } from '../trial/machines.js';
 import { makeZip } from '../../mgis2x/zip.js';
 import { build } from '../trial/design.js';
 
-const ANCHOR_NAMES = { bl: 'bottom left', br: 'bottom right', tr: 'top right', tl: 'top left' };
-const CORNER_NAMES = { bl: 'Bottom left (row 1, column 1)', br: 'Bottom right', tr: 'Top right', tl: 'Top left' };
+// corners by row and column, not by left and right: a turned trial has no left and right of its own
+const ANCHOR_NAMES = { bl: 'row 1, column 1', br: 'row 1, last column', tr: 'last row, last column', tl: 'last row, column 1' };
+const CORNER_NAMES = { bl: 'Row 1, column 1 (start)', br: 'Row 1, last column', tr: 'Last row, last column', tl: 'Last row, column 1' };
 const MY_DESIGNS = 'My designs';
 const SIZE_HELP = 'One number for all, or a sequence that repeats: "8 4" alternates 8 m and 4 m; "3x1.5 6" is three of 1.5 m, then one of 6 m.';
 
@@ -420,12 +421,14 @@ export function setupTrials(app) {
       }
       const name = newTrialName(form.name.trim() || design.pattern.name), zone = S().ws.zone || 25832;
       let made;
-      try { made = T.newTrialField(name, { design, data: plotData, record: T.recordAtCenter(design, zone, mapview.viewCenter()) }); } catch (e) { toast(e.message, 'bad'); return; }
+      // a new trial lies the way the last one placed in this zone does: fields of a farm mostly share a direction
+      const like = T.pastBearings(S().ws, zone)[0];
+      try { made = T.newTrialField(name, { design, data: plotData, record: T.recordAtCenter(design, zone, mapview.viewCenter(), true, like ? like.bearing : 90) }); } catch (e) { toast(e.message, 'bad'); return; }
       sheet.close();
       const to = seasonSel.value !== '+new' && S().ws.groups.some((x) => x.id === seasonSel.value) ? seasonSel.value : null;
       const g = await app.addFieldsToGroup([made], NEW_SEASON, false, to);
       if (!g) return;
-      toast(`"${name}" is on the map in "${g.name}". Drag it into place, or type its position.`);
+      toast(`"${name}" is on the map in "${g.name}"${like ? `, turned like "${like.name}" (${like.bearing}°)` : ''}. Drag it into place, or type its position.`);
       positionSheet(made.field.id, true);
     }
 
@@ -540,7 +543,7 @@ export function setupTrials(app) {
       const typedMove = { along: '', across: '' }, typedTurn = { by: '' };
       const errMove = h('div', { class: 'tb-err', hidden: true, id: 'mt-move-err' }), errTurn = h('div', { class: 'tb-err', hidden: true, id: 'mt-turn-err' });
       const inp = (id, label, obj, key) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', id, disabled: off, placeholder: '0', oninput: (e) => { obj[key] = e.target.value; } }));
-      const pivotChoices = [['corner', `The marked corner (${CORNER_NAMES[corner]})`], ['centre', 'The middle'], ['point', Array.isArray(around) ? 'The point you tapped' : 'A point on the map…']];
+      const pivotChoices = [['corner', 'The pink corner'], ['centre', 'The middle'], ['point', Array.isArray(around) ? 'The point you tapped' : 'A point on the map…']];
       // the Move tab holds the pad, the dial and their steps; the typed moves and turns go to the Exact tab
       const main = h('div', { class: 'mt-box', id: 'mt-box' },
         h('div', { class: 'mt-row' },
@@ -596,20 +599,32 @@ export function setupTrials(app) {
       const hidden = Object.values(f.corners).some((c) => { const p = mapview.map.getPixelFromCoordinate(c); return !p || p[0] < left + 12 || p[0] > m.width - 12 || p[1] < 12 || p[1] > m.height - bottom - 12; });
       if (hidden) zoomTo();
     }
+    /** Where the tractor starts, in the trial's own directions from its row 1, column 1 corner: the A end of the first AB line and a short way towards B. */
+    function startOf(t) {
+      const c = corners(t), u = axesOf(c), rel = (p) => [(p[0] - c.bl[0]) * u.along[0] + (p[1] - c.bl[1]) * u.along[1], (p[0] - c.bl[0]) * u.across[0] + (p[1] - c.bl[1]) * u.across[1]];
+      const line = t.lines?.[0]?.coords;
+      const [A, B] = line && line.length >= 2 ? [line[0], line.at(-1)] : [c.bl, c.tl];
+      const a = rel(A), b = rel(B), k = 0.3;
+      return { a, b: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k] };
+    }
     function showFrame(st) {
       if (!st || st.rec.zone !== mapview.getZone()) { mapview.setFrame(null); return; }
-      try { mapview.setFrame({ fieldId, corners: corners(trialFromRecord(st.tr.design, st.tr.record, { lines: false })), pivot: corner, locked: st.final }); } catch { mapview.setFrame(null); }
+      try {
+        const t = trialFromRecord(st.tr.design, st.tr.record);
+        const turnAt = Array.isArray(around) ? { at: around, text: 'Turns here' } : around === 'centre' ? { at: axesOf(corners(t)).centre, text: 'Turns here' } : null;
+        mapview.setFrame({ fieldId, corners: corners(t), pivot: corner, locked: st.final, start: startOf(t), turnAt });
+      } catch { mapview.setFrame(null); }
     }
     // ---- along lines ----
     const placed = (res, what, merge) => {
       const st = state();
       if (!st || st.final) return;
-      corner = res.corner;
+      corner = res.corner;     // the corner that was placed is the marked one now
       const record = makeRecord({ zone: st.tr.record.zone, corner: res.corner, position: res.position, angle: res.angle, ground: st.tr.record.ground, note: st.tr.record.note });
       if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record }, what, new Date(), merge))) draw();
     };
     async function alignOne() {
-      const line = await app.pickLine('Tap the line the trial should lie along.');
+      const line = await app.pickLine('Tap the line, or the side of a field, the trial should lie along.', { edges: true, except: fieldId });
       const st = state();
       if (!line || !st) return;
       const t0 = trialFromRecord(st.tr.design, st.tr.record, { lines: false }), was = corners(t0);
@@ -637,14 +652,14 @@ export function setupTrials(app) {
       s.el.classList.add('side');
       run(false);
     }
-    /** Turn the trial where it is until an edge runs parallel to a line or a side of a field. */
+    /** Turn the trial where it is until an edge runs parallel to a line or a side of a field, around the marked corner or its middle. */
     async function turnAlong() {
       const line = await app.pickLine('Tap a line, or a side of a field: the trial turns where it is until it runs parallel to it.', { edges: true, except: fieldId });
       const st = state();
       if (!line || !st) return;
       const t0 = trialFromRecord(st.tr.design, st.tr.record, { lines: false });
-      const opt = { edge: 'bottom', pivot: 'corner' };
-      const run = (merge = true) => { try { placed(turnParallel(t0, line, { edge: opt.edge, corner: st.tr.record.corner, pivot: opt.pivot }), 'Turned parallel to a line', merge); } catch (e) { toast(e.message, 'bad'); } };
+      const opt = { edge: 'bottom', pivot: 'corner', corner };
+      const run = (merge = true) => { try { placed(turnParallel(t0, line, { edge: opt.edge, corner: opt.corner, pivot: opt.pivot }), 'Turned parallel to a line', merge); } catch (e) { toast(e.message, 'bad'); } };
       const radio = (label, id, options, key) => {
         const wrap = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label, id });
         const paint = () => wrap.replaceChildren(...options.map(([k, text]) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(opt[key] === k), 'data-key': String(k), onclick: () => { opt[key] = k; paint(); run(); } }, text)));
@@ -652,25 +667,41 @@ export function setupTrials(app) {
         return h('div', { class: 'field' }, h('div', { class: 'lab' }, label), wrap);
       };
       const s = openSheet({ title: 'Parallel, in place', body: [
-        radio('Which edge runs parallel', 'tp-edge', [['bottom', 'The rows (row 1 edge)'], ['left', 'The columns (column 1 edge)']], 'edge'),
-        radio('Turns around', 'tp-pivot', [['corner', `Its anchor corner (${ANCHOR_NAMES[st.tr.record.corner] || st.tr.record.corner})`], ['middle', 'Its middle']], 'pivot'),
-        h('p', { class: 'muted' }, 'The trial only turns; it does not move to the line. Undo brings it back.') ],
+        radio('Which edge runs parallel', 'tp-edge', [['bottom', 'The rows'], ['left', 'The columns']], 'edge'),
+        radio('Turns around', 'tp-pivot', [['corner', 'A corner'], ['middle', 'Its middle']], 'pivot'),
+        radio('The corner that stays put', 'tp-corner', CORNERS.map((c) => [c, CORNER_NAMES[c]]), 'corner'),
+        h('p', { class: 'muted' }, 'The trial only turns; it does not move to the line. The pink corner on the map stays put, and the green Start shows where driving begins. Undo brings it back.') ],
       foot: [h('button', { class: 'btn primary', id: 'tp-done', onclick: () => s.close() }, 'Done')] });
       s.el.classList.add('side');
       run(false);
     }
+    /** Lay the trial into the corner of two lines or field sides, with the corner of the trial the user picks (the start, by default) where they meet. */
     async function alignTwo() {
-      const first = await app.pickLine('Tap the first line: the rows will run along it.');
+      const first = await app.pickLine('Tap the first line, or a side of a field.', { edges: true, except: fieldId });
       if (!first) return;
-      const second = await app.pickLine('Tap the second line: a corner goes where the two meet.');
+      const second = await app.pickLine('Tap the second line or side: a corner of the trial goes where the two meet.', { edges: true, except: fieldId });
       const st = state();
       if (!second || !st) return;
-      try {
-        const t0 = trialFromRecord(st.tr.design, st.tr.record, { lines: false }), c = corners(t0);
-        const res = alignToTwoLines(t0, first, second, [(c.bl[0] + c.tr[0]) / 2, (c.bl[1] + c.tr[1]) / 2]);
-        placed(res, 'Laid into the corner of two lines', false);
-        toast(res.skew > 0.05 ? `The lines are ${res.skew.toFixed(2)}° off a right angle. The trial follows the first line.` : 'The trial is in the corner of the two lines.', res.skew > 0.05 ? 'warn' : '');
-      } catch (e) { toast(e.message, 'bad'); }
+      const t0 = trialFromRecord(st.tr.design, st.tr.record, { lines: false }), c = corners(t0), mid = [(c.bl[0] + c.tr[0]) / 2, (c.bl[1] + c.tr[1]) / 2];
+      const opt = { corner: 'bl' };
+      const note = h('p', { class: 'muted', id: 'a2-note', 'aria-live': 'polite' });
+      const run = (merge = true) => {
+        try {
+          const res = alignToTwoLines(t0, first, second, mid, opt.corner);
+          placed(res, 'Laid into the corner of two lines', merge);
+          note.textContent = `The rows run along the ${res.rowsAlong === 1 ? 'first' : 'second'} line.${res.skew > 0.05 ? ` The lines are ${res.skew.toFixed(2)}° off a right angle, so the trial follows that line.` : ''}`;
+        } catch (e) { toast(e.message, 'bad'); }
+      };
+      const wrap = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Corner of the trial where the lines meet', id: 'a2-corner' });
+      const paint = () => wrap.replaceChildren(...CORNERS.map((k) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(opt.corner === k), 'data-key': k, onclick: () => { opt.corner = k; paint(); run(); } }, CORNER_NAMES[k])));
+      paint();
+      const s = openSheet({ title: 'Into the corner', body: [
+        h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Which corner of the trial goes where the lines meet'), wrap),
+        note,
+        h('p', { class: 'muted' }, 'Row 1, column 1 is where the tractor starts (the green Start on the map). Put it in the corner you can drive in from. Undo brings the trial back.') ],
+      foot: [h('button', { class: 'btn primary', id: 'a2-done', onclick: () => s.close() }, 'Done')] });
+      s.el.classList.add('side');
+      run(false);
     }
 
     const onKey = (e) => {
@@ -686,6 +717,21 @@ export function setupTrials(app) {
       e.preventDefault(); e.stopPropagation();
       if (arrow) moveBy(arrow[0] * step, arrow[1] * step, 'Nudged', true); else turnBy(turn * step, 'Nudged', true);
     };
+    /** The trial as it lies on the map, small: its four corners to tap, the marked one pink, the start green with A. */
+    function cornerDiagram(t, marked, pick) {
+      const c = corners(t), st = startOf(t), u = axesOf(c);
+      const pts = CORNERS.map((k) => [c[k][0], -c[k][1]]), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+      const W = 150, H = 120, pad = 18, k = Math.min((W - 2 * pad) / (Math.max(...xs) - Math.min(...xs) || 1), (H - 2 * pad) / (Math.max(...ys) - Math.min(...ys) || 1));
+      const ox = (W - k * (Math.max(...xs) - Math.min(...xs))) / 2 - k * Math.min(...xs), oy = (H - k * (Math.max(...ys) - Math.min(...ys))) / 2 - k * Math.min(...ys);
+      const P = ([x, y]) => [ox + k * x, oy + k * -y].map((v) => Math.round(v * 10) / 10);
+      const at = ([a, b]) => P([c.bl[0] + u.along[0] * a + u.across[0] * b, c.bl[1] + u.along[1] * a + u.across[1] * b]);
+      const [ax, ay] = at(st.a), [bx, by] = at(st.b);
+      const ring = CORNERS.map((q) => P(c[q]).join(',')).join(' ');
+      const dots = CORNERS.map((q) => { const [x, y] = P(c[q]); return `<g class="cd-corner${q === marked ? ' on' : ''}" data-corner="${q}"><circle cx="${x}" cy="${y}" r="13" class="hit"/><circle cx="${x}" cy="${y}" r="${q === marked ? 8 : 6}" class="dot"/></g>`; }).join('');
+      const el = h('div', { class: 'cornerdiagram', id: 'pos-diagram', title: 'Tap a corner to mark it', html: `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="The trial as it lies on the map; the pink corner is marked, the green A is the start"><text x="${W - 10}" y="14" class="cd-n">N</text><path d="M${W - 13} 22 L${W - 10} 17 L${W - 7} 22" class="cd-narrow"/><polygon points="${ring}" class="cd-shape"/><line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" class="cd-drive"/>${dots}<circle cx="${ax}" cy="${ay}" r="7" class="cd-start"/><text x="${ax}" y="${ay + 3.5}" class="cd-a">A</text></svg>` });
+      el.addEventListener('click', (e) => { const g = e.target.closest?.('[data-corner]'); if (g) pick(g.dataset.corner); });
+      return el;
+    }
     let tab = 'move', showProblems = false, howOpen = !howtoSeen;
     howtoSeen = true;
     const footUndo = h('button', { class: 'btn', id: 'pos-undo', onclick: () => { if (change(fieldId, (ws) => T.undoTrial(ws, fieldId))) draw(); } }, 'Undo');
@@ -705,7 +751,10 @@ export function setupTrials(app) {
         } });
         return h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), el, err);
       };
-      const turn = (by) => h('button', { class: 'btn', 'data-turn': by, disabled: final, onclick: () => turnBy(by) }, `${by > 0 ? '+' : '−'}${Math.abs(by)}°`);
+      const turn = (by) => h('button', { class: 'btn', 'data-turn': by, disabled: final, title: `Turn ${Math.abs(by)}° ${by > 0 ? 'clockwise' : 'anticlockwise'} around the pink corner`, onclick: () => turnBy(by) }, `${Math.abs(by)}°`);
+      const tNow = (() => { try { return trialFromRecord(tr.design, tr.record); } catch { return null; } })();
+      const others = T.pastBearings(S().ws, rec.zone, fieldId);
+      const bearingNow = Math.round(rec.bearing_udeg / 1e5) / 10;
       const undo = T.undoState(f), same = JSON.stringify(tr.record) === JSON.stringify(opened);
       const onMap = rec.zone === mapview.getZone();
       live.hidden = true;
@@ -725,18 +774,28 @@ export function setupTrials(app) {
         pane('move',
           final ? null : h('details', { class: 'howto', id: 'pos-help', open: howOpen, ontoggle: (e) => { howOpen = e.target.open; } }, h('summary', {}, 'How to move it on the map'),
             h('p', { class: 'muted' }, onMap
-              ? 'Drag inside the frame to move the trial, drag a corner to turn it around the marked corner, tap a corner to make it the marked one.'
+              ? 'Drag inside the frame to move the trial. Drag a corner to turn it around the pink corner; tap a corner to make it the pink one. The green Start is where the tractor begins (row 1, column 1).'
               : 'This trial is in another coordinate zone than the map, so it moves by typed numbers only.'),
             onMap && matchMedia('(pointer: fine)').matches ? h('p', { class: 'muted' }, 'Keys: arrows move 1 m, comma and full stop turn 1°; with Alt 0.1, with Shift 10. Escape gives up a drag.') : null),
           box.main),
         pane('exact',
-          h('div', { class: 'field' }, h('div', { class: 'lab' }, 'The numbers are for this corner; turning pivots around it'),
-            h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Corner', id: 'pos-corner' }, CORNERS.map((c) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(c === corner), 'data-key': c, onclick: () => { corner = c; if (around !== 'corner' && !Array.isArray(around)) around = 'corner'; draw(); } }, CORNER_NAMES[c])))),
+          h('div', { class: 'field' }, h('div', { class: 'lab' }, 'The corner the numbers are for, and that stays put when turning'),
+            h('div', { class: 'pos-cornerpick' },
+              tNow ? cornerDiagram(tNow, corner, (c) => { corner = c; if (around !== 'corner' && !Array.isArray(around)) around = 'corner'; draw(); }) : null,
+              h('div', { class: 'seg vertical', role: 'radiogroup', 'aria-label': 'Corner', id: 'pos-corner' }, CORNERS.map((c) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(c === corner), 'data-key': c, onclick: () => { corner = c; if (around !== 'corner' && !Array.isArray(around)) around = 'corner'; draw(); } }, CORNER_NAMES[c]))))),
           h('div', { class: 'tb-grid' },
             field('pos-e', 'East (m)', (rec.origin_e_mm / 1000).toFixed(3), (v) => ({ origin_e_mm: Math.round(v * 1000) }), 'Moved'),
             field('pos-n', 'North (m)', (rec.origin_n_mm / 1000).toFixed(3), (v) => ({ origin_n_mm: Math.round(v * 1000) }), 'Moved'),
             field('pos-bearing', 'Bearing of the rows (°, clockwise from north)', String(Math.round(rec.bearing_udeg / 1e3) / 1e3), (v) => ({ bearing_udeg: ((Math.round(v * 1e6) % 360000000) + 360000000) % 360000000 }), 'Turned')),
-          h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Turn around this corner'), h('div', { class: 'seg', id: 'pos-turn' }, [-90, -10, -1, -0.1, 0.1, 1, 10, 90].map(turn))),
+          h('div', { class: 'field' }, h('div', { class: 'lab' }, `Turn around the pink corner (${ANCHOR_NAMES[corner]})`),
+            h('div', { class: 'turnrows', id: 'pos-turn' },
+              h('div', { class: 'turnrow' }, h('span', { class: 'turnlab' }, '⟲ Anticlockwise'), h('div', { class: 'turnbtns' }, [-90, -10, -1, -0.1].map(turn))),
+              h('div', { class: 'turnrow' }, h('span', { class: 'turnlab' }, '⟳ Clockwise'), h('div', { class: 'turnbtns' }, [0.1, 1, 10, 90].map(turn))))),
+          final ? null : h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Same direction as'),
+            h('div', { class: 'row wrap', id: 'pos-angles' },
+              others.map((o) => h('button', { class: 'chip', 'data-bearing': String(o.bearing), 'aria-pressed': String(Math.abs(o.bearing - bearingNow) < 0.05), title: `Turn to ${o.bearing}° around the pink corner, as "${o.name}" lies`, onclick: () => apply({ bearing_udeg: Math.round(o.bearing * 1e6) % 360000000 }, `Turned like "${o.name}"`) }, `${o.name} · ${o.bearing}°`)),
+              onMap ? h('button', { class: 'btn small', id: 'pos-angle-line', onclick: turnAlong }, 'A line or field side…') : null),
+            others.length ? null : h('p', { class: 'muted' }, 'No other trial is placed yet. A line or the side of a field gives the direction.')),
           box.typed,
           h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Distances are'),
             h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Distances are', id: 'pos-ground' }, [{ key: true, label: 'On the ground' }, { key: false, label: 'In the map grid (as MiniGIS)' }].map((o) =>
@@ -1132,7 +1191,7 @@ export function setupTrials(app) {
     else if (key === 'labels') { app.closeLayerSheet(); labelsSheet(fieldId); }
     else if (key === 'anchor') {
       const c = await ask(`Anchor corner of "${f.name}"`, CORNERS.map((k) => ({ key: k, label: CORNER_NAMES[k], sub: k === f.trial.record.corner ? 'the anchor now' : '' })));
-      if (c && c !== f.trial.record.corner && change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: recordAtCorner(f.trial.design, f.trial.record, c) }, 'Anchor corner'))) toast(`The anchor of "${f.name}" is now its ${ANCHOR_NAMES[c]} corner. The trial did not move.`);
+      if (c && c !== f.trial.record.corner && change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: recordAtCorner(f.trial.design, f.trial.record, c) }, 'Anchor corner'))) toast(`The anchor of "${f.name}" is now its corner at ${ANCHOR_NAMES[c]}. The trial did not move.`);
     }
     else if (key === 'export') exportSheet(fieldId);
     else if (key === 'machine') machineSheet(fieldId);
