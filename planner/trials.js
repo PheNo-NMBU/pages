@@ -3,7 +3,7 @@
 // are worked out from them (trial/record.js). Pure functions; each returns a new workspace.
 
 import { newId, groupOfField } from './model.js';
-import { METHOD, labelProblems, makeRecord, normalizeDesign, pointInPolygon, problemsOf, trialFromRecord, validateRecord } from './trial/record.js';
+import { METHOD, angleOfBearing, labelProblems, makeRecord, normalizeDesign, pointInPolygon, problemsOf, trialFromRecord, validateRecord } from './trial/record.js';
 import { corners } from './trial/place.js';
 import { gcpPoints } from './trial/gcp.js';
 
@@ -231,14 +231,35 @@ export const emptyBin = (ws) => ({ ...ws, bin: [] });
 // ---- where a new trial goes -----------------------------------------------------------------------------
 
 /**
- * A placement record that puts the middle of the trial on `center`, not turned (rows west to east).
+ * A placement record that puts the middle of the trial on `center`, its rows at `bearing` (degrees clockwise from
+ * north; 90, the default, is rows west to east).
  * @param {number} zone EPSG of the map's UTM zone
  */
-export function recordAtCenter(design, zone, center, ground = true) {
-  const draft = makeRecord({ zone, position: [0, 0], angle: 0, ground });
-  const t = trialFromRecord(design, { ...draft, origin_e_mm: Math.round(center[0] * 1000), origin_n_mm: Math.round(center[1] * 1000) }, { lines: false });
-  const c = corners(t);
-  return makeRecord({ zone, position: [center[0] - (c.tr[0] - c.bl[0]) / 2, center[1] - (c.tr[1] - c.bl[1]) / 2], angle: 0, ground });
+export function recordAtCenter(design, zone, center, ground = true, bearing = 90) {
+  const draft = makeRecord({ zone, position: center, angle: angleOfBearing(bearing), ground });
+  const c = corners(trialFromRecord(design, draft, { lines: false }));
+  const mid = [(c.bl[0] + c.tr[0]) / 2, (c.bl[1] + c.tr[1]) / 2];
+  return { ...makeRecord({ zone, position: [c.bl[0] + center[0] - mid[0], c.bl[1] + center[1] - mid[1]], angle: angleOfBearing(bearing), ground }), bearing_udeg: draft.bearing_udeg };
+}
+
+/**
+ * The bearings of the trials placed before, newest first, one entry per bearing (to 0.1°): [{bearing, name, fieldId}].
+ * A new trial starts at the first; the position sheet offers them all. Only trials in `zone` count, as bearings are
+ * grid bearings of a zone.
+ */
+export function pastBearings(ws, zone, except = null, most = 6) {
+  const seen = new Set(), out = [];
+  const list = Object.entries(ws.fields || {}).filter(([id, f]) => id !== except && f.trial?.record && f.trial.record.zone === zone)
+    .map(([id, f]) => ({ id, f, at: f.trial.versions?.at(-1)?.at || f.trial.created || '' }))
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  for (const { id, f } of list) {
+    const bearing = Math.round(f.trial.record.bearing_udeg / 1e5) / 10, key = bearing % 360;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ bearing: key, name: f.name, fieldId: id });
+    if (out.length >= most) break;
+  }
+  return out;
 }
 
 /** Shapes of every trial in a workspace, by field id (used when the app starts or a file is opened). */
