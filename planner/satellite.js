@@ -35,11 +35,11 @@ export const SAT_PRESETS = [
     "Open the [Sentinel Hub dashboard](https://shapps.dataspace.copernicus.eu/dashboard/#/configurations) and sign in with the same account. You land in the Configuration Utility.",
     "Use the configuration that is already there (Simple WMS Instance), or press New configuration, give it a name such as Planner, choose the Full WMS template and save.",
     "Open the configuration. Its Instance ID, a long code, is shown under its name: copy it and paste it in Instance id here.",
-    "In the configuration's list of layers, copy the name of the true colour layer (for example TRUE-COLOR or 1_TRUE_COLOR) and paste it in Layer here.",
+    "Press List my layers here: the planner reads the configuration's layers and picks the true colour one (TRUE_COLOR). You can also pick another, such as NDVI. One layer is enough: every date is fetched from it.",
     "Press Use this. Zoom to your fields and press Find pictures over the map to list the dates. The free account allows about 10 000 tiles a month."], name: 'Copernicus Sentinel-2', kind: 'wms', needsKey: true, dated: true, maxZoom: 16, attribution: S2_ATTRIBUTION,
-    url: 'https://sh.dataspace.copernicus.eu/ogc/wms/{key}', layers: 'TRUE-COLOR', keyName: 'Instance id',
-    wfs: 'https://sh.dataspace.copernicus.eu/ogc/wfs/{key}',
-    help: 'Free 10 m pictures every few days. Make a free account at dataspace.copernicus.eu; in its Configuration Utility make a configuration with a true colour layer. Paste the configuration\'s instance id, and the layer\'s name as Layer. The free account allows about 10 000 tiles a month.' },
+    url: 'https://sh.dataspace.copernicus.eu/ogc/wms/{key}', layers: 'TRUE_COLOR', keyName: 'Instance id',
+    wfs: 'https://sh.dataspace.copernicus.eu/ogc/wfs/{key}', wfsType: 'S2.TILE',
+    help: 'Free 10 m pictures every few days. Make a free account at dataspace.copernicus.eu; in its Configuration Utility make a configuration with a true colour layer. Paste the configuration\'s instance id and press List my layers. The free account allows about 10 000 tiles a month.' },
   { id: 'sentinelhub', setup: ["This needs a Planet account with Sentinel Hub (paid; the trial stops after 30 days). For the free service choose Copernicus Sentinel-2 instead.",
     "Open the [Sentinel Hub dashboard](https://apps.sentinel-hub.com/dashboard/#/configurations) and sign in with the Planet account.",
     "Press New configuration (or open one), copy its Instance ID into Instance id here, and the name of its true colour layer into Layer.",
@@ -159,13 +159,56 @@ export function withSatellite(backgrounds, pref) {
  * The WFS address that lists Sentinel-2 L2A pictures over `bbox` (web mercator, [minX, minY, maxX, maxY])
  * taken between `from` and `to` (YYYY-MM-DD), 100 at a time from `offset`. Null when the source has no list.
  */
-export function passesUrl(pref, bbox, from, to, offset = 0) {
+export function passesUrl(pref, bbox, from, to, offset = 0, type = '') {
   const p = presetOf(pref), key = String(pref?.key || '').trim();
   if (!p?.wfs || !key) return null;
-  const q = new URLSearchParams({ SERVICE: 'WFS', REQUEST: 'GetFeature', TYPENAMES: 'DSS2', OUTPUTFORMAT: 'application/json',
+  const q = new URLSearchParams({ SERVICE: 'WFS', REQUEST: 'GetFeature', TYPENAMES: type || p.wfsType || 'DSS2', OUTPUTFORMAT: 'application/json',
     SRSNAME: 'EPSG:3857', BBOX: bbox.map((v) => Math.round(v)).join(','), TIME: `${from}T00:00:00Z/${to}T23:59:59Z`,
     MAXCC: String(cloudLimit(pref)), MAXFEATURES: '100', FEATURE_OFFSET: String(offset) });
   return `${p.wfs.replace('{key}', encodeURIComponent(key))}?${q}`;
+}
+
+/** The GetCapabilities address of a source's WMS ('wms') or WFS ('wfs'), to read its layers or feature types. Null when there is none. */
+export function capabilitiesUrl(pref, service = 'wms') {
+  const p = presetOf(pref), key = String(pref?.key || '').trim();
+  const base = service === 'wfs' ? p?.wfs : (p?.kind === 'wms' && !p.custom ? p.url : null);
+  if (!base || !key) return null;
+  return `${base.replace('{key}', encodeURIComponent(key))}?SERVICE=${service.toUpperCase()}&REQUEST=GetCapabilities`;
+}
+
+/** The layer names in a WMS GetCapabilities answer, as listed. */
+export function layersFrom(xml) {
+  return [...new Set([...String(xml || '').matchAll(/<Layer\b[^>]*>\s*<Name>([^<]+)<\/Name>/g)].map((m) => m[1].trim()).filter(Boolean))];
+}
+
+/** The feature type names in a WFS GetCapabilities answer. */
+export function featureTypesFrom(xml) {
+  return [...String(xml || '').matchAll(/<(?:wfs:)?FeatureType\b[^>]*>\s*<(?:wfs:)?Name>([^<]+)<\/(?:wfs:)?Name>/g)].map((m) => m[1].trim());
+}
+
+/** The true colour layer among `names` ('' when there is none): TRUE_COLOR, TRUE-COLOR, 1_TRUE_COLOR and the like. */
+export function trueColourLayer(names) {
+  const tc = (names || []).filter((n) => /TRUE[\s_-]?COLOU?R/i.test(n));
+  return tc.find((n) => /^TRUE[_-]COLOU?R$/i.test(n)) || tc.find((n) => !/S1|SAR|L1C/i.test(n)) || tc[0] || '';
+}
+
+/** The words of a Sentinel Hub (OGC) error answer, without the XML around them. */
+export function serviceMessage(text) {
+  const t = String(text || ''), m = t.match(/<!\[CDATA\[([\s\S]*?)\]\]>/) || t.match(/<ServiceException[^>]*>([\s\S]*?)<\/ServiceException>/);
+  return (m ? m[1] : t.startsWith('<') ? '' : t).replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+
+/**
+ * What an error answer to the list of passes means: {none: true} when the area simply has no pictures,
+ * {retryType: true} when the service knows another feature type, otherwise {message} in words for the user.
+ */
+export function passesError(status, text, sourceName = 'The service') {
+  const said = serviceMessage(text);
+  if (/must intersect/i.test(said)) return { none: true };
+  if (/TYPENAMES?=.*not found/i.test(said)) return { retryType: true, message: `${sourceName} does not offer the list of pictures this way (${said})` };
+  if (/invalid instance id|instance.*not found/i.test(said) || status === 401 || status === 403 || (status === 404 && !said))
+    return { message: `${sourceName} did not accept the instance id. Copy the Instance ID again from the configuration in the Sentinel Hub dashboard` };
+  return { message: said ? `${sourceName} answered: ${said}` : `${sourceName} answered ${status}` };
 }
 
 /** The passes in WFS answers: one per date, with the least cloud of that date's pictures, newest first. */

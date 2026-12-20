@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.93.0', date: '2026-12-20T23:30:00Z', items: [
+    { text: 'Copernicus Sentinel-2: Find pictures over the map works again. It asked in a way Copernicus no longer answers.', guide: 'satellite' },
+    { text: 'List my layers reads the layers of your Copernicus configuration and picks the true colour one, so you do not have to look the name up.', guide: 'satellite' },
+    { text: 'When Copernicus refuses, the planner shows what Copernicus said.', guide: 'satellite' },
+  ] },
   { version: '0.92.0', date: '2026-12-20T22:00:00Z', items: [
     { text: 'Manage orthomosaics has Remove all doubles: one file listed twice keeps the entry that works and drops the other.', guide: '' },
     { text: 'A file listed twice by an older version is tidied by itself when the copy in the sync folder is on the map.', guide: '' },

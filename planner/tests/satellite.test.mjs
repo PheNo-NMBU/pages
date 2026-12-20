@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, cloudLimit, passesByMonth, passesFrom, passesUrl, planetMosaics, planetMosaicsUrl, satelliteBackground, satelliteProblem, sentinelParams, stepParts, withSatellite } from '../satellite.js';
+import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, capabilitiesUrl, cloudLimit, featureTypesFrom, layersFrom, passesByMonth, passesError, passesFrom, passesUrl, serviceMessage, trueColourLayer, planetMosaics, planetMosaicsUrl, satelliteBackground, satelliteProblem, sentinelParams, stepParts, withSatellite } from '../satellite.js';
 
 test('a satellite source becomes a background only when it is complete', () => {
   assert.equal(satelliteBackground(EMPTY_SATELLITE), null);
@@ -57,7 +57,7 @@ test('Copernicus Sentinel-2: latest, one date or the clearest of a month, under 
   const base = { preset: 'copernicus', key: 'inst-9', layers: '' };
   const latest = satelliteBackground(base);
   assert.equal(latest.url, 'https://sh.dataspace.copernicus.eu/ogc/wms/inst-9');
-  assert.deepEqual(latest.wms, { layers: 'TRUE-COLOR', params: { MAXCC: '30', PRIORITY: 'mostRecent' } });
+  assert.deepEqual(latest.wms, { layers: 'TRUE_COLOR', params: { MAXCC: '30', PRIORITY: 'mostRecent' } });
   assert.equal(latest.name, 'Sentinel-2, latest');
   assert.match(satelliteProblem({ ...base, when: 'date', date: '' }), /date/);
   const day = satelliteBackground({ ...base, when: 'date', date: '2026-06-14', cloud: '10' });
@@ -70,7 +70,9 @@ test('Copernicus Sentinel-2: latest, one date or the clearest of a month, under 
 test('Sentinel-2 passes are listed through WFS and grouped by date and month', () => {
   const u = new URL(passesUrl({ preset: 'copernicus', key: 'inst-9', cloud: 20 }, [1100000.4, 8300000, 1101000, 8301000], '2025-12-17', '2026-12-17', 100));
   assert.equal(u.origin + u.pathname, 'https://sh.dataspace.copernicus.eu/ogc/wfs/inst-9');
-  assert.equal(u.searchParams.get('TYPENAMES'), 'DSS2');
+  assert.equal(u.searchParams.get('TYPENAMES'), 'S2.TILE', 'Copernicus knows only S2.TILE (DSS2 is "not found")');
+  assert.equal(new URL(passesUrl({ preset: 'sentinelhub', key: 'i' }, [0, 0, 1, 1], 'a', 'b')).searchParams.get('TYPENAMES'), 'DSS2');
+  assert.equal(new URL(passesUrl({ preset: 'copernicus', key: 'i' }, [0, 0, 1, 1], 'a', 'b', 0, 'OTHER')).searchParams.get('TYPENAMES'), 'OTHER');
   assert.equal(u.searchParams.get('BBOX'), '1100000,8300000,1101000,8301000');
   assert.equal(u.searchParams.get('MAXCC'), '20');
   assert.equal(u.searchParams.get('FEATURE_OFFSET'), '100');
@@ -109,4 +111,28 @@ test('every source has setup steps, and their links are https', () => {
   assert.deepEqual(stepParts('Open [the dashboard](https://a.example/x#/y) and put {site} there.', 'https://s.example'),
     [{ text: 'Open ' }, { label: 'the dashboard', href: 'https://a.example/x#/y' }, { text: ' and put https://s.example there.' }]);
   assert.deepEqual(stepParts('No links, {z} stays.'), [{ text: 'No links, {z} stays.' }]);
+});
+
+test('Sentinel Hub answers: layers and feature types are read, errors are told in words', () => {
+  assert.equal(capabilitiesUrl({ preset: 'copernicus', key: ' inst-9 ' }), 'https://sh.dataspace.copernicus.eu/ogc/wms/inst-9?SERVICE=WMS&REQUEST=GetCapabilities');
+  assert.equal(capabilitiesUrl({ preset: 'copernicus', key: 'i' }, 'wfs'), 'https://sh.dataspace.copernicus.eu/ogc/wfs/i?SERVICE=WFS&REQUEST=GetCapabilities');
+  assert.equal(capabilitiesUrl({ preset: 'copernicus', key: '' }), null);
+  assert.equal(capabilitiesUrl({ preset: 'esri' }), null);
+  const caps = '<WMS_Capabilities><Capability><Layer><Title>all</Title><Layer queryable="1"><Name>NDVI</Name><Title>NDVI</Title></Layer>\n<Layer queryable="1">\n <Name>TRUE_COLOR</Name></Layer></Layer></Capability></WMS_Capabilities>';
+  assert.deepEqual(layersFrom(caps), ['NDVI', 'TRUE_COLOR']);
+  assert.deepEqual(featureTypesFrom('<wfs:FeatureTypeList><wfs:FeatureType><wfs:Name>S2.TILE</wfs:Name></wfs:FeatureType></wfs:FeatureTypeList>'), ['S2.TILE']);
+  assert.equal(trueColourLayer(['B04', 'NDVI', 'TRUE_COLOR']), 'TRUE_COLOR');
+  assert.equal(trueColourLayer(['1_TRUE_COLOR', '2_FALSE_COLOR']), '1_TRUE_COLOR');
+  assert.equal(trueColourLayer(['NDVI']), '');
+  // the real answers of sh.dataspace.copernicus.eu, 20 December 2026
+  const bad = "<?xml version='1.0' encoding=\"UTF-8\"?>\n<ServiceExceptionReport>\n\t<ServiceException>\n\t\t<![CDATA[ Invalid instance id: 0000 ]]>\n\t</ServiceException>\n</ServiceExceptionReport>";
+  assert.equal(serviceMessage(bad), 'Invalid instance id: 0000');
+  assert.match(passesError(400, bad, 'Copernicus').message, /^Copernicus did not accept the instance id/);
+  const type = '<ServiceExceptionReport><ServiceException code="InvalidParameterValue"><![CDATA[ TYPENAME=DSS2 not found! ]]></ServiceException></ServiceExceptionReport>';
+  assert.equal(passesError(400, type).retryType, true);
+  assert.doesNotMatch(passesError(400, type).message, /instance id/, 'a wrong request is not blamed on the instance id');
+  const none = '<ServiceExceptionReport><ServiceException code="InvalidParameterValue"><![CDATA[ Parameter GEOMETRY and BBOX and the instance area of interest (if set) must intersect! ]]></ServiceException></ServiceExceptionReport>';
+  assert.deepEqual(passesError(400, none), { none: true });
+  assert.equal(passesError(500, '', 'Copernicus').message, 'Copernicus answered 500');
+  assert.equal(passesError(400, '<x><ServiceException>MAXCC out of range</ServiceException></x>', 'Copernicus').message, 'Copernicus answered: MAXCC out of range');
 });
