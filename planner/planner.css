@@ -633,6 +633,7 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
 .timebar .tb-ticks { position: absolute; left: 8px; right: 8px; bottom: 0; height: 8px; pointer-events: none; }
 .timebar .tb-tick { position: absolute; bottom: 0; width: 2px; height: 6px; margin-left: -1px; background: var(--muted); border-radius: 1px; }
 .timebar .tb-tick.ortho { background: var(--accent); height: 8px; width: 3px; }
+.timebar .tb-tick.kept { background: var(--fg); height: 7px; }
 .timebar .tb-text { flex-wrap: wrap; font-size: .92em; gap: 4px 12px; }
 .timebar .tb-text .btn { width: auto; min-height: 0; height: auto; padding: 4px 12px; margin-left: auto; font-size: .95em; }
 

@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.94.0', date: '2026-12-20T23:45:00Z', items: [
+    { text: 'Keep the Sentinel-2 pictures of a farm: one picture per date for the seasons you choose, kept in this browser.', guide: 'satellite' },
+    { text: 'Newer pictures are fetched each time the planner opens. A space limit per farm drops the cloudiest pictures first.', guide: 'satellite' },
+    { text: 'Through time shows the kept pictures without a network, in true colour or NDVI.', guide: 'satellite' },
+  ] },
   { version: '0.93.0', date: '2026-12-20T23:30:00Z', items: [
     { text: 'Copernicus Sentinel-2: Find pictures over the map works again. It asked in a way Copernicus no longer answers.', guide: 'satellite' },
     { text: 'List my layers reads the layers of your Copernicus configuration and picks the true colour one, so you do not have to look the name up.', guide: 'satellite' },

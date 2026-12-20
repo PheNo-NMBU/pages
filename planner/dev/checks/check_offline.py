@@ -9,7 +9,7 @@ with server() as url, browser() as b:
     stand_in_tiles(ctx)
     page.goto(url + 'planner/')
     page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=20000)
-    listed = set(page.evaluate("caches.open('planner-v93').then(c => c.keys()).then(ks => ks.map(k => new URL(k.url).pathname))"))
+    listed = set(page.evaluate("caches.open('planner-v94').then(c => c.keys()).then(ks => ks.map(k => new URL(k.url).pathname))"))
     here = os.path.join(ROOT, 'planner')
     on_disk = {'/planner/' + os.path.relpath(os.path.join(d, f), here).replace(os.sep, '/')
                for d, _, fs in os.walk(here) for f in fs
