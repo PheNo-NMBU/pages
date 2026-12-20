@@ -5,7 +5,7 @@ import re
 import subprocess
 import tempfile
 
-from common import ROOT, browser, finish, open_page, sample_file, server, shot, stand_in_tiles
+from common import ROOT, browser, finish, open_page, sample_file, server, shot, stand_in_tiles, open_settings
 
 errors = []
 sample = sample_file()
@@ -28,6 +28,14 @@ DEBUG = "window.planner.mapview.debug()"
 vis = lambda page, kind: page.evaluate(f"{DEBUG}.vectors.filter(v => v.kind === '{kind}' && v.visible).length")
 
 
+
+def measure_btn(page, sel):
+    """The three measure tools sit in the Measure flyout: open it first when it is shut."""
+    if not page.is_visible(sel):
+        page.click('#btn-measure')
+        page.wait_for_selector(sel, state='visible')
+    page.click(sel)
+
 def reveal(page, sel):
     """Bring a row of the layer list into view below the heads that stay at the top (Playwright's own scroll may leave it under them)."""
     page.eval_on_selector(sel, 'el => el.scrollIntoView({ block: "start" })')
@@ -41,6 +49,21 @@ def panel(page, device):
         page.click('#btn-layers')
         page.wait_for_selector('.sheet .panelbody')
     return '.sheet .panelbody'
+
+
+def tab(page, P, key):
+    """The side panel has three tabs: layers, images and map."""
+    if page.get_attribute(f'{P} #ptab-{key}', 'aria-selected') != 'true':
+        page.click(f'{P} #ptab-{key}')
+        page.wait_for_selector(f'{P} #ptab-{key}[aria-selected="true"]')
+
+
+def filters(page, P):
+    """Where to search and the categories are behind the Filter button."""
+    tab(page, P, 'layers')
+    if not page.is_visible(f'{P} #p-filters'):
+        page.click(f'{P} #p-filter')
+        page.wait_for_selector(f'{P} #p-filters')
 
 
 def close_sheets(page):
@@ -95,12 +118,15 @@ with server() as url, browser() as b:
         close_sheets(page)
         # search: everywhere, only what is shown, or one season
         P = panel(page, device)
+        filters(page, P)
         page.click(f'{P} [data-act="search-scope"][data-id="shown"]')
         page.wait_for_selector(f'{P} [data-act="search-scope"][data-id="shown"][aria-pressed="true"]')
         page.select_option(f'{P} #p-search-season', index=1)
         page.wait_for_function("window.planner.store.get().searchScope !== 'all' && window.planner.store.get().searchScope !== 'shown'")
         page.click(f'{P} [data-act="search-scope"][data-id="all"]')
         page.wait_for_function("window.planner.store.get().searchScope === 'all'")
+        page.click(f'{P} #p-filter')           # closes the filters again
+        page.wait_for_selector(f'{P} #p-filters', state='detached')
         # the layer types are one row for every season together, not a row in each season
         P = panel(page, device)
         assert page.locator(f'{P} #season-types').count() == 1 and page.locator(f'{P} [data-act="t-toggle"]').count() == 0
@@ -292,6 +318,7 @@ with server() as url, browser() as b:
         # background: none stops every tile request; the choice is remembered
         P = panel(page, device)
         assert len(tiles) > 0, 'background tiles were requested'
+        tab(page, P, 'map')
         page.click(f'{P} [data-act="bg"][data-id="none"]')
         page.wait_for_function(f"{DEBUG}.background === false")
         close_sheets(page)
@@ -370,6 +397,7 @@ with server() as url, browser() as b:
         page.wait_for_function("window.planner.store.get().picked.size === 0")
         P = panel(page, device)
         page.fill(f'{P} #p-search', '')
+        filters(page, P)
         page.click(f'{P} [data-act="cat-filter"][data-id="tractor"]')
         page.wait_for_function("n => document.querySelectorAll('.prow[data-field]').length >= n", arg=len(shown))
         assert page.locator(f'{P} .prow[data-field]').count() == len(shown), 'the category chip narrows the list'
@@ -452,6 +480,7 @@ with server() as url, browser() as b:
         page.evaluate("window.planner.store.set({ picked: new Set(), query: '', catFilter: new Set() })")
         page.wait_for_function("!document.querySelector('#p-bulk')")
         n_in = page.evaluate("id => window.planner.store.get().ws.groups.find(g => g.id === id).fields.length", gid)
+        page.click(f'{P} #p-select')           # tick boxes show after Select
         page.click(f'{P} .prow[data-group="{gid}"] .ptick')
         page.wait_for_function("n => window.planner.store.get().picked.size === n", arg=n_in)
         assert page.locator(f'{P} #p-bulk [data-act="bulk"]').is_enabled()
@@ -560,6 +589,8 @@ with server() as url, browser() as b:
         page.click('.choice[data-key="za"]')
         page.wait_for_function("(() => { const n = window.planner.store.get().ws.groups.filter(g => !g.permanent).map(g => g.name); return n.join() === n.slice().sort((a, b) => b.localeCompare(a, undefined, { numeric: true, sensitivity: 'base' })).join(); })()")
         # many names at once: a suffix on the ticked layers, shown before it is done; then names through a CSV
+        if not page.is_visible(f'{P} .prow[data-group="{gid}"] .ptick'):
+            page.click(f'{P} #p-select')
         page.click(f'{P} .prow[data-group="{gid}"] .ptick')
         page.click(f'{P} [data-act="bulk"]')
         page.click('.choice[data-key="rename"]')
@@ -1098,12 +1129,13 @@ with server() as url, browser() as b:
         shot(page, f'{device}-plan')
         close_sheets(page)
         # three measure buttons of their own; a tap turns one on, a second tap turns it off
-        page.click('#btn-coords')
-        page.wait_for_selector('#btn-coords[aria-pressed="true"]')
-        page.click('#btn-coords')
-        page.wait_for_selector('#btn-coords[aria-pressed="false"]')
+        measure_btn(page, '#btn-coords')
+        page.wait_for_selector('#btn-coords[aria-pressed="true"]', state='attached')
+        page.wait_for_selector('#btn-measure.on')
+        page.click('#btn-measure')             # the Measure button shows the tool is on; a tap turns it off
+        page.wait_for_selector('#btn-coords[aria-pressed="false"]', state='attached')
         assert page.is_hidden('#toolbar')
-        page.click('#btn-distance')
+        measure_btn(page, '#btn-distance')
         page.wait_for_selector('#toolbar:not([hidden])')
         assert page.get_attribute('#btn-distance', 'aria-pressed') == 'true' and page.locator('.sheet').count() == 0
         page.wait_for_timeout(300)
@@ -1137,14 +1169,17 @@ with server() as url, browser() as b:
         assert page.get_attribute('#btn-distance', 'aria-pressed') == 'false'
         # a tap on a measurement left on the map shows what it says, to copy or take away
         page.wait_for_timeout(400)
+        if page.is_visible('#inspector .in-close'):
+            page.click('#inspector .in-close')            # the selection bar sits over the bottom of the map on a phone
+            page.wait_for_selector('#inspector', state='hidden')
         page.mouse.click(*at(0.5, 0.75))
         page.wait_for_selector('#mark-facts')
         assert 'Length' in page.inner_text('#mark-facts')
         page.click('#mark-remove')
         page.wait_for_function("window.planner.mapview.kept() === 1")
         close_sheets(page)
-        page.click('#btn-area')
-        page.wait_for_selector('#btn-area[aria-pressed="true"]')
+        measure_btn(page, '#btn-area')
+        page.wait_for_selector('#btn-area[aria-pressed="true"]', state='attached')
         for fx, fy in [(0.4, 0.7), (0.6, 0.7), (0.6, 0.8)]:
             page.mouse.click(*at(fx, fy))
             page.wait_for_timeout(350)
@@ -1156,7 +1191,7 @@ with server() as url, browser() as b:
         page.wait_for_function("document.querySelector('#toolbar').hidden")
         page.click('#measure-clear')
         assert page.evaluate("window.planner.mapview.kept()") == 0 and page.is_hidden('#measure-chip')
-        page.click('#btn-coords')
+        measure_btn(page, '#btn-coords')
         page.mouse.click(*at(0.5, 0.75))
         page.wait_for_selector('#tool-details')
         t = page.inner_text('#toolbar-text')
@@ -1288,7 +1323,7 @@ with server() as url, browser() as b:
         close_sheets(page)
 
         # satellite imagery: a source with a key becomes a background; the key stays out of the workspace
-        page.click('#btn-settings')
+        open_settings(page)
         page.wait_for_selector('#sat-settings')
         page.click('#sat-preset [data-key="maptiler"]')
         page.wait_for_selector('#sat-key')
@@ -1307,11 +1342,12 @@ with server() as url, browser() as b:
         assert any('k=K1secret' in u for u in tiles[n_tiles:]), 'tiles are asked for with the key'
         assert 'K1secret' not in page.evaluate("JSON.stringify(window.planner.store.get().ws)")
         P = panel(page, device)
+        tab(page, P, 'map')
         assert page.locator(f'{P} [data-act="bg"][data-id="satellite"]').inner_text() == 'Farm satellite'
         close_sheets(page)
         page.reload()
         page.wait_for_function("window.planner && window.planner.store.get().ready && window.planner.store.get().backgrounds.some(b => b.id === 'satellite')")
-        page.click('#btn-settings')
+        open_settings(page)
         page.click('#sat-preset [data-key="none"]')
         page.click('#sat-save')
         page.wait_for_function("!window.planner.store.get().backgrounds.some(b => b.id === 'satellite') && window.planner.store.get().ws.background !== 'satellite'")
@@ -1388,7 +1424,7 @@ with server() as url, browser() as b:
         close_sheets(page)
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
         # the list of doubles finds the pair, whatever the names, and removes the extra one
-        page.click('#btn-settings')
+        open_settings(page)
         page.click('#set-doubles')
         page.wait_for_selector('#dup-list .dupset')
         pair = page.locator('.dupset[data-kind="same"]:has-text("Other name")')

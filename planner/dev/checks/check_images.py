@@ -64,13 +64,19 @@ def pixel(page, e, n):
     return im.convert('RGB').getpixel((int(box['x'] + px[0]), int(box['y'] + px[1])))
 
 
-def panel(page, device):
-    if device != 'phone':
-        return '#panel'
-    if page.locator('.sheet .panelbody').count() == 0:
-        page.click('#btn-layers')
-        page.wait_for_selector('.sheet .panelbody')
-    return '.sheet .panelbody'
+def panel(page, device, tab='images'):
+    """The side panel (a sheet on a phone), open at its Images tab unless another is asked for."""
+    P = '#panel'
+    if device == 'phone':
+        if page.locator('.sheet .panelbody').count() == 0:
+            page.click('#btn-layers')
+            page.wait_for_selector('.sheet .panelbody')
+        P = '.sheet .panelbody'
+    t = page.locator(f'{P} #ptab-{tab}')
+    if t.count() and t.get_attribute('aria-selected') != 'true':
+        t.click()
+        page.wait_for_selector(f'{P} #ptab-{tab}[aria-selected="true"]')
+    return P
 
 
 def close_sheets(page):
@@ -1086,8 +1092,7 @@ with server() as url, browser() as b:
         p2.reload()
         p2.wait_for_function("window.planner && window.planner.store.get().ready")
         p2.wait_for_function(f"{IMAGES}.filter(r => r.preview && r.status === 'ready').length === {len(with_preview)}")
-        P2 = '.sheet .panelbody'
-        p2.click('#btn-layers')
+        P2 = panel(p2, 'phone')
         assert p2.locator(f'{P2} .pimg:has-text("20260703 Lindmark M3M.tif") .itag.preview').count() == 1
         close_sheets(p2)
         p2.set_input_files('#file-images', dated[0])

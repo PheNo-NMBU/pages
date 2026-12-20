@@ -95,3 +95,12 @@ def stand_in_tiles(ctx, log=None):
         route.fulfill(status=200, content_type='image/png', body=buf.getvalue(), headers={'Access-Control-Allow-Origin': '*'})
     import re
     ctx.route(re.compile(r'^https://(cache\.kartverket\.no|tile\.openstreetmap\.org)/'), tile)
+
+
+def open_settings(page):
+    """Settings: a button in the top bar; on a phone it is behind the ⋯ button with Help."""
+    if page.is_visible('#btn-settings'):
+        page.click('#btn-settings')
+    else:
+        page.click('#btn-more')
+        page.click('.sheet .choice[data-key="settings"]')
