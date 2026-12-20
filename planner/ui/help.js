@@ -99,11 +99,21 @@ export function setupHelp(app) {
       }
       return null;
     };
+    let going = false;
     async function go(by) {
+      if (going) return;              // a second tap while the sample is being added does not skip a step
+      going = true;
+      try { await step(by); } finally { going = false; }
+    }
+    async function step(by) {
       if (i === 0 && by > 0 && !trialId) {          // the tour walks through the sample, put in the middle of the map as it is so it need not stop to ask
         try { await app.addSample({ ask: false }); } catch { /* the tour goes on without it */ }
         trialId = app.sampleTrialId();
         for (const t of document.querySelectorAll('#toasts .toast .iconbtn')) t.click();
+      }
+      if (i === 0 && by > 0 && trialId) {           // the trial is selected, so its bar of actions is there to point at
+        app.select?.(trialId);
+        await new Promise((r) => setTimeout(r, 250));
       }
       const next = i + by;
       if (next < 0) return;

@@ -1,5 +1,9 @@
 # Field Trial Planner (web): map view
 
+**Version 0.90 is the redesign** from an outsider review: one status group in the top bar, a first visit without forms, map buttons in three groups with *Measure* as one button, a bar for the selected trial or layer (`ui/inspector.js`), the side panel in *Layers*, *Images* and *Map* tabs, the position sheet in *Move*, *Exact* and *Align* tabs, settings in sections and 44 px touch targets. Its styles are in `redesign.css`, loaded after `planner.css`. The version before it is commit `fe475f7` (to be tagged `planner-v0.81.0`).
+
+**A test copy beside the live planner:** copy this folder to `planner-next/`, set `TEST_PAGE = true` in `testpage.js`, give `sw.js` the cache prefix `plannernext-`, point `dev/checks/` at `planner-next/`, and add it to the CI matrix. The test copy shares this browser's data, shows a *Test version* tag and leaves `plannerSeenVersion` alone.
+
 Field layers and the user's own orthomosaics on one map, grouped by season. Runs in the browser; files are read on the device.
 
 **New to the planner?** Read the [short guide for MiniGIS users](guide.html) ([online](https://pheno-nmbu.github.io/pages/planner/guide.html)): one trial from plan to field, in plain words. `guide.html` and the pictures in `guide/` are the guide; keep it in step when a button is renamed.

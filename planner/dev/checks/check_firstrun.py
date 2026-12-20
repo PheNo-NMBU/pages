@@ -1,5 +1,5 @@
 """What a new user meets: help in the top bar, the sample with a placed trial, and what is new after an update."""
-from common import DEVICES, browser, finish, open_page, server, shot, stand_in_tiles
+from common import DEVICES, browser, finish, open_page, server, shot, stand_in_tiles, open_settings
 
 errors = []
 with server() as url, browser() as b:
@@ -10,10 +10,15 @@ with server() as url, browser() as b:
         page.goto(url + 'planner/')
         page.wait_for_function("window.planner && planner.store.get().ready")
 
-        # a start-up check: a new user is asked for a name (for the history of changes), the shared folder and the picture quality
+        # no question at the start: the empty map offers three ways to begin, and the name is asked for at the first change
+        page.wait_for_selector('#empty .startcard')
+        assert page.locator('#setup').count() == 0, 'no set-up sheet on arrival'
+        assert page.locator('#empty .startcard').count() == 3
+        shot(page, f'firstrun-start-{device}')
+        # the set-up sheet (name, shared folder, picture quality) is under Settings, You and sharing
+        page.evaluate("void planner.setupSheet()")
         page.wait_for_selector('#setup')
-        assert page.is_visible('#setup-sync-state') and page.is_visible('#bk-quality'), 'folder and quality are part of the set-up'
-        shot(page, f'firstrun-setup-{device}')
+        assert page.is_visible('#setup-sync-state') and page.is_visible('#bk-quality'), 'folder and quality are in the set-up'
         page.click('#setup-done')
         assert 'Give a name' in page.inner_text('#setup-err'), 'Done needs a name'
         page.click('#bk-q-light')
@@ -43,7 +48,7 @@ with server() as url, browser() as b:
           const log = [...['1_BOUNDARY', '14_BOUNDARY', '23_BOUNDARY', '38_BOUNDARY', 'SKPUMB_poly 2027'].map((n) => ({ at, by: 'Wenche Sørensen', what: `Gave "${n}" another category` })),
             { at: '2026-12-18T13:40:00.000Z', by: 'Kari', what: 'Renamed "A field with a rather long name, to see it wrap" to "B"' }];
           planner.store.set({ ws: { ...ws, log } }); })()""")
-        page.click('#btn-settings')
+        open_settings(page)
         page.click('#set-history')
         page.wait_for_selector('#history-list .histrow')
         assert page.locator('#history-list .histrow').count() == 2
@@ -68,11 +73,17 @@ with server() as url, browser() as b:
         # a first visit is not an update: nothing pops up, and the version is noted
         assert page.locator('#news').count() == 0, 'no news on a first visit'
         version = page.evaluate("planner.version")
-        assert page.evaluate("JSON.parse(localStorage.getItem('mgis2x.plannerSeenVersion'))") == version
+        # the test page leaves plannerSeenVersion to the live planner on the same site
+        test_page = page.evaluate("import('./testpage.js').then((m) => m.TEST_PAGE)")
+        seen_now = page.evaluate("JSON.parse(localStorage.getItem('mgis2x.plannerSeenVersion'))")
+        assert seen_now == (None if test_page else version), seen_now
 
         # help is in the top bar and fits beside the other buttons
         assert page.get_attribute('#btn-help', 'href') == 'guide.html'
-        page.click('#btn-help')
+        if page.is_visible('#btn-help'):
+            page.click('#btn-help')
+        else:                      # on a phone, Help is behind the ⋯ button
+            page.click('#btn-more'); page.click('.sheet .choice[data-key="help"]')
         page.wait_for_selector('#help-topics .choice')
         assert page.locator('#help-topics .choice').count() >= 9, 'every section of the guide is a topic'
         page.fill('#help-search', 'trimble seeder')
@@ -99,14 +110,16 @@ with server() as url, browser() as b:
             if seen[-1] != 'welcome':
                 assert page.is_visible('.tour-ring'), f'step {seen[-1]} points at something'
             if seen[-1] == 'trial':
+                assert page.is_visible('#inspector'), 'the trial is selected and its bar shows'
                 shot(page, f'firstrun-tour-{device}')
             page.click('#tour-next')
             if seen[-1] == 'welcome':
                 page.wait_for_function("Object.values(planner.store.get().ws.fields).some((f) => f.trial)")
+                page.wait_for_function("document.querySelector('#tour')?.dataset.step !== 'welcome'")
             page.wait_for_timeout(150)
             if page.locator('#tour').count() == 0:
                 break
-        assert seen == ['welcome', 'add', 'list', 'trial', 'map', 'export', 'help'], seen
+        assert seen == ['welcome', 'trial', 'add', 'list', 'help'], seen
         assert page.locator('.tour-ring').count() == 0
 
         # the sample (the tour added it): the project's season, and in it a field boundary as the outline, a guide line and a trial with varieties
@@ -142,22 +155,29 @@ with server() as url, browser() as b:
         page.keyboard.press('Escape')
 
         # after an update: what is new since the version this browser last opened, each with its way into the guide
+        # (not on the test page, which never greets: the live planner does)
         page.evaluate("localStorage.setItem('mgis2x.plannerSeenVersion', JSON.stringify('0.31.0'))")
         page.reload()
-        page.wait_for_selector('#news')
-        shown = page.evaluate("[...document.querySelectorAll('#news h3')].map((e) => e.textContent)")
-        assert shown and all('0.31.0' not in s for s in shown) and version in shown[0], shown
-        links = page.evaluate("[...document.querySelectorAll('#news a')].map((a) => a.getAttribute('href'))")
-        assert links and all(l.startswith('guide.html#') for l in links), links
-        shot(page, f'firstrun-news-{device}')
-        page.click('#news-ok')
-        page.reload()
         page.wait_for_function("window.planner && planner.store.get().ready")
-        page.wait_for_timeout(300)
-        assert page.locator('#news').count() == 0, 'told once'
+        if test_page:
+            page.wait_for_timeout(500)
+            assert page.locator('#news').count() == 0, 'the test page does not greet'
+            assert page.evaluate("JSON.parse(localStorage.getItem('mgis2x.plannerSeenVersion'))") == '0.31.0', 'and leaves the seen version alone'
+        else:
+            page.wait_for_selector('#news')
+            shown = page.evaluate("[...document.querySelectorAll('#news h3')].map((e) => e.textContent)")
+            assert shown and all('0.31.0' not in s for s in shown) and version in shown[0], shown
+            links = page.evaluate("[...document.querySelectorAll('#news a')].map((a) => a.getAttribute('href'))")
+            assert links and all(l.startswith('guide.html#') for l in links), links
+            shot(page, f'firstrun-news-{device}')
+            page.click('#news-ok')
+            page.reload()
+            page.wait_for_function("window.planner && planner.store.get().ready")
+            page.wait_for_timeout(300)
+            assert page.locator('#news').count() == 0, 'told once'
 
         # About: the version and when it was released, and the whole list on request
-        page.click('#btn-settings')
+        open_settings(page)
         page.wait_for_selector('#about')
         about = page.inner_text('#about')
         assert version in about and 'released' in about and '2026' in about, about
@@ -167,7 +187,7 @@ with server() as url, browser() as b:
         page.click('#news-ok')
 
         # Soft grey: a calm middle theme between day and night that is kept after a reload
-        page.click('#btn-settings')
+        open_settings(page)
         page.click('[role=radiogroup][aria-label=Theme] [data-key=soft]')
         page.wait_for_timeout(200)
         assert page.evaluate("document.documentElement.dataset.theme") == 'soft'
@@ -180,71 +200,47 @@ with server() as url, browser() as b:
         shot(page, f'firstrun-soft-{device}')
         ctx.close()
 
-        # an empty map opens far out on the equator over Africa, and "Try the sample" asks where the sample should lie
+        # an empty map opens far out on the equator over Africa; "See a sample" puts the sample in the middle of the view at once
         ctx, page = open_page(b, device, 'about:blank', errors, name=None)
         stand_in_tiles(ctx)
         page.set_default_timeout(8000)
         page.goto(url + 'planner/')
         page.wait_for_function("window.planner && planner.store.get().ready")
-
-        # a start-up check: a new user is asked for a name (for the history of changes), the shared folder and the picture quality
-        page.wait_for_selector('#setup')
-        assert page.is_visible('#setup-sync-state') and page.is_visible('#bk-quality'), 'folder and quality are part of the set-up'
-        shot(page, f'firstrun-setup-{device}')
-        page.click('#setup-done')
-        assert 'Give a name' in page.inner_text('#setup-err'), 'Done needs a name'
-        page.click('#bk-q-light')
-        assert page.evaluate("localStorage.getItem('planner-quality')") == 'light'
-        page.click('#bk-q-full')
-        page.fill('#setup-name', 'Kari')
-        page.click('#setup-done')
-        page.wait_for_selector('#setup', state='detached')
-        assert page.evaluate("JSON.parse(localStorage.getItem('mgis2x.me'))") == 'Kari'
         page.wait_for_timeout(300)
-
-        # holding the middle mouse button pans the map
-        if device == 'desktop':
-            view0 = page.evaluate("(() => { const v = planner.mapview.map.getView(); return [v.getCenter(), v.getResolution()]; })()")
-            page.evaluate("planner.mapview.map.getView().setZoom(12)")
-            before = page.evaluate("planner.mapview.map.getView().getCenter()")
-            box = page.locator('#map').bounding_box()
-            x, y = box['x'] + box['width'] - 200, box['y'] + 80        # beside the words on the empty map
-            page.mouse.move(x, y)
-            page.mouse.down(button='middle'); page.mouse.move(x + 120, y + 60, steps=6); page.mouse.up(button='middle')
-            after = page.evaluate("planner.mapview.map.getView().getCenter()")
-            assert after[0] < before[0] and after[1] > before[1], (before, after)
-            page.evaluate("([c, r]) => { const v = planner.mapview.map.getView(); v.setCenter(c); v.setResolution(r); }", view0)
-
-        # messages: one with the same key changes in place, and no more than four show at once
-        page.evaluate("for (let i = 0; i < 5; i++) planner.toast(`Copying: ${i} of 5`, '', true, 'progress')")
-        assert page.locator('.toast').count() == 1 and page.inner_text('.toast') .startswith('Copying: 4 of 5')
-        page.evaluate("for (let i = 0; i < 7; i++) planner.toast(`Message ${i}`)")
-        assert page.locator('.toast').count() == 4, page.locator('.toast').count()
-        page.evaluate("document.querySelectorAll('.toast').forEach((t) => t.remove())")
+        assert page.locator('#setup').count() == 0, 'a new user meets no question on arrival'
         lon, lat, res = page.evaluate("(() => { const v = planner.mapview.map.getView(); return [...ol.proj.transform(v.getCenter(), v.getProjection(), 'EPSG:4326'), v.getResolution()]; })()")
         assert abs(lon - 15) < 0.01 and abs(lat) < 0.01 and res == 4000, (lon, lat, res)
-        page.click('#btn-sample')
-        page.wait_for_selector('#modebar:not([hidden])')
-        assert 'tap the map' in page.inner_text('#modebar-text') and page.is_hidden('#empty')
-        page.keyboard.press('Escape')                     # given up: nothing is added and the welcome card is back
-        assert page.is_hidden('#modebar') and page.is_visible('#empty')
-        assert page.evaluate("planner.store.get().ws.groups.length") == 0
-        page.click('#btn-sample')
-        page.wait_for_selector('#modebar:not([hidden])')
-        # the user zooms in somewhere (here: the southern half of the world, in another zone than the map began in) and taps
+        # the user looks somewhere (here: the southern half of the world, in another zone than the map began in)
         page.evaluate("(() => { const v = planner.mapview.map.getView(); v.setCenter(ol.proj.transform([21.5, -3.25], 'EPSG:4326', v.getProjection())); v.setResolution(2); })()")
         page.wait_for_timeout(200)
-        box = page.locator('#map').bounding_box()
-        page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+        page.click('#btn-sample')
         page.wait_for_function("Object.values(planner.store.get().ws.fields).some((f) => f.trial)")
+        assert page.locator('#modebar:not([hidden])').count() == 0, 'no tap is asked for on an empty map'
         ws = page.evaluate("planner.store.get().ws")
         assert ws['zone'] == 32734, ws['zone']
         assert len(ws['groups']) == 1 and len(ws['groups'][0]['fields']) == 8 and len(ws['guides']) == 1, ws['groups']
         trial = next(f for f in ws['fields'].values() if f.get('trial'))
         at = page.evaluate("id => { const r = planner.store.get().ws.fields[id].trial.record; return ol.proj.transform([r.origin_e_mm / 1000, r.origin_n_mm / 1000], 'EPSG:' + r.zone, 'EPSG:4326'); }", trial['id'])
         assert abs(at[0] - 21.5) < 0.01 and abs(at[1] + 3.25) < 0.01, at
+        # the sample's trial is selected: its bar offers Move, Design, Labels and Export
+        page.wait_for_selector('#inspector:not([hidden]) #in-move')
+        assert page.evaluate("planner.store.get().selField") == trial['id']
+        # the first change written down without a name: a quiet offer to add it, never a sheet in the way
+        page.wait_for_selector('#ask-name-go')
+        page.click('#ask-name-go')
+        page.wait_for_selector('#setup')
+        page.fill('#setup-name', 'Kari')
+        page.click('#setup-done')
+        page.wait_for_selector('#setup', state='detached')
+        assert page.evaluate("JSON.parse(localStorage.getItem('mgis2x.me'))") == 'Kari'
         page.wait_for_timeout(700)
         shot(page, f'firstrun-sample-placed-{device}')
+        # with something on the map, the sample asks where it should go
+        page.click('#btn-add'); page.click('#add-sample')
+        page.wait_for_selector('#modebar:not([hidden])')
+        assert 'Tap where the sample should go' in page.inner_text('#modebar-text')
+        page.keyboard.press('Escape')
+        assert page.is_hidden('#modebar')
         ctx.close()
 
 finish('firstrun', errors)

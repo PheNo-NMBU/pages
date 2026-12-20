@@ -56,14 +56,14 @@
 <table>
 <thead><tr><th>In MiniGIS</th><th>In the planner</th></tr></thead>
 <tbody>
-<tr><td>A project file (<code>.mgis2x</code>)</td><td>A <b>season</b>. Open the project with <b class="ui">Add…</b> and its fields become one season.</td></tr>
+<tr><td>A project file (<code>.mgis2x</code>)</td><td>A <b>season</b>. Open the project with <b class="ui">Add</b> and its fields become one season.</td></tr>
 <tr><td>Layers and folders in the project</td><td><b>Fields</b> in a season. Each has a switch, and the season has switches for plots, lines, AB lines, points and labels.</td></tr>
-<tr><td>Background picture or drone map</td><td><b>My images</b>: your own orthomosaic (GeoTIFF), plus a background map from Kartverket or OpenStreetMap.</td></tr>
+<tr><td>Background picture or drone map</td><td><b>the Images tab</b>: your own orthomosaic (GeoTIFF), plus a background map from Kartverket or OpenStreetMap.</td></tr>
 <tr><td>The parcel experiment editor (the wizard)</td><td><b class="ui">New trial</b>: the trial builder with a live drawing.</td></tr>
 <tr><td>Saved patterns</td><td><b>Starter designs</b> and your own saved designs.</td></tr>
 <tr><td>Machine tab</td><td>The <b>Machine</b> part of the builder: working width and sections.</td></tr>
 <tr><td>Maintenance ways</td><td><b>Maintenance lines</b> in the builder.</td></tr>
-<tr><td>Typing a position and angle for the experiment</td><td><b class="ui">Position and turning…</b>, or drag and turn the trial on the map.</td></tr>
+<tr><td>Typing a position and angle for the experiment</td><td><b class="ui">Move and turn… (or Move on the bar of the selected trial)</b>, or drag and turn the trial on the map.</td></tr>
 <tr><td>Placing against AB lines</td><td><b>Guide lines</b> and <b class="ui">Along one line…</b>. Lines from a Trimble display can be read in.</td></tr>
 <tr><td>Import of a plan or seeder file</td><td><b>Plot data</b> in the builder: paste from a spreadsheet, or pick a FielDHub, Schlingmann, Haldrup, piaf or WINTERSTEIGER file.</td></tr>
 <tr><td>Export to WINTERSTEIGER or Trimble</td><td><b class="ui">Export…</b> or <b class="ui">Files for a machine…</b> in the trial's menu.</td></tr>
@@ -76,7 +76,7 @@
 
 <h2 id="start">2. Start: seasons and layers</h2>
 <ol>
-  <li>Open the planner and press <b class="ui">Add…</b>.</li>
+  <li>Open the planner and press <b class="ui">Add</b>.</li>
   <li>Choose <b class="ui">Layers or a project…</b> and pick your MiniGIS project. Its fields appear as one season. GeoJSON, shapefiles, KML, KMZ and GPX files work too.</li>
   <li>For a drone map, press <b class="ui">Add image</b> and pick the GeoTIFF. A large file takes some seconds the first time and is then shown at full sharpness.</li>
   <li>For the lines the tractor already drives, choose <b class="ui">Lines from the tractor…</b> and pick a zip of the display's <code>AgGPS</code> folder. They become guide lines.</li>
@@ -101,7 +101,7 @@
 <p>Later, <b class="ui">Change the design…</b> in the trial's menu opens the builder again. The trial stays where it is on the map.</p>
 
 <h2 id="place">4. Put it in the right place</h2>
-<p>Open <b class="ui">Position and turning…</b> in the trial's menu. A frame appears around the trial.</p>
+<p>Open <b class="ui">Move and turn… (or Move on the bar of the selected trial)</b> in the trial's menu. A frame appears around the trial.</p>
 <ul>
   <li><b>Move:</b> drag inside the frame.</li>
   <li><b>Turn:</b> drag a corner. The trial turns around the marked corner (the filled dot), like a gate on its hinge.</li>
@@ -125,7 +125,7 @@
 <p>Three more helpers are in the trial's menu:</p>
 <ul>
   <li><b class="ui">Fill the field…</b> makes the trial as large as fits inside the field outline, with a headland left free. First tap a boundary on the map and choose <b class="ui">Use as the field outline</b>.</li>
-  <li><b class="ui">Does it suit the machine?…</b> checks plot widths, ways and headlands against your machine. It gives advice and stops nothing.</li>
+  <li><b class="ui">Check against the machine?…</b> checks plot widths, ways and headlands against your machine. It gives advice and stops nothing.</li>
   <li>When the trial is right, mark it as <b>final</b> in the position sheet. It then cannot be moved by accident.</li>
 </ul>
 
@@ -145,7 +145,7 @@
 </ul>
 <p>The data sets the number of rows and columns, labels the plots and leaves out places without a plot.</p>
 <figure><img src="guide/plot-data.png" width="1366" height="800" loading="lazy" alt="The builder after reading a plan: 12 plots in 3 rows and 4 columns, with the attributes that came from the file."><figcaption>A plan read from a CSV file. Rows, columns and sizes come from the file.</figcaption></figure>
-<p><b class="ui">Labels and kinds of plot…</b> in the trial's menu lets you tap a plot on the map to change its label, make it a border plot, or take it out. <b class="ui">Outer plots are border plots</b> does the whole edge in one step.</p>
+<p><b class="ui">Labels and plot kinds…</b> in the trial's menu lets you tap a plot on the map to change its label, make it a border plot, or take it out. <b class="ui">Outer plots are border plots</b> does the whole edge in one step.</p>
 <p>To see varieties or treatments as colours, open the season's menu, choose <b class="ui">Colours and labels…</b> and colour by a column. A legend appears on the map.</p>
 <p>The same sheet sets the line type (solid, dashed, dotted and more) and the width of plot outlines, lines and AB lines. AB lines get a colour apart from the plots of their season by themselves; turn that off to choose one. <b class="ui">Use these line types and widths in every season</b> gives all seasons the same. <b class="ui">Reset to default</b> brings back the look of a new season and keeps its colour. <b class="ui">Presets…</b> saves the look under a name and applies it to another season; saved presets are part of the workspace, so they go along in its backup and in a shared folder. A colour is picked from a small set of coloured circles that opens right above its button; the last circle opens the full colour chooser.</p>
 <figure><img src="guide/labels.png" width="1366" height="800" loading="lazy" alt="The labels sheet: 22 research plots, 24 border plots, 1 other and 1 place without a plot; border plots are hatched on the map."><figcaption>Border plots are drawn with lines across.</figcaption></figure>
@@ -215,7 +215,7 @@
   <li><b>Inside a field.</b> A field with plots and AB lines has an arrow that opens its layers. Each has a switch of its own.</li>
   <li><b>The table.</b> <b class="ui">Table…</b> in a layer's menu shows one row per shape under the map. Click a cell to type in it; add, rename and fill columns. A row's number shows the shape on the map. A trial's table can only be read.</li>
   <li><b>A tapped shape.</b> Tap a shape on the map to select it and mark its layer in the list; double tap (or double click) it to see its label, its columns and its size. This is also where a boundary becomes the field outline: <b class="ui">Use as the field outline</b>.</li>
-  <li><b>Draw by hand.</b> <b class="ui">Add…</b>, <b class="ui">Draw an area, a line or a point…</b>. Tap the corners; end an area on its first corner and a line with a second tap on its last point. Name the layer, then keep adding shapes until <b class="ui">Done</b>.</li>
+  <li><b>Draw by hand.</b> <b class="ui">Add</b>, <b class="ui">Draw an area, a line or a point…</b>. Tap the corners; end an area on its first corner and a line with a second tap on its last point. Name the layer, then keep adding shapes until <b class="ui">Done</b>.</li>
   <li><b>Order.</b> What is higher in the list is drawn on top. <b class="ui">Order</b> sorts the seasons by name and can lock the order. A season's menu sorts and locks its own layers.</li>
   <li><b>Protect a season.</b> When a season is finished, its menu can protect it from changes. <b class="ui">Allow changes again</b> in the same menu opens it.</li>
   <li><b>Many names at once.</b> Tick the layers and choose <b class="ui">Actions</b>, <b class="ui">Rename…</b>, or use <b class="ui">Rename its layers…</b> in a season's menu. Replace text (with or without case, whole words only, or a pattern), put text before or after, take characters off the start or the end, change capitals and spaces, or give whole new names with a number: <code>Plot {n}</code> gives Plot 1, Plot 2 and so on. Every new name is shown before anything changes; type over one to give it your own, untick a layer to leave it as it is. Names that would be the same in one season are marked. A season's menu also has <b class="ui">Layer names to a CSV file</b>: fill the column <code>new_name</code> in a spreadsheet and read the file back.</li>
@@ -223,7 +223,7 @@
   <li><b>The screen is too bright or too dark.</b> <b class="ui">Settings</b> &gt; Theme has Day, Night and <b class="ui">Soft grey</b>, a calm middle grey that is easy on the eyes.</li>
   <li><b>Something looks wrong.</b> <b class="ui">Settings</b> has <b class="ui">Find misplaced shapes…</b> for shapes that landed far from the rest, and <b class="ui">Find layers that are here twice…</b> for a file that was added two times. Each set shows in green what is the same, in grey what differs as expected for a copy (the season and the file it came from) and in orange anything else that differs; when nothing else differs, it says so.</li>
 </ul>
-<p><b>Keeping a copy.</b> The planner keeps everything in the browser on this device, and clearing the browser's site data removes it. Open <b class="ui">Add…</b> and look under <b>Save and restore</b>:</p>
+<p><b>Keeping a copy.</b> The planner keeps everything in the browser on this device, and clearing the browser's site data removes it. Open <b class="ui">Add</b> and look under <b>Save and restore</b>:</p>
 <ul>
   <li><b class="ui">Save a workspace file</b> saves seasons, layers, trials and colours in one small file, without the drone pictures.</li>
   <li><b class="ui">Backup and restore…</b> writes everything into a folder, with the drone pictures beside it. Carry the folder to another computer and choose it there under <b class="ui">Restore from a folder</b>.</li>
@@ -240,7 +240,7 @@
   <li>GPS set-out in a real field, and the after-sowing check on a real drone flight. Both were tried with made-up positions and pictures only.</li>
 </ul>
 <p>A good first test: export one small trial, load it on the display or seeder in the yard, and compare a few plot corners with the same trial exported from MiniGIS. If something looks wrong, keep using the MiniGIS file and tell us what you saw.</p>
-<p>And once more: the planner keeps your seasons in the browser on this device. Clearing the browser's site data removes them. Use <b class="ui">Add…</b>, <b class="ui">Save a workspace file</b> now and then to keep a copy.</p>
+<p>And once more: the planner keeps your seasons in the browser on this device. Clearing the browser's site data removes them. Use <b class="ui">Add</b>, <b class="ui">Save a workspace file</b> now and then to keep a copy.</p>
 
 <footer>Field Trial Planner, part of the PheNo tools. The longer list of what the planner does, and what was and was not checked, is in the <a href="https://github.com/pheno-nmbu/pages/blob/main/planner/README.md">README</a>.</footer>
 </body>

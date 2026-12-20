@@ -9,7 +9,7 @@ import tempfile
 
 from PIL import Image
 
-from common import DEVICES, ROOT, browser, finish, open_page, server, shot, stand_in_tiles
+from common import DEVICES, ROOT, browser, finish, open_page, server, shot, stand_in_tiles, open_settings
 
 errors = []
 TMP = tempfile.mkdtemp()
@@ -64,7 +64,7 @@ with server() as url, browser() as b:
 
         # Copernicus Sentinel-2: list the pictures over the map, then show one date
         page.evaluate("planner.mapview.centerOn(planner.mapview.viewCenter())")      # the whole country is too much to search: zoom in
-        page.click('#btn-settings')
+        open_settings(page)
         page.wait_for_selector('#sat-settings')
         page.click('#sat-preset [data-key="copernicus"]')
         page.wait_for_selector('#sat-key')
@@ -94,7 +94,7 @@ with server() as url, browser() as b:
         assert 'inst-test-1' not in page.evaluate("JSON.stringify(planner.store.get().ws)")
 
         # the clearest picture of a month
-        page.click('#btn-settings')
+        open_settings(page)
         page.click('#sat-find')
         page.wait_for_selector('#sat-passes [data-month="2026-05"]')
         page.click('#sat-passes [data-month="2026-05"]')
@@ -130,7 +130,7 @@ with server() as url, browser() as b:
         page.click('#time-close')
         assert page.evaluate("planner.store.get().timeView") is None and page.is_hidden('#timebar')
         assert page.evaluate(f"planner.store.get().images.find((r) => r.id === '{ids['20260520']}').visible") is False, 'the list keeps its switch'
-        page.click('#btn-settings')
+        open_settings(page)
         page.wait_for_selector('#sat-settings')
 
         # Planet: list the mosaics, pick one
@@ -147,7 +147,7 @@ with server() as url, browser() as b:
         assert any('/planet-tiles/global_monthly_2026_10_mosaic/gmap/' in u and 'api_key=PLAKtest' in u for u in asked)
 
         # Google addresses are refused with a reason
-        page.click('#btn-settings')
+        open_settings(page)
         page.click('#sat-preset [data-key="custom_xyz"]')
         page.fill('#sat-url', 'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}')
         assert page.is_disabled('#sat-save') and 'Google' in page.inner_text('#sat-problem')

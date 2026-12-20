@@ -624,7 +624,10 @@ export function createMapView(target, cb = {}) {
   map.addLayer(new ol.layer.Vector({ source: pickedSource, zIndex: 8500, updateWhileInteracting: true, style: (f) => {
     const t = f.getGeometry().getType();
     if (t === 'Point') return new ol.style.Style({ image: new ol.style.Circle({ radius: 10, fill: new ol.style.Fill({ color: 'rgba(250,204,21,0.45)' }), stroke: new ol.style.Stroke({ color: '#ca8a04', width: 3 }) }) });
-    return [new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#ffffff', width: 7 }) }), new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#eab308', width: 4 }), fill: t === 'Polygon' ? new ol.style.Fill({ color: 'rgba(250,204,21,0.3)' }) : undefined })];
+    // an outline in yellow on a dark casing, and no fill, so what lies under the selection keeps its own colour;
+    // a whole layer of many shapes gets a thinner line, so a selected trial still reads as plots
+    const many = pickedSource.getFeatures().length > 12;
+    return [new ol.style.Style({ stroke: new ol.style.Stroke({ color: 'rgba(17,24,32,0.75)', width: many ? 3.5 : 6 }) }), new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#ffd400', width: many ? 1.6 : 3 }) })];
   } }));
   /**
    * Mark shapes as selected. @param {{kind: string, coords: number[][], epsg: number}[]|null} list

@@ -21,7 +21,7 @@ def record(page, fid):
 
 
 with server() as base, browser() as b:
-    for device in DEVICES:
+    for device in (os.environ.get('ONLY') or ' '.join(DEVICES)).split():
         ctx, page = open_page(b, device, 'about:blank', errors)
         stand_in_tiles(ctx)
         page.goto(base + 'planner/')
@@ -124,9 +124,10 @@ with server() as base, browser() as b:
 
         print('the position sheet opened: type an easting, turn around a corner, undo', flush=True) if TRACE else None
         # the position sheet opened: type an easting, turn around a corner, undo
-        page.wait_for_selector('#pos-e')
+        page.wait_for_selector('#pos-tab-move[aria-selected="true"]')   # the sheet opens on Move; Exact holds the typed numbers
         page.wait_for_timeout(400)
         shot(page, f'trial-placed-{device}')
+        page.click('#pos-tab-exact')
         page.fill('#pos-e', f"{r0['origin_e_mm'] / 1000 + 10:.3f}")
         page.press('#pos-e', 'Enter')
         page.wait_for_function("([id, e]) => planner.store.get().ws.fields[id].trial.record.origin_e_mm === e", arg=[fid, r0['origin_e_mm'] + 10000])
@@ -150,6 +151,7 @@ with server() as base, browser() as b:
         versions = page.evaluate("id => planner.store.get().ws.fields[id].trial.versions.map(v => v.what)", fid)
         assert len(versions) == 5 and versions[-1] == 'Undo', versions
         # move and turn: arrows along the trial's own sides by a step, turning around its middle, the dial
+        page.click('#pos-tab-move')
         CENTRE = "id => { const fs = planner.shapes()[id][0].features.filter(f => !f.removed); let e = 0, n = 0, k = 0; for (const f of fs) for (const c of f.coords.slice(0, 4)) { e += c[0]; n += c[1]; k++; } return [e / k, n / k]; }"
         page.click('#mt-step [data-key="5"]')
         before, m0 = record(page, fid), page.evaluate(CENTRE, fid)
@@ -159,8 +161,10 @@ with server() as base, browser() as b:
         after, m1 = record(page, fid), page.evaluate(CENTRE, fid)
         moved = ((m1[0] - m0[0]) ** 2 + (m1[1] - m0[1]) ** 2) ** 0.5
         assert abs(moved - 5) < 0.005 and after['bearing_udeg'] == before['bearing_udeg'], (m0, m1)
+        page.click('#pos-tab-exact')
         page.fill('#mt-along', '-5')
         page.click('#mt-move')
+        page.click('#pos-tab-move')
         page.wait_for_function(f"([id, m]) => {{ const c = ({CENTRE})(id); return Math.hypot(c[0] - m[0], c[1] - m[1]) < 0.005; }}", arg=[fid, m0])
         page.click('#mt-around [data-key="centre"]')
         MIDDLE = "() => { const c = planner.mapview.debug().frame.corners; return [(c.bl[0] + c.tr[0]) / 2, (c.bl[1] + c.tr[1]) / 2]; }"
@@ -204,7 +208,7 @@ with server() as base, browser() as b:
             assert 'Moving' in page.inner_text('#pos-live')
             page.keyboard.press('Escape')
             page.mouse.up()
-            assert record(page, fid) == m0 and page.is_visible('#pos-e'), 'Escape gives up the drag and keeps the sheet'
+            assert record(page, fid) == m0 and page.is_visible('#pos-tab-move'), 'Escape gives up the drag and keeps the sheet'
             drag(px(), 40, -20)
             page.wait_for_function("([id, e]) => planner.store.get().ws.fields[id].trial.record.origin_e_mm !== e", arg=[fid, m0['origin_e_mm']])
             m1 = record(page, fid)
@@ -246,7 +250,8 @@ with server() as base, browser() as b:
             return page.evaluate("planner.store.get().ws.guides")
 
         size = DEVICES[device]['viewport']
-        page.evaluate("id => planner.mapview.fit(planner.mapview.fieldExtent(id), false, [60, 0, 0, 0])", fid)
+        # on a phone the map's buttons stand along the bottom: the trial is fitted above them
+        page.evaluate("([id, c]) => planner.mapview.fit(planner.mapview.fieldExtent(id), false, c)", [fid, [60, 0, 0, 0] if size['width'] >= 1000 else [60, 70, 130, 70]])
         page.wait_for_timeout(300)
         bl = page.evaluate("id => planner.shapes()[id][0].features[0].coords[3]", fid)     # first plot's bottom-left corner
         page.evaluate("() => { planner.guides.draw(); }")
@@ -281,6 +286,7 @@ with server() as base, browser() as b:
 
         # lay the trial along the parallel line
         page.evaluate("id => { planner.trials.positionSheet(id); }", fid)
+        page.click('#pos-tab-align')
         page.wait_for_selector('#pos-align1')
         v0 = page.evaluate("id => planner.store.get().ws.fields[id].trial.versions.length", fid)
         xs, ys = [g['a'][0] for g in (g1, g2, g3)] + [g['b'][0] for g in (g1, g2, g3)], [g['a'][1] for g in (g1, g2, g3)] + [g['b'][1] for g in (g1, g2, g3)]
@@ -311,17 +317,16 @@ with server() as base, browser() as b:
         # into the corner of two lines
         page.click('#pos-align2')
         # a spot on the line that no button on the map covers
-        m = next(q for q in (mid(g1, k) for k in (0.6, 0.5, 0.7, 0.4, 0.8, 0.3)) if page.evaluate("p => !document.elementFromPoint(p[0], p[1])?.closest('button')", q))
+        m = next(q for q in (mid(g1, k) for k in (0.6, 0.5, 0.7, 0.4, 0.8, 0.3)) if page.evaluate("p => !!document.elementFromPoint(p[0], p[1])?.closest('#map')", q))
         page.mouse.click(m[0], m[1])
         page.wait_for_function("document.querySelector('#modebar-text').textContent.includes('second')")
         page.wait_for_timeout(600)
-        m = mid(g3)
+        m = next(q for q in (mid(g3, k) for k in (0.6, 0.5, 0.7, 0.4, 0.8, 0.3)) if page.evaluate("p => !!document.elementFromPoint(p[0], p[1])?.closest('#map')", q))
         page.mouse.click(m[0], m[1])
         page.wait_for_function("([id, n]) => planner.store.get().ws.fields[id].trial.versions.length === n", arg=[fid, v0 + 2])
         r = record(page, fid)
         assert abs(r['origin_e_mm'] / 1000 - g1['a'][0]) < 0.001 and abs(r['origin_n_mm'] / 1000 - g1['a'][1]) < 0.001, 'a corner sits where the lines meet'
         page.wait_for_timeout(300)
-        shot(page, f'trial-two-lines-{device}')
         # parallel, in place: the trial only turns, around its anchor corner, until its rows run along the line
         before = record(page, fid)
         page.click('#pos-parallel')
@@ -732,7 +737,7 @@ with server() as base, browser() as b:
         page.click('.choice[data-key="final"]')
         page.wait_for_function("id => planner.store.get().ws.fields[id].trial.record.final === true", arg=fid)
         page.evaluate("id => { planner.trials.positionSheet(id); }", fid)
-        assert page.is_visible('#pos-final') and page.is_disabled('#pos-e')
+        assert page.is_visible('#pos-final') and page.is_disabled('#pos-e')   # disabled on the Exact tab too
         page.click('.sheet [aria-label="Close"]')
         page.evaluate("id => { planner.trials.trialMenu(id); }", fid)
         page.click('.choice[data-key="final"]')
@@ -811,7 +816,7 @@ with server() as base, browser() as b:
         page.click('#tb-place')
         page.wait_for_function("Object.values(planner.store.get().ws.fields).filter(f => f.trial).length === 2")
         fid2 = [f for f in field_ids(page) if f != fid][0]
-        page.wait_for_selector('#pos-e')
+        page.wait_for_selector('#pos-tab-move')
         tr2 = page.evaluate("id => planner.store.get().ws.fields[id].trial", fid2)
         assert tr2['design']['sizes']['parcel_widths'] == [1.5, 3, 1.5, 1.5] and tr2['data']['rows'] == 3
         f6 = page.evaluate("id => planner.shapes()[id][0].features[5]", fid2)

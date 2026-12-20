@@ -12,20 +12,23 @@
 <link rel="stylesheet" href="vendor/ol.css">
 <link rel="stylesheet" href="../mgis2x/styles.css">
 <link rel="stylesheet" href="planner.css">
+<link rel="stylesheet" href="redesign.css">
 </head>
 <body>
 <header class="top">
   <img src="icon.svg" alt="" class="logo" width="28" height="28">
   <div class="title">
-    <h1 id="title">Field Trial Planner</h1>
-    <div id="subtitle" class="sub">Build trials, place them, make files for the tractor</div>
+    <h1 id="title">Field Trial Planner <span class="testtag" id="test-tag" title="The redesigned planner, as a test page. It works on the same data as the live planner in this browser." hidden>Test version</span></h1>
+    <div id="subtitle" class="sub">Plan trials, place them, make machine files</div>
   </div>
-  <button id="btn-add" class="btn primary">Add…</button>
+  <div class="statusgroup" id="status-group" role="group" aria-label="Where your work is kept"></div>
+  <button id="btn-add" class="btn primary" title="Add a trial, layers, orthomosaics or the sample">Add</button>
   <button id="btn-layers" class="btn" aria-haspopup="dialog">Layers</button>
-  <a id="btn-help" class="btn icon help" href="guide.html" target="_blank" rel="noopener" aria-label="Help" title="Help: the guide, a tour, and what is new">?</a>
+  <a id="btn-help" class="btn icon help" href="guide.html" target="_blank" rel="noopener" aria-label="Help" title="Help: the guide, a tour, and what is new (Ctrl+click opens the guide in a tab)">?</a>
   <button id="btn-settings" class="btn icon" aria-label="Settings" title="Settings">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M6 14.5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   </button>
+  <button id="btn-more" class="btn icon" aria-label="Help and settings" title="Help and settings" aria-haspopup="menu">⋯</button>
 </header>
 
 <main class="work">
@@ -33,31 +36,46 @@
     <div id="map" data-own-touch></div>
     <div id="field-names" class="fieldnames" hidden></div>
     <div id="empty" class="emptymap">
-      <h2>Nothing on the map yet</h2>
-      <p>Build a trial, put it in the right place and make the files for the tractor or the plot seeder. Start from a MiniGIS project, other layers, your own orthomosaics, or the sample. Files are read on this device and never sent anywhere.</p>
-      <div class="row"><button id="btn-add2" class="btn primary">Add…</button><button id="btn-sample" class="btn">Try the sample</button><button id="btn-tour" class="btn">Take the tour</button></div>
-      <p style="margin-top: 12px">New here? The tour takes a minute and shows an invented sample. The <b>?</b> button at the top opens the guide.</p>
+      <h2>Plan a field trial</h2>
+      <p>Design the plots, put them on the map, and save files for the seeder or the tractor display.</p>
+      <div class="startcards">
+        <button id="btn-sample" class="startcard primary"><span class="sc-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><span><b>See a sample</b><small>An invented field with a placed trial, ready to try</small></span></button>
+        <button id="btn-newtrial" class="startcard"><span class="sc-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 14v6M13.5 17h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><b>Start a trial</b><small>Rows, columns, plot sizes and the machine</small></span></button>
+        <button id="btn-add2" class="startcard"><span class="sc-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><b>Open my files</b><small>A MiniGIS project, GeoJSON, KML, shapefiles, orthomosaics</small></span></button>
+      </div>
+      <p class="startfoot"><button id="btn-tour" class="linkbtn">Take the one-minute tour</button><span>Your files stay on this device.</span></p>
     </div>
-    <button id="btn-fit" class="btn mapbtn" title="Show everything" aria-label="Show everything">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
-    <div id="measure-bar" class="measurebar" role="group" aria-label="Measure">
-      <button id="btn-distance" class="btn" title="Measure a distance: tap two or more points" aria-label="Measure a distance" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17 17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <button id="btn-area" class="btn" title="Measure an area: tap its corners" aria-label="Measure an area" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6 18 4l2 13-12 3z" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="5" cy="6" r="1.6" fill="currentColor"/><circle cx="18" cy="4" r="1.6" fill="currentColor"/><circle cx="20" cy="17" r="1.6" fill="currentColor"/><circle cx="8" cy="20" r="1.6" fill="currentColor"/></svg></button>
-      <button id="btn-coords" class="btn" title="Coordinates of a point: tap it" aria-label="Coordinates of a point" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v5M12 17v5M2 12h5M17 12h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+    <div id="ctl-view" class="mapctl ctl-view" role="group" aria-label="View">
+      <button id="btn-fit" class="btn" title="Show everything" aria-label="Show everything">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+    <div id="ctl-tools" class="mapctl ctl-tools" role="toolbar" aria-label="Map tools">
+      <div class="measurewrap">
+        <button id="btn-measure" class="btn" title="Measure: a distance, an area, or the coordinates of a point" aria-label="Measure" aria-haspopup="true" aria-expanded="false" aria-controls="measure-bar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17 17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ctl-label">Measure</span>
+        </button>
+        <div id="measure-bar" class="measurebar" role="group" aria-label="Measure" hidden>
+          <button id="btn-distance" class="btn" title="Measure a distance: tap two or more points" aria-label="Measure a distance" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 18 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="4" cy="18" r="2" fill="currentColor"/><circle cx="18" cy="6" r="2" fill="currentColor"/></svg><span>Distance</span></button>
+          <button id="btn-area" class="btn" title="Measure an area: tap its corners" aria-label="Measure an area" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6 18 4l2 13-12 3z" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="5" cy="6" r="1.6" fill="currentColor"/><circle cx="18" cy="4" r="1.6" fill="currentColor"/><circle cx="20" cy="17" r="1.6" fill="currentColor"/><circle cx="8" cy="20" r="1.6" fill="currentColor"/></svg><span>Area</span></button>
+          <button id="btn-coords" class="btn" title="Coordinates of a point: tap it" aria-label="Coordinates of a point" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v5M12 17v5M2 12h5M17 12h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Coordinates</span></button>
+        </div>
+      </div>
       <button id="btn-here" class="btn" title="Where am I: your position, how good it is, and the plot you stand in" aria-label="Where am I" aria-pressed="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.4" fill="currentColor"/></svg>
-    </button>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.4" fill="currentColor"/></svg><span class="ctl-label">Where am I</span>
+      </button>
+      <button id="btn-plan" class="btn" title="Plan and check: plots that fit, overlaps, notes, print" aria-label="Plan and check: plots that fit, overlaps, notes, print" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9zM7 5.5H5v15h14v-15h-2M8.5 13l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ctl-label">Plan and check</span>
+      </button>
     </div>
-    <button id="btn-plan" class="btn mapbtn third" title="Plan and check: plots that fit, overlaps, notes, print" aria-label="Plan and check: plots that fit, overlaps, notes, print" aria-haspopup="dialog">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9zM7 5.5H5v15h14v-15h-2M8.5 13l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
-    <div id="undo-bar" class="undobar" role="group" aria-label="Undo and redo">
+    <div id="undo-bar" class="mapctl ctl-history" role="group" aria-label="Undo and redo">
       <button id="btn-undo" class="btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button id="btn-redo" class="btn" title="Redo (Ctrl+Shift+Z or Ctrl+Y)" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <button id="btn-time" class="btn" title="Through time: slide through the dates of your orthomosaics and the Sentinel-2 pictures" aria-label="Through time" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="14" cy="17" r="2.6" fill="currentColor"/><path d="M5 4h14v8H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="m5 10 4-3 3 2 3-3 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
       <button id="btn-timeline" class="btn" title="Timeline of this session: go back to any step, or forward again" aria-label="Timeline" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M12 8v4l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <span class="ctl-sep" aria-hidden="true"></span>
+      <button id="btn-time" class="btn" title="Through time: slide through the dates of your orthomosaics and the Sentinel-2 pictures" aria-label="Through time" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m4 11 4-3 3 2 3-3 6 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M3 20h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="14" cy="20" r="2.4" fill="currentColor"/></svg></button>
     </div>
+    <div id="inspector" class="inspector" role="region" aria-label="Selected" hidden></div>
     <div id="timebar" class="timebar" role="group" aria-label="Through time" hidden></div>
   </div>
   <aside id="panel" class="panel" aria-label="Layers"></aside>

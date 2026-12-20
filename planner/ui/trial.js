@@ -541,17 +541,16 @@ export function setupTrials(app) {
       const errMove = h('div', { class: 'tb-err', hidden: true, id: 'mt-move-err' }), errTurn = h('div', { class: 'tb-err', hidden: true, id: 'mt-turn-err' });
       const inp = (id, label, obj, key) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', id, disabled: off, placeholder: '0', oninput: (e) => { obj[key] = e.target.value; } }));
       const pivotChoices = [['corner', `The marked corner (${CORNER_NAMES[corner]})`], ['centre', 'The middle'], ['point', Array.isArray(around) ? 'The point you tapped' : 'A point on the map…']];
-      return h('div', { class: 'mt-box', id: 'mt-box' },
-        h('h3', {}, 'Move and turn'),
+      // the Move tab holds the pad, the dial and their steps; the typed moves and turns go to the Exact tab
+      const main = h('div', { class: 'mt-box', id: 'mt-box' },
         h('div', { class: 'mt-row' },
           h('div', { class: 'mt-pad', role: 'group', 'aria-label': 'Move along the trial\'s own sides' },
             h('span'), arrow('mt-up', 'M12 19V5M6 11l6-6 6 6', `Move ${step} m across the rows, away from row 1`, 0, 1), h('span'),
             arrow('mt-left', 'M19 12H5M11 6l-6 6 6 6', `Move ${step} m along the rows, back towards column 1`, -1, 0), h('div', { class: 'mt-mid', 'aria-hidden': 'true' }, `${step} m`), arrow('mt-right', 'M5 12h14M13 6l6 6-6 6', `Move ${step} m along the rows, forward`, 1, 0),
             h('span'), arrow('mt-down', 'M12 5v14M6 13l6 6 6-6', `Move ${step} m across the rows, towards row 1`, 0, -1), h('span')),
           dial),
-        h('p', { class: 'muted mt-note' }, 'The arrows move the trial along its own rows and across them, whatever way it lies. The dial turns it.'),
-        chips('mt-step', 'Each arrow moves', [0.1, 0.5, 1, 5, 10], step, (v) => { step = v; }, 'm'),
-        chips('mt-turnstep', 'Each turn and the dial step', [0.1, 1, 5, 15, 90], turnStep, (v) => { turnStep = v; }, '°'),
+        chips('mt-step', 'Move step', [0.1, 0.5, 1, 5, 10], step, (v) => { step = v; }, 'm'),
+        chips('mt-turnstep', 'Turn step', [0.1, 1, 5, 15, 90], turnStep, (v) => { turnStep = v; }, '°'),
         h('div', { class: 'row mt-turns' },
           h('button', { class: 'btn', id: 'mt-ccw', disabled: off, title: `Turn ${turnStep}° anticlockwise`, onclick: () => turnAround(-turnStep) }, `⟲ ${turnStep}°`),
           h('button', { class: 'btn', id: 'mt-cw', disabled: off, title: `Turn ${turnStep}° clockwise`, onclick: () => turnAround(turnStep) }, `⟳ ${turnStep}°`)),
@@ -563,6 +562,8 @@ export function setupTrials(app) {
               if (at) around = at;
               draw();
             } }, text)))),
+        h('p', { class: 'muted mt-note' }, 'The arrows move the trial along its own rows and across them, whatever way it lies. The dial turns it.'));
+      const typed = h('div', { class: 'mt-box', id: 'mt-typedbox' }, h('h3', {}, 'Move or turn by a typed amount'),
         h('div', { class: 'tb-grid mt-typed' }, inp('mt-along', 'Along the rows (m)', typedMove, 'along'), inp('mt-across', 'Across the rows (m)', typedMove, 'across'),
           h('button', { class: 'btn', id: 'mt-move', disabled: off, onclick: () => {
             const a = number(typedMove.along || '0'), b = number(typedMove.across || '0');
@@ -577,6 +578,7 @@ export function setupTrials(app) {
             if (v === null) { errTurn.textContent = 'Type a number of degrees, such as 2.5 or -90.'; return; }
             if (v) turnAround(v);
           } }, 'Turn'), errTurn));
+      return { main, typed };
     }
     const live = h('p', { class: 'note', id: 'pos-live', hidden: true });
     /** How much of the map this sheet hides: [top, right, bottom, left] in pixels. */
@@ -684,6 +686,12 @@ export function setupTrials(app) {
       e.preventDefault(); e.stopPropagation();
       if (arrow) moveBy(arrow[0] * step, arrow[1] * step, 'Nudged', true); else turnBy(turn * step, 'Nudged', true);
     };
+    let tab = 'move', showProblems = false, howOpen = !howtoSeen;
+    howtoSeen = true;
+    const footUndo = h('button', { class: 'btn', id: 'pos-undo', onclick: () => { if (change(fieldId, (ws) => T.undoTrial(ws, fieldId))) draw(); } }, 'Undo');
+    const footRedo = h('button', { class: 'btn', id: 'pos-redo', onclick: () => { if (change(fieldId, (ws) => T.redoTrial(ws, fieldId))) draw(); } }, 'Redo');
+    const footRevert = h('button', { class: 'btn', id: 'pos-revert', title: 'Back to where the trial was when this sheet opened', onclick: () => { if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: { ...opened, final: false } }, 'Back to the position before'))) { corner = opened.corner; draw(); } } }, 'Cancel changes');
+    const footZoom = h('button', { class: 'btn', id: 'pos-zoom', onclick: () => zoomTo() }, 'Zoom to');
     const draw = () => {
       const st = state();
       if (!st) { sheet?.close(); return; }
@@ -701,37 +709,50 @@ export function setupTrials(app) {
       const undo = T.undoState(f), same = JSON.stringify(tr.record) === JSON.stringify(opened);
       const onMap = rec.zone === mapview.getZone();
       live.hidden = true;
+      const box = moveTurnBox(st), problems = problemNote(fieldId, 'pos-problems');
+      const tabBtn = (k, label) => h('button', { role: 'tab', id: `pos-tab-${k}`, 'aria-selected': String(tab === k), 'aria-controls': `pos-pane-${k}`, onclick: () => { tab = k; draw(); } }, label);
+      const pane = (k, ...kids) => h('div', { class: 'pos-pane', id: `pos-pane-${k}`, role: 'tabpanel', 'aria-labelledby': `pos-tab-${k}`, hidden: tab !== k }, ...kids);
+      const fmt = (v, d) => v.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/,/g, ' ');
+      const nProblems = problems ? problems.children.length : 0;
       const body = [
-        final ? h('p', { class: 'note warn', id: 'pos-final' }, 'This trial is marked final and does not move. Reopen it to change it.') : null,
-        final ? null : h('p', { class: 'muted', id: 'pos-help' }, onMap
-          ? 'On the map: drag inside the frame to move the trial, drag a corner to turn it around the marked corner, tap a corner to make it the marked one. Keys: arrows move 1 m, comma and full stop turn 1°; with Alt 0.1, with Shift 10. Escape gives up a drag.'
-          : 'This trial is in another coordinate zone than the map, so it moves by typed numbers only.'),
-        live,
-        problemNote(fieldId, 'pos-problems'),
-        moveTurnBox(st),
-        h('h3', {}, 'Exact position'),
-        h('div', { class: 'field' }, h('div', { class: 'lab' }, 'The numbers below are for this corner; turning pivots around it'),
-          h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Corner', id: 'pos-corner' }, CORNERS.map((c) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(c === corner), 'data-key': c, onclick: () => { corner = c; if (around !== 'corner' && !Array.isArray(around)) around = 'corner'; draw(); } }, CORNER_NAMES[c])))),
-        h('div', { class: 'tb-grid' },
-          field('pos-e', 'East (m)', (rec.origin_e_mm / 1000).toFixed(3), (v) => ({ origin_e_mm: Math.round(v * 1000) }), 'Moved'),
-          field('pos-n', 'North (m)', (rec.origin_n_mm / 1000).toFixed(3), (v) => ({ origin_n_mm: Math.round(v * 1000) }), 'Moved'),
-          field('pos-bearing', 'Bearing of the rows (°, clockwise from north)', (rec.bearing_udeg / 1e6).toFixed(6), (v) => ({ bearing_udeg: ((Math.round(v * 1e6) % 360000000) + 360000000) % 360000000 }), 'Turned')),
-        h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Turn around this corner'), h('div', { class: 'seg', id: 'pos-turn' }, [-90, -10, -1, -0.1, 0.1, 1, 10, 90].map(turn))),
-        final || !onMap ? null : h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Lay it along lines on the map'), h('div', { class: 'row' },
-          h('button', { class: 'btn', id: 'pos-parallel', onclick: turnAlong }, 'Parallel, in place…'), h('button', { class: 'btn', id: 'pos-align1', onclick: alignOne }, 'Along one line…'), h('button', { class: 'btn', id: 'pos-align2', onclick: alignTwo }, 'Into the corner of two lines…'))),
-        h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Typed sizes are'),
-          h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Typed sizes are', id: 'pos-ground' }, [{ key: true, label: 'Metres on the ground' }, { key: false, label: 'Metres in the map grid (as MiniGIS)' }].map((o) =>
-            h('button', { class: 'chip', role: 'radio', 'aria-checked': String(o.key === rec.ground), disabled: final, onclick: () => apply({ ground: o.key }, o.key ? 'Sizes set to ground metres' : 'Sizes set to grid metres') }, o.label)))),
-        h('p', { class: 'muted', id: 'pos-info' }, `${zoneName(rec.zone)} (EPSG ${rec.zone}). ${tr.versions.length} version${tr.versions.length === 1 ? '' : 's'} kept.`),
-        h('div', { class: 'row' },
-          h('button', { class: 'btn', id: 'pos-undo', disabled: !undo.undo || final, onclick: () => { if (change(fieldId, (ws) => T.undoTrial(ws, fieldId))) draw(); } }, 'Undo'),
-          h('button', { class: 'btn', id: 'pos-redo', disabled: !undo.redo || final, onclick: () => { if (change(fieldId, (ws) => T.redoTrial(ws, fieldId))) draw(); } }, 'Redo'),
-          h('button', { class: 'btn', id: 'pos-revert', disabled: same || final, title: 'Back to where the trial was when this sheet opened', onclick: () => { if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: { ...opened, final: false } }, 'Back to the position before'))) { corner = opened.corner; draw(); } } }, 'Cancel changes'),
-          h('button', { class: 'btn', id: 'pos-zoom', onclick: () => zoomTo() }, 'Zoom to')),
+        h('div', { class: 'pos-head' },
+          h('div', { id: 'pos-readout', 'aria-live': 'polite', title: `${CORNER_NAMES[corner]} corner, ${zoneName(rec.zone)}` }, `E ${fmt(rec.origin_e_mm / 1000, 2)}   N ${fmt(rec.origin_n_mm / 1000, 2)}   ${fmt(rec.bearing_udeg / 1e6, 1)}°`),
+          final ? h('p', { class: 'note warn', id: 'pos-final' }, 'This trial is marked final and does not move. Reopen it to change it.') : null,
+          problems ? h('div', { class: 'pos-warnline', id: 'pos-warnline' }, h('span', { class: 'grow' }, nProblems === 1 ? problems.textContent : `${nProblems} things to look at`), h('button', { class: 'btn small', id: 'pos-showprob', 'aria-expanded': String(showProblems), onclick: () => { showProblems = !showProblems; draw(); } }, showProblems ? 'Hide' : 'Show')) : null,
+          problems && showProblems ? problems : (problems ? h('div', { hidden: true }, problems) : null),
+          live,
+          h('div', { class: 'pos-tabs', role: 'tablist', 'aria-label': 'Ways to move it' }, tabBtn('move', 'Move'), tabBtn('exact', 'Exact'), tabBtn('align', 'Align'))),
+        pane('move',
+          final ? null : h('details', { class: 'howto', id: 'pos-help', open: howOpen, ontoggle: (e) => { howOpen = e.target.open; } }, h('summary', {}, 'How to move it on the map'),
+            h('p', { class: 'muted' }, onMap
+              ? 'Drag inside the frame to move the trial, drag a corner to turn it around the marked corner, tap a corner to make it the marked one.'
+              : 'This trial is in another coordinate zone than the map, so it moves by typed numbers only.'),
+            onMap && matchMedia('(pointer: fine)').matches ? h('p', { class: 'muted' }, 'Keys: arrows move 1 m, comma and full stop turn 1°; with Alt 0.1, with Shift 10. Escape gives up a drag.') : null),
+          box.main),
+        pane('exact',
+          h('div', { class: 'field' }, h('div', { class: 'lab' }, 'The numbers are for this corner; turning pivots around it'),
+            h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Corner', id: 'pos-corner' }, CORNERS.map((c) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(c === corner), 'data-key': c, onclick: () => { corner = c; if (around !== 'corner' && !Array.isArray(around)) around = 'corner'; draw(); } }, CORNER_NAMES[c])))),
+          h('div', { class: 'tb-grid' },
+            field('pos-e', 'East (m)', (rec.origin_e_mm / 1000).toFixed(3), (v) => ({ origin_e_mm: Math.round(v * 1000) }), 'Moved'),
+            field('pos-n', 'North (m)', (rec.origin_n_mm / 1000).toFixed(3), (v) => ({ origin_n_mm: Math.round(v * 1000) }), 'Moved'),
+            field('pos-bearing', 'Bearing of the rows (°, clockwise from north)', String(Math.round(rec.bearing_udeg / 1e3) / 1e3), (v) => ({ bearing_udeg: ((Math.round(v * 1e6) % 360000000) + 360000000) % 360000000 }), 'Turned')),
+          h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Turn around this corner'), h('div', { class: 'seg', id: 'pos-turn' }, [-90, -10, -1, -0.1, 0.1, 1, 10, 90].map(turn))),
+          box.typed,
+          h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Distances are'),
+            h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Distances are', id: 'pos-ground' }, [{ key: true, label: 'On the ground' }, { key: false, label: 'In the map grid (as MiniGIS)' }].map((o) =>
+              h('button', { class: 'chip', role: 'radio', 'aria-checked': String(o.key === rec.ground), disabled: final, onclick: () => apply({ ground: o.key }, o.key ? 'Sizes set to ground metres' : 'Sizes set to grid metres') }, o.label)))),
+          h('p', { class: 'muted', id: 'pos-info' }, `${zoneName(rec.zone)} (EPSG ${rec.zone}). ${tr.versions.length} version${tr.versions.length === 1 ? '' : 's'} kept.`)),
+        pane('align',
+          final || !onMap ? h('p', { class: 'muted' }, final ? 'A final trial does not move.' : 'This trial is in another coordinate zone than the map: it cannot be laid along lines on this map.') : h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Lay it along lines on the map'), h('div', { class: 'row' },
+            h('button', { class: 'btn', id: 'pos-parallel', onclick: turnAlong }, 'Parallel, in place…'), h('button', { class: 'btn', id: 'pos-align1', onclick: alignOne }, 'Along one line…'), h('button', { class: 'btn', id: 'pos-align2', onclick: alignTwo }, 'Into the corner of two lines…'))),
+          final ? null : h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Fill a field'), h('div', { class: 'row' }, h('button', { class: 'btn', id: 'pos-fill', onclick: () => fillSheet(fieldId) }, 'Fill the field…')),
+            h('p', { class: 'muted' }, 'As many rows and columns as fit inside the field outline, with a headland.'))),
       ].filter(Boolean);
+      // the footer: undo and redo on the left, Done on the right; the rest under them
+      footUndo.disabled = !undo.undo || final; footRedo.disabled = !undo.redo || final; footRevert.disabled = same || final;
       if (sheet) sheet.body.replaceChildren(...body);
       else {
-        sheet = openSheet({ title: `Position of ${f.name}`, body, onClose: () => { document.removeEventListener('keydown', onKey, true); mapview.setFrame(null); if (active === me) active = null; } });
+        sheet = openSheet({ title: `Place ${f.name}`, body, foot: [footUndo, footRedo, footRevert, footZoom, h('button', { class: 'btn primary donebtn', id: 'pos-done', onclick: () => sheet.close() }, 'Done')], onClose: () => { document.removeEventListener('keydown', onKey, true); mapview.setFrame(null); if (active === me) active = null; } });
         sheet.el.classList.add('side');
         document.addEventListener('keydown', onKey, true);
       }
@@ -765,6 +786,7 @@ export function setupTrials(app) {
   }
 
   let labelling = null;     // the trial whose labels sheet is open: {fieldId, draw}
+  let howtoSeen = false;    // the how-to of the position sheet opens the first time only, in this session
   function labelsSheet(fieldId) {
     active?.close();
     let sheet = null;
@@ -776,22 +798,22 @@ export function setupTrials(app) {
       const outline = outlineIn(f.trial.record.zone), outside = outline ? T.plotsOutside(plots, outline).length : 0;
       const body = [
         h('p', { class: 'muted', id: 'lab-help' }, 'Tap a plot on the map to set its label and its kind, or to take it out. Places without a plot show as dotted outlines while this sheet is open.'),
-        h('p', { id: 'lab-counts' }, [...kinds.filter(([, n]) => n).map(([k, n]) => `${n} ${k}`), gone ? `${gone} place${gone === 1 ? '' : 's'} without a plot` : null].filter(Boolean).join(' · ')),
-        problemNote(fieldId, 'lab-problems'),
-        h('div', { class: 'tb-grid' },
+        h('p', { id: 'lab-counts' }, [...kinds.filter(([, n]) => n).map(([k, n]) => `${n} ${k} plot${n === 1 ? '' : 's'}`), gone ? `${gone} place${gone === 1 ? '' : 's'} without a plot` : null].filter(Boolean).join(' · ')),
+        (() => { const n = problemNote(fieldId, 'lab-problems'); if (!n || n.children.length < 3) return n; const d = h('details', { class: 'probfold' }, h('summary', {}, `${n.children.length} things to look at`), n); return d; })(),
+        h('div', { class: 'labacts' },
           h('button', { class: 'btn', id: 'lab-outer', onclick: () => run((ws) => T.markOuter(ws, fieldId), 'The outer plots are border plots. They are drawn with lines across.') }, 'Outer plots are border plots'),
           h('button', { class: 'btn', id: 'lab-research', disabled: kinds[0][1] === plots.length - gone, onclick: () => run((ws) => T.setAllPlots(ws, fieldId, { category: 'research' })) }, 'All are research plots'),
           outline ? h('button', { class: 'btn', id: 'lab-cut', disabled: !outside, onclick: async () => {
             if (!(await confirmSheet('Take out the plots outside the outline?', `${outside} plot${outside === 1 ? '' : 's'} not wholly inside the field outline become places without a plot. You can bring them back.`, 'Take them out'))) return;
             run((ws) => T.cutOutside(ws, fieldId, app.shapes()[fieldId][0].features, outline).slice(0, 2));
           } }, outside ? `Take out the ${outside} outside the outline` : 'No plot is outside the outline') : null,
-          h('button', { class: 'btn', id: 'lab-restore', disabled: !gone, onclick: () => run((ws) => T.setAllPlots(ws, fieldId, { removed: false })) }, gone ? `Bring back ${gone} plot${gone === 1 ? '' : 's'}` : 'Every place has a plot')),
+          h('button', { class: 'btn', id: 'lab-restore', disabled: !gone, onclick: () => run((ws) => T.setAllPlots(ws, fieldId, { removed: false })) }, gone ? `Put back ${gone} plot${gone === 1 ? '' : 's'} taken out` : 'No plot is taken out')),
         outline ? null : h('p', { class: 'muted' }, 'To cut a trial on the field edge: tap the field outline on the map (a layer you added) and choose "Use as the field outline".'),
         h('p', { class: 'muted' }, 'To colour plots by kind or by a column, open the season\'s colours.'),
       ].filter(Boolean);
       if (sheet) sheet.body.replaceChildren(...body);
       else {
-        sheet = openSheet({ title: `Labels and plots of ${f.name}`, body, onClose: () => { if (labelling === me) { labelling = null; mapview.setLabelField(null); } } });
+        sheet = openSheet({ title: `Labels and plot kinds: ${f.name}`, body, foot: [h('button', { class: 'btn primary donebtn', id: 'lab-done', onclick: () => sheet.close() }, 'Done')], onClose: () => { if (labelling === me) { labelling = null; mapview.setLabelField(null); } } });
         sheet.el.classList.add('side');
       }
     };
@@ -1082,14 +1104,14 @@ export function setupTrials(app) {
     const f = S().ws.fields[fieldId], g = M.groupOfField(S().ws, fieldId), others = S().ws.groups.filter((x) => x.id !== g.id), final = f.trial.record.final;
     const key = await ask(f.name, [
       { head: 'Place' },
-      { key: 'position', label: 'Position and turning…', sub: 'Typed east, north and bearing; pivot around a corner' },
+      { key: 'position', label: 'Move and turn…', sub: 'Arrows and a dial, typed east, north and bearing, or along a line' },
       ...(final ? [] : [{ key: 'anchor', label: 'Anchor corner…', sub: `Now ${ANCHOR_NAMES[f.trial.record.corner]}. That corner stays put when the design changes` }]),
       ...(final ? [] : [{ key: 'fill', label: 'Fill the field…', sub: 'As many rows and columns as fit inside the field outline, with a headland' }]),
       { key: 'zoom', label: 'Zoom to' },
       { head: 'Design and plots' },
       ...(final ? [] : [{ key: 'design', label: 'Change the design…', sub: 'Rows, columns, sizes, lines, plot data. The trial stays at its anchor corner' }]),
-      { key: 'labels', label: 'Labels and kinds of plot…', sub: 'Label plots, mark border plots, take plots out, see problems' },
-      { key: 'fit', label: 'Does it suit the machine?…', sub: 'Plot widths, ways between rows and headlands against the machine' },
+      { key: 'labels', label: 'Labels and plot kinds…', sub: 'Label plots, mark border plots, take plots out, see problems' },
+      { key: 'fit', label: 'Check against the machine…', sub: 'Plot widths, ways between rows and headlands against the machine' },
       { head: 'Export' },
       { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile or a trial file for MiniGIS, with a map of what is written' },
       { key: 'machine', label: 'Files for a machine…', sub: 'WINTERSTEIGER plot seeder, Trimble display' },
