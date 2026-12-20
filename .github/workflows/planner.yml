@@ -1,9 +1,9 @@
 name: planner
 on:
   push:
-    paths: ['planner/**', 'planner-next/**', 'mgis2x/**', '.github/workflows/planner.yml']
+    paths: ['planner/**', 'mgis2x/**', '.github/workflows/planner.yml']
   pull_request:
-    paths: ['planner/**', 'planner-next/**', 'mgis2x/**', '.github/workflows/planner.yml']
+    paths: ['planner/**', 'mgis2x/**', '.github/workflows/planner.yml']
 permissions:
   contents: read
 jobs:
@@ -12,8 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # planner-next is the test version of the planner, for review before it replaces planner/
-        app: [planner, planner-next]
+        # a test copy of the planner (planner-next/) is added here while it is up for review
+        app: [planner]
     defaults:
       run:
         working-directory: ${{ matrix.app }}

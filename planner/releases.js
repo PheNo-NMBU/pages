@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.90.0', date: '2026-12-19T09:00:00Z', items: [
+    { text: 'A new look: one set of sizes and colours, darker lines for sunlight, and buttons big enough for a finger.', guide: '' },
+    { text: 'Tap a trial on the map: a bar shows Move, Design, Labels and Export. Measure opens distance, area and coordinates.', guide: 'place' },
+    { text: 'The side panel has three tabs: Layers, Images and Map. Moving a trial has three: Move, Exact and Align.', guide: 'start' },
+    { text: 'No question at the start: See a sample puts it on the map at once. Your name is asked at the first change.', guide: 'words' },
+  ] },
   { version: '0.81.0', date: '2026-12-18T16:20:00Z', items: [
     { text: 'The top of the layer list always says how many layers are ticked, and each season or group with ticked layers says how many.', guide: '' },
   ] },

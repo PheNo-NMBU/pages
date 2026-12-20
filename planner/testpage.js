@@ -3,5 +3,5 @@
 // - shows a "Test version" tag in the top bar,
 // - does not write plannerSeenVersion (that belongs to the live planner's "what is new"),
 // - keeps its offline copy in caches named plannernext-*, which the live planner's service worker leaves alone.
-// Set it to false when this copy replaces the live planner.
-export const TEST_PAGE = true;
+// It is false here: this is the live planner. A new test copy (planner-next/) sets it to true.
+export const TEST_PAGE = false;

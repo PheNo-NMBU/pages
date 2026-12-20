@@ -17,13 +17,19 @@ for name in NAMES:
     shutil.copy2(os.path.join(FIX, 'tiles-deflate.tif'), paths[-1])
 
 
-def panel(page, device):
-    if device != 'phone':
-        return '#panel'
-    if page.locator('.sheet .panelbody').count() == 0:
-        page.click('#btn-layers')
-        page.wait_for_selector('.sheet .panelbody')
-    return '.sheet .panelbody'
+def panel(page, device, tab='images'):
+    """The side panel (a sheet on a phone), open at its Images tab unless another is asked for."""
+    P = '#panel'
+    if device == 'phone':
+        if page.locator('.sheet .panelbody').count() == 0:
+            page.click('#btn-layers')
+            page.wait_for_selector('.sheet .panelbody')
+        P = '.sheet .panelbody'
+    t = page.locator(f'{P} #ptab-{tab}')
+    if t.count() and t.get_attribute('aria-selected') != 'true':
+        t.click()
+        page.wait_for_selector(f'{P} #ptab-{tab}[aria-selected="true"]')
+    return P
 
 
 def listed(page, P):

@@ -50,15 +50,17 @@ import { DRAWN_SOURCE } from '../drawing.js';
 import * as D from '../drawing.js';
 import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, WHEN_CHOICES, cloudLimit, passesByMonth, passesFrom, passesUrl, planetMosaics, planetMosaicsUrl, satelliteBackground, satelliteProblem, stepParts, withSatellite } from '../satellite.js';
 import { setupImages } from './images.js';
+import { setupInspector } from './inspector.js';
 import { storageEstimate } from '../imagestore.js';
 
 import { RELEASES, APP_VERSION, RELEASED, newsSince, releaseTime } from '../releases.js';
+import { TEST_PAGE } from '../testpage.js';
 
 export { APP_VERSION };   // the version lives in releases.js, with what changed
 const DEFAULT_BACKGROUNDS = [];
 
 const store = createStore({
-  ws: M.emptyWorkspace(), images: [], expanded: new Set(), openFields: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, searchScope: 'all', imagesCompact: loadPref('imagesCompact', true), fieldNames: loadPref('fieldNames', false), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false, timeView: null,
+  ws: M.emptyWorkspace(), images: [], panelTab: 'layers', filtersOpen: false, expanded: new Set(), openFields: new Set(), query: '', catFilter: new Set(), picking: false, picked: new Set(), selField: null, searchScope: 'all', imagesCompact: loadPref('imagesCompact', true), fieldNames: loadPref('fieldNames', false), styleVersion: 0, shapesVersion: 0, backgrounds: DEFAULT_BACKGROUNDS, ready: false, timeView: null,
   theme: loadPref('theme', 'device'), size: loadPref('size', 'auto'), motion: loadPref('motion', 'full'),
 });
 const S = () => store.get();
@@ -316,6 +318,17 @@ document.addEventListener('keydown', (e) => {
 
 // the name changes are written down under (kept on this device only)
 const myName = () => String(loadPref('me', '') || '');
+/** The first change written down without a name: a quiet message offers to add one (once a session, never a blocking sheet). */
+let nameAsked = false;
+function askNameSoon() {
+  if (nameAsked) return;
+  nameAsked = true;
+  setTimeout(() => {
+    if (myName()) return;
+    const el = toast('Changes are written down in the history with your name. Add it, so colleagues see who changed what.', '', true, 'ask-name');
+    el.insertBefore(h('button', { class: 'btn small primary', id: 'ask-name-go', onclick: () => { el.remove(); setupSheet(); } }, 'Add my name'), el.lastChild);
+  }, 600);
+}
 function setWs(ws, { style = false, force = false } = {}) {
   const hit = force ? '' : M.protectedChange(S().ws, ws);
   if (hit) { tellProtected(hit); return false; }
@@ -327,6 +340,7 @@ function setWs(ws, { style = false, force = false } = {}) {
     lastLines = lines;
     if (lines.length) {
       ws = H.addToLog(ws, lines, myName());
+      if (!myName()) askNameSoon();
     }
   }
   store.set({ ws, styleVersion: S().styleVersion + (style ? 1 : 0) });
@@ -625,22 +639,31 @@ function panelHtml() {
   const scope = s.searchScope === 'shown' || ws.groups.some((g) => g.id === s.searchScope) ? s.searchScope : 'all';
   const found = L.findFields(ws, s.query, s.catFilter, scope), filtering = found.active, picking = true;
   const ticked = [...s.picked].filter((id) => ws.fields[id]);
-  // how many are ticked, always in sight at the top of the list
-  let out = `<div class="psum" id="psum"><span>${esc(M.summary(ws, s.images))}</span><span class="tickcount${ticked.length ? ' on' : ''}" id="p-ticked" title="Layers ticked for one action together">${ticked.length} ticked</span></div>`;
-  out += `<div class="psearch"><input type="search" id="p-search" class="textfield" placeholder="Search layers; -word leaves out" value="${esc(s.query)}" data-act="search" aria-label="Search layers" autocomplete="off"></div>`;
-  // where to search: every layer, only those shown, or one season
-  {
+  const tab = PANEL_TABS.some((t) => t.key === s.panelTab) ? s.panelTab : 'layers';
+  const nLayers = Object.keys(ws.fields).length, nImages = s.images.length;
+  // three tabs: the layers (seasons, groups, guide lines), the orthomosaics, and the map itself (background, coordinate system)
+  let out = `<div class="ptabs" role="tablist" aria-label="Side panel">${PANEL_TABS.map((t) => `<button class="ptab" role="tab" id="ptab-${t.key}" data-act="p-tab" data-id="${t.key}" aria-selected="${tab === t.key}">${t.label}${t.key === 'layers' && nLayers ? ` <span class="n">${nLayers}</span>` : ''}${t.key === 'images' && nImages ? ` <span class="n">${nImages}</span>` : ''}</button>`).join('')}</div>`;
+  if (tab === 'images') return out + images.panelHtml();
+  if (tab === 'map') return out + mapTabHtml();
+  const nFilters = (scope !== 'all' ? 1 : 0) + s.catFilter.size;
+  const showFilters = s.filtersOpen || nFilters > 0;
+  out += `<div class="psearch"><input type="search" id="p-search" class="textfield" placeholder="Search layers" value="${esc(s.query)}" data-act="search" aria-label="Search layers (a word with - in front leaves out)" title="Every word must be in the name, its layers or its category; -word leaves out" autocomplete="off">`
+    + `<button class="btn" id="p-filter" data-act="p-filters" aria-pressed="${showFilters}" aria-expanded="${showFilters}" title="Where to search, and categories">Filter${nFilters ? ` <span class="badge">${nFilters}</span>` : ''}</button>`
+    + `<button class="btn" id="p-select" data-act="pick-mode" aria-pressed="${!!s.picking}" title="Tick layers to do one thing with all of them">${s.picking ? 'Done' : 'Select'}</button></div>`;
+  if (showFilters) {
+    out += '<div class="pfilters" id="p-filters">';
     const sc = (key, label, tip) => `<button class="chip" data-act="search-scope" data-id="${key}" aria-pressed="${scope === key}" title="${esc(tip)}">${label}</button>`;
     const seasonsAll = ws.groups.filter((g) => !g.permanent);
-    out += `<div class="pscope" role="group" aria-label="Where to search">${sc('all', 'All', 'Search every layer')}${sc('shown', 'Shown', 'Only layers that are switched on')}${seasonsAll.length ? `<select id="p-search-season" class="chipselect${scope !== 'all' && scope !== 'shown' ? ' on' : ''}" data-act="search-season" aria-label="Search one season only"><option value="">One season…</option>${seasonsAll.map((g) => `<option value="${esc(g.id)}" ${scope === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>` : ''}</div>`;
-  }
-  const counts = L.categoryCounts(ws);
-  if (counts.length > 1 || s.catFilter.size || counts.some((c) => c.category.id !== L.DEFAULT_CATEGORY)) {
-    out += '<div class="pcats" role="group" aria-label="Categories">';
+    out += `<div class="lab">Where</div><div class="pscope" role="group" aria-label="Where to search">${sc('all', 'All', 'Search every layer')}${sc('shown', 'Shown', 'Only layers that are switched on')}${seasonsAll.length ? `<select id="p-search-season" class="chipselect${scope !== 'all' && scope !== 'shown' ? ' on' : ''}" data-act="search-season" aria-label="Search one season only"><option value="">One season…</option>${seasonsAll.map((g) => `<option value="${esc(g.id)}" ${scope === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>` : ''}</div>`;
+    const counts = L.categoryCounts(ws);
+    out += '<div class="lab">Categories</div><div class="pcats" role="group" aria-label="Categories">';
     for (const { category: c, count } of counts) out += `<button class="chip" aria-pressed="${s.catFilter.has(c.id)}" data-act="cat-filter" data-id="${esc(c.id)}"><i class="swatch${c.color ? '' : ' none'}" style="background:${esc(c.color || 'transparent')}"></i>${esc(c.name)} <span class="n">${count}</span></button>`;
-    out += '<button class="btn small" data-act="cats-manage">Categories…</button></div>';
+    out += '<button class="btn small" data-act="cats-manage">Manage categories…</button></div></div>';
   }
-  if (filtering || ticked.length) out += `<div class="pbulk" id="p-bulk"><span class="grow" id="p-count">${found.ids.length} shown · ${ticked.length} ticked</span><button class="btn small" data-act="pick-all">Tick all shown</button><button class="btn small" data-act="pick-none" ${ticked.length ? '' : 'disabled'}>None</button><button class="btn small primary" data-act="bulk" ${ticked.length ? '' : 'disabled'}>Actions…</button></div>`;
+  const ticking = tickingNow();
+  // how many are ticked, always in sight at the top of the list
+  out += `<div class="psum" id="psum"><span>${esc(M.summary(ws, s.images))}</span>${ticking ? `<span class="tickcount${ticked.length ? ' on' : ''}" id="p-ticked" title="Layers ticked for one action together">${ticked.length} ticked</span>` : `<span class="tickcount" id="p-ticked" hidden>0 ticked</span>`}${filtering ? '<button class="linkbtn clearsearch" data-act="search-clear" id="p-clear">Clear search</button>' : ''}</div>`;
+  if (ticking) out += `<div class="pbulk" id="p-bulk"><span class="grow" id="p-count">${found.ids.length} shown · ${ticked.length} ticked</span><button class="btn small" data-act="pick-all">Tick all shown</button><button class="btn small" data-act="pick-none" ${ticked.length ? '' : 'disabled'}>None</button><button class="btn small primary" data-act="bulk" ${ticked.length ? '' : 'disabled'}>Actions…</button></div>`;
   const groupRows = (g) => {
     const list = filtering ? found.byGroup.get(g.id) || [] : g.fields;
     if (filtering && !list.length) return '';
@@ -691,21 +714,39 @@ function panelHtml() {
     out += typesRow(seasons, 'season-types', 'seasons', 'every season');
   if (Object.keys(ws.fields).length) out += `<div class="ptypes"><button class="chip" id="names-toggle" data-act="names-toggle" aria-pressed="${!!s.fieldNames}" title="Show the name of each layer on the map: a click selects it, a double click opens its menu">Layer names on the map</button></div>`;
   }
-  if (!seasons.length) out += '<div class="pnote">A season holds the fields of one year. Add a MiniGIS project and its fields become a season.</div>';
+  if (!seasons.length) out += '<div class="pempty">No seasons yet. Add a MiniGIS project, or start a trial.</div>';
   out += seasons.map(groupRows).join('');
-  if (seasons.length) out += '<div class="pnote" id="menu-hint" data-sec-start>Right click or long press a row for a small menu, ⋯ for the full one. A tap on a shape on the map selects it and its layer here; a double tap opens it.</div>';
-  out += `<div class="psec">${sectionTick(permanent, 'permanent', 'the groups not tied to a season')}<h3>Not tied to a season</h3><span class="secbtns">${permanent.length ? secBtn('perm-toggle', '', permanent.some((g) => g.visible) ? 'Hide all' : 'Show all', permanent.some((g) => g.visible) ? 'Hide every group here on the map' : 'Show every group here on the map', permanent.some((g) => g.visible) ? ICON.eye : ICON.eyeOff, true, `aria-pressed="${permanent.some((g) => g.visible)}"`) : ''}${openClose(permanent, 'permanent', 'groups')}${permanent.length > 1 ? secBtn('order', 'permanent', 'Order', 'Sort the groups and fix their order', ICON.order) : ''}${secBtn('draw', '', 'Draw', 'Draw an area, a line or a point by hand', ICON.pencil, true, 'id="p-draw"')}${secBtn('new-perm', '', 'New group', 'Make a group for what stays from year to year', ICON.folderPlus)}</span></div>`;
+  if (seasons.length && !tipsSeen.has('menu')) out += '<div class="ptip" id="menu-hint" data-sec-start><span>Tap a shape on the map to select it and see what you can do with it. Right click or long press a row for a short menu, ⋯ for all of it.</span><button class="iconbtn" data-act="tip-close" data-id="menu" aria-label="Close this tip" title="Close this tip">✕</button></div>';
+  out += `<div class="psec">${sectionTick(permanent, 'permanent', 'the groups not tied to a season')}<h3>Every year</h3><span class="secbtns">${permanent.length ? secBtn('perm-toggle', '', permanent.some((g) => g.visible) ? 'Hide all' : 'Show all', permanent.some((g) => g.visible) ? 'Hide every group here on the map' : 'Show every group here on the map', permanent.some((g) => g.visible) ? ICON.eye : ICON.eyeOff, true, `aria-pressed="${permanent.some((g) => g.visible)}"`) : ''}${openClose(permanent, 'permanent', 'groups')}${permanent.length > 1 ? secBtn('order', 'permanent', 'Order', 'Sort the groups and fix their order', ICON.order) : ''}${secBtn('draw', '', 'Draw', 'Draw an area, a line or a point by hand', ICON.pencil, true, 'id="p-draw"')}${secBtn('new-perm', '', 'New group', 'Make a group for what stays from year to year (not tied to a season): sensors, reference features, boundaries', ICON.folderPlus)}</span></div>`;
   out += typesRow(permanent, 'perm-types', 'permanent', 'every group not tied to a season');
-  if (!permanent.length) out += '<div class="pnote">For what stays from year to year: permanent sensors, reference features, larger boundaries. Move or copy fields here from a season.</div>';
+  if (!permanent.length) out += '<div class="pempty">Sensors, reference features and boundaries that stay from year to year. Nothing yet.</div>';
   out += permanent.map(groupRows).join('');
   if (filtering && !found.ids.length) out += '<div class="pnote" id="p-nothing">No layer matches the search.</div>';
   if (ws.bin?.length) out += `<div class="bgchips"><button class="btn small" data-act="bin">Bin (${ws.bin.length})</button></div>`;
   out += guides.panelHtml(sw);
-  out += images.panelHtml();
-  out += '<div class="psec"><h3>Background</h3></div><div class="bgchips" role="radiogroup" aria-label="Background map">';
+  return out;
+}
+
+const PANEL_TABS = [{ key: 'layers', label: 'Layers' }, { key: 'images', label: 'Images' }, { key: 'map', label: 'Map' }];
+const tipsSeen = new Set();        // one-time tips closed in this session (kept in memory only: no new stored keys)
+/** Tick boxes show while Select is on, while a search or a category filter is on, or while something is ticked. */
+function tickingNow() {
+  const s = S(), ws = s.ws;
+  if (s.picking) return true;
+  if ([...s.picked].some((id) => ws.fields[id])) return true;
+  const scope = s.searchScope === 'shown' || ws.groups.some((g) => g.id === s.searchScope) ? s.searchScope : 'all';
+  return L.findFields(ws, s.query, s.catFilter, scope).active;
+}
+/** The Map tab: the background, the coordinate system, what points catch on, and the satellite source. */
+function mapTabHtml() {
+  const s = S(), ws = s.ws;
+  let out = '<div class="psec"><h3>Background</h3></div><div class="bgchips" role="radiogroup" aria-label="Background map">';
   for (const b of [...s.backgrounds, { id: 'none', name: 'None' }]) out += `<button class="chip" role="radio" aria-checked="${ws.background === b.id}" data-act="bg" data-id="${esc(b.id)}">${esc(b.name)}</button>`;
   out += `</div><div class="pnote">${ws.background === 'none' ? 'No background: nothing is requested from the internet.' : 'The background comes from the internet; the map service sees which area you look at. Your files do not leave this device.'}</div>`;
+  out += '<div class="bgchips"><button class="btn small" data-act="sat-settings" id="p-sat">Satellite pictures…</button></div>';
   out += `<div class="psec"><h3>Map coordinate system</h3></div><div class="bgchips"><button class="btn" data-act="zone">${esc(zoneName(ws.zone))}${ws.zone ? ` (EPSG ${ws.zone})` : ''}</button></div>`;
+  out += '<div class="pnote">Plots are placed and measured in metres in this zone, as in MiniGIS.</div>';
+  out += '<div class="psec"><h3>Drawing and measuring</h3></div><div class="bgchips"><button class="btn small" data-act="snap" id="p-snap">What points catch on…</button></div>';
   return out;
 }
 
@@ -716,7 +757,7 @@ function render() {
   root.dataset.motion = s.motion;
   if (!s.ready) return;
   const ws = s.ws;
-  $('#subtitle').textContent = ws.groups.length || s.images.length ? M.summary(ws, s.images) : 'Build trials, place them, make files for the tractor';
+  $('#subtitle').textContent = ws.groups.length || s.images.length ? M.summary(ws, s.images) : 'Plan trials, place them, make machine files';
   $('#empty').hidden = !!(ws.groups.length || s.images.length || ws.guides?.length || guides.busy());
   $('#btn-fit').hidden = !(ws.groups.length || s.images.length);
 
@@ -732,7 +773,7 @@ function render() {
   mapview.syncNotes(shownNotes(ws));
 
   drawLegend();
-  const html = panelHtml();
+  const html = panelHtml(), ticking = tickingNow();
   for (const el of [$('#panel'), layerSheet?.panel]) {
     if (!el) continue;
     if (el.classList.contains('reordering')) continue;   // an image is being dragged to another place in the list
@@ -743,6 +784,7 @@ function render() {
     }
     const top = el.scrollTop, typing = active?.id === 'p-search' && el.contains(active) ? [active.selectionStart, active.selectionEnd] : null;
     el.innerHTML = html;
+    el.classList.toggle('picking', ticking);
     nestPanel(el);
     el.scrollTop = top;
     if (typing) { const box = el.querySelector('#p-search'); box.focus(); try { box.setSelectionRange(typing[0], typing[1]); } catch { /* not every input type has a caret */ } }
@@ -930,6 +972,12 @@ async function panelAction(e) {
   const { act, id } = t.dataset, s = S(), ws = s.ws;
   if (act === 'search' || act === 'search-season') return;
   draw.noteAction(act);
+  if (act === 'p-tab') { store.set({ panelTab: id }); return; }
+  if (act === 'p-filters') { store.set({ filtersOpen: !(s.filtersOpen || t.getAttribute('aria-pressed') === 'true') }); if (t.getAttribute('aria-pressed') === 'true') setSearch({ searchScope: 'all', catFilter: new Set() }); return; }
+  if (act === 'search-clear') { setSearch({ query: '', searchScope: 'all', catFilter: new Set() }); return; }
+  if (act === 'tip-close') { tipsSeen.add(id); render(); return; }
+  if (act === 'sat-settings') { settingsSheet('images'); return; }
+  if (act === 'snap') { snapSheet(); return; }
   if (act === 'pick') { const p = new Set(s.picked); p.has(id) ? p.delete(id) : p.add(id); store.set({ picked: p }); }
   else if (act === 'pick-mode') store.set({ picking: !s.picking, picked: s.picking ? new Set() : s.picked });
   else if (act === 'pick-all') store.set({ picked: new Set([...s.picked, ...L.findFields(ws, s.query, s.catFilter, s.searchScope).ids]) });
@@ -2262,7 +2310,7 @@ function addSheet() {
     h('button', { class: 'choice', id: 'add-layers', onclick: act(() => $('#file-layers').click()) }, h('span', {}, h('div', {}, 'Layers or a project…'), h('div', { class: 'sub' }, 'MiniGIS project (.mgis2x), GeoJSON, shapefile (.shp with .dbf and .prj, or a zip), KML, KMZ, GPX'))),
     h('button', { class: 'choice', id: 'add-tractor', onclick: act(() => $('#file-tractor').click()) }, h('span', {}, h('div', {}, 'Lines from the tractor…'), h('div', { class: 'sub' }, 'The AB lines of a Trimble display: a zip of its AgGPS folder, or the Swaths files of one field. They become a group of guide lines.'))),
     h('button', { class: 'choice', id: 'add-images', onclick: act(() => images.pick()) }, h('span', {}, h('div', {}, 'Orthomosaics…'), h('div', { class: 'sub' }, 'GeoTIFF, 8-bit colour. Shown at full resolution from your file'))),
-    h('button', { class: 'choice', id: 'add-sample', onclick: act(addSample) }, h('span', {}, h('div', {}, 'Try the sample'), h('div', { class: 'sub' }, 'Invented: four fields from a MiniGIS project, a field boundary, a guide line and a placed trial with varieties'))),
+    h('button', { class: 'choice', id: 'add-sample', onclick: act(addSample) }, h('span', {}, h('div', {}, 'See a sample'), h('div', { class: 'sub' }, 'Invented: four fields from a MiniGIS project, a field boundary, a guide line and a placed trial with varieties'))),
     h('div', { class: 'choicehead' }, 'Save and restore'),
     h('button', { class: 'choice', id: 'add-workspace', onclick: act(() => $('#file-workspace').click()) }, h('span', {}, h('div', {}, 'Open a workspace file…'), h('div', { class: 'sub' }, 'Seasons, fields and styles saved from this app; a backup file opens too, with its pictures if you choose them along'))),
     S().ws.groups.length ? h('button', { class: 'choice', id: 'save-workspace', onclick: act(saveWorkspace) }, h('span', {}, h('div', {}, 'Save a workspace file'), h('div', { class: 'sub' }, 'To keep a copy, or to move to another device; with the orthomosaics if you like'))) : null,
@@ -2277,9 +2325,11 @@ function addSheet() {
  */
 async function addSample(o = {}) {
   let at = mapview.viewCenter();
-  if (o.ask !== false) {
+  // on an empty map the sample goes in the middle of the view at once; with work on the map, the user says where
+  const s0 = S(), empty = !(s0.ws.groups.length || s0.images.length || s0.ws.guides?.length);
+  if (o.ask !== false && !empty) {
     closeLayerSheet();
-    at = await guides.pickPoint('Zoom in to where the sample should lie, then tap the map. It is invented, so any piece of ground will do.');
+    at = await guides.pickPoint('Tap where the sample should go. It is invented, so any piece of ground will do.');
     if (!at) { const s = S(); $('#empty').hidden = !!(s.ws.groups.length || s.images.length || s.ws.guides?.length); return; }
   }
   // the map's zone when the workspace has one; on an empty map the zone that fits the place
@@ -2300,7 +2350,9 @@ async function addSample(o = {}) {
     ws = addGuide({ ...ws, outline: { fieldId: boundary.field.id, layer: 0, index: 0 } }, sampleGuide(place), epsg, SAMPLE_GUIDE);
     setWs(ws, { style: true });
     setTimeout(() => mapview.fit(mapview.allExtent()), 120);
-    toast(`The sample is on the map: four fields from a MiniGIS project, a field boundary, a guide line and the trial "${t.name}". Open the trial's menu (the three dots) to move it, label it or export it.`, '', true);
+    // the trial is selected, so its bar of actions shows: the place to start
+    if (o.ask !== false) setTimeout(() => { if (S().ws.fields[trial.field.id]) selectField(trial.field.id); }, 200);
+    toast(`The sample is on the map. It is invented: remove it with its season's menu. Tap the trial "${t.name}" to move it, label it or export it.`, '', false, 'sample');
   } catch (ex) { toast(`The sample's trial could not be added (${ex.message}).`, 'warn'); }
 }
 
@@ -2444,6 +2496,7 @@ function greetAfterUpdate(hasData) {
   const seen = loadPref('plannerSeenVersion', '');
   if (seen === APP_VERSION) return;
   const news = newsSince(typeof seen === 'string' ? seen : '', hasData);
+  if (TEST_PAGE) return;   // the live planner owns plannerSeenVersion; the test page neither writes it nor greets
   savePref('plannerSeenVersion', APP_VERSION);
   if (news.length) whatsNewSheet(news, seen ? `New since you were last here (${seen})` : 'What is new');
 }
@@ -2476,34 +2529,50 @@ function historySheet(about = null, title = 'History of changes') {
   foot: rows.length ? [h('button', { class: 'btn', id: 'history-csv', onclick: () => download(`planner-history_${timeStamp(new Date())}.csv`, H.logCsv({ log: [...rows].reverse() }), 'text/csv') }, 'Save as CSV')] : null });
 }
 
-function settingsSheet() {
+/** Settings in six sections: Look, You and sharing, Images, Data, Tools, About. `at`: a section to scroll to. */
+function settingsSheet(at = '') {
+  if (typeof at !== 'string') at = '';
   let sheet = null;
+  const SECTIONS = [['look', 'Look'], ['you', 'You and sharing'], ['images', 'Images'], ['data', 'Data'], ['tools', 'Tools'], ['about', 'About']];
+  const head = (key, text) => h('h3', { class: 'setsec', id: `set-sec-${key}` }, text);
+  const go = (key) => sheet?.body.querySelector(`#set-sec-${key}`)?.scrollIntoView({ block: 'start', behavior: S().motion === 'off' ? 'auto' : 'smooth' });
+  const btn = (id, label, fn) => h('button', { class: 'btn', id, onclick: () => { sheet.close(); fn(); } }, label);
   const draw = async () => {
     const s = S(), space = await storageEstimate();
     const set = (key) => (value) => { store.set({ [key]: value }); savePref(key, value); draw(); };
     const body = [
+      h('nav', { class: 'setnav', 'aria-label': 'Sections of the settings' }, SECTIONS.map(([k, t]) => h('button', { class: 'chip', onclick: () => go(k) }, t))),
+      head('look', 'Look'),
       seg('Theme', [{ key: 'device', label: 'As the device' }, { key: 'day', label: 'Day' }, { key: 'soft', label: 'Soft grey' }, { key: 'night', label: 'Night' }], s.theme, set('theme')),
       seg('Size', [{ key: 'auto', label: 'Auto' }, { key: 'compact', label: 'Compact' }, { key: 'comfort', label: 'Comfort' }, { key: 'large', label: 'Large' }], s.size, set('size')),
-      seg('Movement', [{ key: 'full', label: 'Full' }, { key: 'device', label: 'As the device says' }, { key: 'off', label: 'Off' }], s.motion, set('motion')),
+      seg('Animation', [{ key: 'full', label: 'On' }, { key: 'device', label: 'Follow the device' }, { key: 'off', label: 'Off' }], s.motion, set('motion')),
+      head('you', 'You and sharing'),
       h('div', { class: 'field' }, h('label', { for: 'set-me' }, 'Your name, for the history of changes'),
         h('input', { class: 'textfield', id: 'set-me', type: 'text', maxlength: '40', value: myName(), placeholder: 'For example Kari or "Field team"',
           onchange: (e) => savePref('me', e.target.value.trim()) }),
-        h('p', { class: 'muted' }, 'Kept on this device. Every change to seasons, layers, trials and notes is written down with it; the history travels with the workspace, the backup and the shared folder.')),
+        h('p', { class: 'muted' }, 'Kept on this device. It goes beside every change you make; the history travels with the workspace, the backup and the shared folder.')),
+      h('div', { class: 'fs-tools' }, btn('set-setup', 'Shared folder…', () => setupSheet())),
+      head('images', 'Images'),
       backup.qualityRow(),
-      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-setup', onclick: () => { sheet.close(); setupSheet(); } }, 'Name and shared folder…'), h('button', { class: 'btn', id: 'set-history', onclick: () => { sheet.close(); historySheet(); } }, 'History of changes…'), h('button', { class: 'btn', id: 'set-timeline', onclick: () => { sheet.close(); timelineSheet(); } }, 'Timeline and keys…')),
       satelliteSettings(draw),
-      h('p', { class: 'note', id: 'storage-note' }, `What is kept for your images takes ${fmtBytes(images.keptBytes())}.` + (space.quota ? ` This browser allows about ${fmtBytes(space.quota)} for all PheNo tools; ${fmtBytes(space.used)} is used.` : '')),
-      h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes the list of images, seasons and styles; save a workspace file to keep a copy of seasons and styles.'),
-      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-snap', onclick: () => { sheet.close(); snapSheet(); } }, 'Snap…'), h('button', { class: 'btn', id: 'set-strays', onclick: () => { sheet.close(); allStraysSheet(); } }, 'Find misplaced shapes…'), h('button', { class: 'btn', id: 'set-doubles', onclick: () => { sheet.close(); duplicatesSheet(); } }, 'Find layers that are here twice…'), h('button', { class: 'btn', id: 'set-backup', onclick: () => { sheet.close(); backup.open(); } }, 'Backup and restore…')),
-      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'guide-link', onclick: () => { sheet.close(); help.open(); } }, 'Help and the guide…')),
-      h('h3', { class: 'abouthead' }, 'About'),
-      h('p', { id: 'about' }, `Field Trial Planner, version ${APP_VERSION}, released ${releaseTime(RELEASED)}.`),
-      h('p', { class: 'muted' }, 'It updates by itself when you open it with a connection. After an update it tells you what is new.'),
-      h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'set-news', onclick: () => { sheet.close(); whatsNewSheet(RELEASES, 'What is new, release by release'); } }, 'What is new…')),
+      h('p', { class: 'note', id: 'storage-note' }, `What is kept for your images takes ${fmtBytes(images.keptBytes())}.` + (space.quota ? ` This browser allows about ${fmtBytes(space.quota)} for this site; ${fmtBytes(space.used)} is used.` : '')),
+      head('data', 'Data'),
+      h('p', { class: 'muted' }, 'Everything is kept in this browser on this device. Clearing the site data in the browser removes it; save a workspace file or a backup to keep a copy.'),
+      h('div', { class: 'fs-tools' }, btn('set-backup', 'Save, backup and restore…', () => backup.open()), btn('set-history', 'History of changes…', () => historySheet()), btn('set-timeline', 'Timeline of this session…', () => timelineSheet())),
+      head('tools', 'Tools'),
+      h('div', { class: 'fs-tools' }, btn('set-snap', 'What points catch on (snap)…', () => snapSheet()), btn('set-strays', 'Find misplaced shapes…', () => allStraysSheet()), btn('set-doubles', 'Find layers that are here twice…', () => duplicatesSheet())),
+      head('about', 'About'),
+      h('p', { id: 'about' }, `Field Trial Planner, version ${APP_VERSION}${TEST_PAGE ? ' (test version)' : ''}, released ${releaseTime(RELEASED)}.`),
+      h('p', { class: 'muted' }, TEST_PAGE ? 'This is the redesigned planner as a test page. It works on the same data in this browser as the live planner.' : 'It updates by itself when you open it with a connection. After an update it tells you what is new.'),
+      h('div', { class: 'fs-tools' }, btn('set-news', 'What is new…', () => whatsNewSheet(RELEASES, 'What is new, release by release')), btn('guide-link', 'Help and the guide…', () => help.open()), btn('set-keys', 'Keys…', () => keysSheet())),
     ];
-    if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: 'Settings', body, onClose: () => { satDraft = null; satFound = null; } });
+    if (sheet) sheet.body.replaceChildren(...body); else { sheet = openSheet({ title: 'Settings', body, onClose: () => { satDraft = null; satFound = null; } }); sheet.el.classList.add('roomy'); if (at) requestAnimationFrame(() => go(at)); }
   };
   draw();
+}
+/** The keys that work on a computer. */
+function keysSheet() {
+  openSheet({ title: 'Keys', body: h('table', { class: 'keys' }, h('tbody', {}, KEYS.map(([k, what]) => h('tr', {}, h('td', {}, ...k.split(', ').flatMap((x, i) => [i ? ' or ' : '', h('kbd', {}, x)])), h('td', {}, what))))) });
 }
 
 // ---- events and start -----------------------------------------------------------------------------------------------------
@@ -2533,11 +2602,33 @@ $('#panel').addEventListener('contextmenu', panelContext);
 $('#panel').addEventListener('input', panelInput);
 $('#btn-add').addEventListener('click', addSheet);
 $('#btn-add2').addEventListener('click', addSheet);
+$('#btn-newtrial').addEventListener('click', () => { draw.noteAction('new-trial'); trials.openBuilder(); });
+if (TEST_PAGE) $('#test-tag').hidden = false;
+// on a phone, Help and Settings sit behind one button
+$('#btn-more').addEventListener('click', async () => {
+  const key = await ask('Help and settings', [{ key: 'help', icon: 'help', label: 'Help', sub: 'The guide, the tour and what is new' }, { key: 'settings', icon: 'settings', label: 'Settings', sub: 'Look, your name and sharing, images, data, tools' }]);
+  if (key === 'help') help.open(); else if (key === 'settings') settingsSheet();
+});
+// Measure: one button on the map opens the three ways to measure; the last one used is first in mind
+{
+  const btn = $('#btn-measure'), fly = $('#measure-bar');
+  const openFly = (on) => { fly.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
+  btn.addEventListener('click', () => {
+    if (btn.classList.contains('on')) { mapTools.stop(); return; }      // a tool is running: the button stops it
+    openFly(fly.hidden);
+  });
+  fly.addEventListener('click', (e) => { if (e.target.closest('button')) openFly(false); });
+  document.addEventListener('pointerdown', (e) => { if (!fly.hidden && !e.target.closest?.('.measurewrap')) openFly(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !fly.hidden) openFly(false); });
+  // the button shows when one of the three is on
+  new MutationObserver(() => { const on = [...fly.querySelectorAll('[aria-pressed="true"]')]; btn.classList.toggle('on', on.length > 0); btn.setAttribute('aria-pressed', String(on.length > 0)); btn.title = on.length ? `${on[0].getAttribute('aria-label')}: tap to stop` : 'Measure: a distance, an area, or the coordinates of a point'; })
+    .observe(fly, { subtree: true, attributes: true, attributeFilter: ['aria-pressed'] });
+}
 $('#btn-sample').addEventListener('click', addSample);
 $('#btn-help').addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); help.open(); });   // with a key held, the guide opens in its own tab as any link does
 $('#btn-tour').addEventListener('click', () => help.tour());
 $('#btn-layers').addEventListener('click', openLayerSheet);
-$('#btn-settings').addEventListener('click', settingsSheet);
+$('#btn-settings').addEventListener('click', () => settingsSheet());
 $('#btn-fit').addEventListener('click', () => { mapview.fit(mapview.allExtent()); tellLeftOut(); });
 $('#file-layers').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; importLayerFiles(f); });
 $('#file-tractor').addEventListener('change', (e) => { const f = [...e.target.files]; e.target.value = ''; importTractorFiles(f); });
@@ -2634,10 +2725,10 @@ async function start() {
   backup.checkReconnect();
   backup.paintWhere();
   backup.refreshFolder();
-  document.getElementById('where-pill')?.after(unsavedPill);
+  // one status chip at the top: where the work is kept, unsaved changes, and how saving into a shared folder goes
+  { const g = $('#status-group'), w = document.getElementById('where-pill'), c = document.getElementById('save-chip'); if (w) g.append(w); g.append(unsavedPill); if (c) g.append(c); }
   paintUnsaved();
-  // a start-up check: someone who has not said who they are is asked, with the shared folder and the picture quality
-  if (!myName()) await setupSheet({ atStart: true });
+  // no question at the start: the name is asked for when the first change is written down (askNameSoon)
   greetAfterUpdate(ws.groups.length > 0 || loaded.length > 0);
   setTimeout(checkForUpdate, 5000);
 }
@@ -2703,10 +2794,18 @@ onSharedChange = () => backup.changed();
 { let shownImages = null; store.subscribe(() => { const im = S().images; if (S().ready && shownImages && im !== shownImages && im.length !== shownImages.length) backup.changed(true); shownImages = im; }); }
 const trials = setupTrials({ beforeStake: () => window.planner?.here?.stop(), protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text, opts) => guides.pickLine(text, opts), pickPoint: (text) => guides.pickPoint(text) });
 store.subscribe(render);
+const inspector = setupInspector({ S, store, trials, openTable, styleSheet, fieldMenu, zoomToField, groupOf: (id) => M.groupOfField(S().ws, id), clearSelection });
+store.subscribe(inspector.paint);
+// what was just added is in sight: new orthomosaics switch the panel to Images, new layers to Layers
+{ let seen = null; store.subscribe(() => { const s = S(); if (!s.ready) return; const now = { images: s.images.length, fields: Object.keys(s.ws.fields).length };
+  if (seen && now.images > seen.images && s.panelTab !== 'images') store.set({ panelTab: 'images' });
+  else if (seen && now.fields > seen.fields && s.panelTab !== 'layers') store.set({ panelTab: 'layers' });
+  seen = now; }); }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S().selField && !document.querySelector('#sheets .backdrop') && !document.querySelector('.modebar:not([hidden])') && !e.defaultPrevented) clearSelection(); });
 // every menu and sheet: an icon tile beside each choice, the title in bold, the line under it quieter
 new MutationObserver(() => decorateChoices(document.getElementById('sheets'))).observe(document.getElementById('sheets'), { childList: true, subtree: true });
 render();
-const help = setupHelp({ toast, addSample, closeLayerSheet, whatsNew: () => whatsNewSheet(RELEASES, 'What is new, release by release'),
+const help = setupHelp({ toast, addSample, closeLayerSheet, select: (id) => selectField(id), whatsNew: () => whatsNewSheet(RELEASES, 'What is new, release by release'),
   sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
 const here = setupHere({ mapview, toast, S, shapes: () => shapes, beforeStart: () => trials.stopStake() });
 $('#btn-here').addEventListener('click', () => here.toggle());
