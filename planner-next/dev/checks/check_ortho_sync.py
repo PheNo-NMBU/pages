@@ -122,5 +122,19 @@ with server() as url, browser() as b:
     bp.click('#confirm-yes')
     bp.wait_for_function("window.planner.store.get().images.length === 1")
     assert 'Listed twice' not in bp.text_content('#img-manager')
+    # several doubles at once: Remove all doubles keeps the entry on the map and drops each one that waits for its file
+    bp.evaluate("(() => { const s = window.planner.store.get(), r = s.images[0]; window.planner.store.set({ images: [...s.images, { ...r, id: 'twin2', where: '', status: 'locked', season: '2026' }, { ...r, id: 'twin3', where: '', status: 'missing' }] }); })()")
+    bp.wait_for_selector('#m-doubles-all')
+    assert 'Remove all doubles (2)' in bp.inner_text('#m-doubles-all'), bp.inner_text('#m-doubles-all')
+    bp.click('#m-doubles-all')
+    bp.click('#confirm-yes')
+    bp.wait_for_function("window.planner.store.get().images.length === 1")
+    assert bp.evaluate("window.planner.store.get().images[0].id") == bid
+    assert bp.evaluate("window.planner.store.get().images[0].season") == '2026', 'the season of the entry that went is taken over'
+    assert not bp.query_selector('#m-doubles-all')
+    # after a restore, a double is tidied by itself: the entry that waits for its file goes, the one on the map stays
+    bp.evaluate("(() => { const s = window.planner.store.get(); window.planner.store.set({ images: [...s.images, { ...s.images[0], id: 'twin4', where: '', status: 'locked' }] }); })()")
+    assert bp.evaluate("window.planner.images.tidyDoubles({ safe: true })") == 1
+    assert bp.evaluate("window.planner.store.get().images.map(r => r.id)") == [bid]
 
 finish('ortho sync', errors)

@@ -551,11 +551,15 @@ export function setupBackup(app) {
         if (e) add.push({ file: await e.getFile(), handle: e.handle || null, where: `${dir.name}/${B.IMAGE_DIR}/${e.name}` });
       }
       if (add.length) { await images.add(add, null, { quiet: true }); n += add.length; }
+      await images.tidyDoubles({ safe: true });
     }
     return n;
   }
   /** At the start: reconnect what can be without asking; for the rest, one button asks for leave to read the folder. */
   async function checkReconnect() {
+    // one file listed twice by a version before 0.72 (picked, and read again from the folder): the entry that waits goes
+    const tidied = await images.tidyDoubles({ safe: true });
+    if (tidied) toast(`${tidied} orthomosaic${tidied === 1 ? ' was' : 's were'} listed twice: the second entry left the list. Your files are not touched.`, '', false, 'doubles');
     if (!canFolder() || !needing().length) return;
     const got = await reconnect(false);
     const left = needing().length, dirs = await foldersToTry();
@@ -638,6 +642,7 @@ export function setupBackup(app) {
       if (!came.length) return;
       await images.add(came.map((c) => ({ file: c.file, handle: c.handle, where: `${w.dir.name}/${B.IMAGE_DIR}/${c.m.file}` })), null, { quiet: true });
       await images.restoreSettings(came.map((c) => c.m));
+      await images.tidyDoubles({ safe: true });
       const names = came.map((c) => c.m.name);
       toast(`${names.length === 1 ? `${names[0]} has` : `${names.length} pictures have`} arrived in the folder and ${names.length === 1 ? 'is' : 'are'} now on the map at full resolution.${left.length ? ` Still on the way: ${left.length}.` : ''}`, '', false, 'arrived');
     } catch { /* the folder is not there just now */ } finally { looking = false; }
@@ -941,11 +946,13 @@ export function setupBackup(app) {
       const gone = S().images.filter((r) => !listed.has(key(r)) && String(r.where || '').startsWith(from));
       if (gone.length) { await images.drop(gone.map((r) => r.id)); pruned = gone.length; }
     }
+    // the same file listed twice (picked here, and now read from the folder): the entry that waits for its file goes
+    const doubled = await images.tidyDoubles({ safe: true });
     const still = lacking.filter((m) => !PV.canPreview(m));
     const parts = [`Restored: ${n} season${n === 1 ? '' : 's'}`, parsed.images.length ? `${found.length + lightN + known} of ${parsed.images.length} pictures${lightN ? `, ${lightN === found.length + lightN + known ? 'all' : lightN} light (half resolution, the .tif files not opened)` : ''}${known ? ` (${known} listed here already)` : ''}` : ''].filter(Boolean).join(', ');
     const fromZip = entries.fromZip && found.length ? ` The pictures are read from ${entries.fromZip}: after closing this page open it again, or choose "Keep a copy in this browser" in a picture's menu.` : '';
     const waiting = entries.dir && lacking.length ? ` ${lacking.length} picture${lacking.length === 1 ? ' is' : 's are'} not in the folder yet; if it is still syncing, ${lacking.length === 1 ? 'it is' : 'they are'} taken as soon as ${lacking.length === 1 ? 'it arrives' : 'they arrive'}.` : '';
-    toast(`${parts}.${fromZip}${waiting}${shown ? ` ${shown} shown as a light preview; add the file for full resolution.` : ''}${pruned ? ` ${pruned} picture${pruned === 1 ? ' was' : 's were'} removed in the shared folder and left the list here.` : ''}${still.length ? ` Not found next to the backup: ${still.map((m) => m.name).join(', ')}. Add them with Add, Orthomosaics.` : ''}`, still.length ? 'warn' : '');
+    toast(`${parts}.${fromZip}${waiting}${shown ? ` ${shown} shown as a light preview; add the file for full resolution.` : ''}${pruned ? ` ${pruned} picture${pruned === 1 ? ' was' : 's were'} removed in the shared folder and left the list here.` : ''}${doubled ? ` ${doubled} picture${doubled === 1 ? ' was' : 's were'} listed twice; the second entry left the list.` : ''}${still.length ? ` Not found next to the backup: ${still.map((m) => m.name).join(', ')}. Add them with Add, Orthomosaics.` : ''}`, still.length ? 'warn' : '');
     return parsed.saved || '';
   }
 

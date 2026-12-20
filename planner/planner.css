@@ -673,6 +673,7 @@ body:has(#sheets .backdrop .sheet:not(.dock)) .toasts { bottom: auto; top: calc(
 #img-manager .mlist { list-style: none; margin: 10px 0 0; padding: 0; }
 #img-manager .mlist > li { padding: 10px 0; border-top: 1px solid var(--line); }
 #img-manager .mname { font-weight: 600; overflow-wrap: anywhere; }
+#img-manager .mdoubles { margin-top: 8px; display: grid; gap: 6px; justify-items: start; }
 #img-manager .mfacts { display: grid; gap: 2px; margin-top: 4px; font-size: .92em; }
 #img-manager .mfact { display: grid; grid-template-columns: 9.5em 1fr; gap: 8px; }
 #img-manager .mfact.ok > span:last-child::before { content: '✓ '; color: var(--accent); }
