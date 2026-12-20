@@ -4,20 +4,28 @@
 import { $, h } from '../../mgis2x/ui/dom.js';
 import { passAt, passSpan, stopNear, stopText, timeStops } from '../throughtime.js';
 import { SAT_PRESETS, satelliteBackground } from '../satellite.js';
+import { keptPasses } from '../satstore.js';
 
-export function setupTimebar({ S, store, mapview, satPref, fetchPasses }) {
+export function setupTimebar({ S, store, mapview, satPref, fetchPasses, kept = null }) {
   const bar = $('#timebar'), btn = $('#btn-time');
-  let stops = [], passes = [], at = -1, open = false, searched = '', busy = false;
+  let stops = [], passes = [], at = -1, open = false, searched = '', busy = false, layer = '', showing = 0, fromHere = false;
+  const label = () => `${stopText(stops, at)}${fromHere ? ' · kept here' : ''}`;
 
   const ready = () => S().images.filter((r) => r.status === 'ready');
   const source = () => { const p = satPref(), preset = SAT_PRESETS.find((x) => x.id === p.preset); return preset?.dated && String(p.key || '').trim() ? p : null; };
 
-  function show(k) {
-    if (!stops.length) { store.set({ timeView: { at: '', ids: [], bg: null } }); update(); return; }
+  const layers = () => [...new Set((kept?.areas() || []).flatMap((a) => a.layers))];
+
+  async function show(k) {
+    if (!stops.length) { store.set({ timeView: { at: '', ids: [], bg: null, kept: [] } }); update(); return; }
     at = Math.max(0, Math.min(stops.length - 1, k));
-    const s = stops[at], p = passAt(stops, at), src = source();
-    const bg = p && src ? satelliteBackground({ ...src, when: 'date', date: p.date }) : null;
-    store.set({ timeView: { at: s.date, ids: s.orthoIds, bg } });
+    const s = stops[at], p = passAt(stops, at), src = source(), turn = ++showing;
+    // a kept picture of that date shows from this browser; otherwise the source is asked for it
+    const mine = p?.kept && kept ? (await kept.shownAt(p.date, layer)).filter((x) => x.date === p.date) : [];
+    if (turn !== showing || !open) return;      // the slider moved on meanwhile
+    const bg = !mine.length && p && src ? satelliteBackground({ ...src, when: 'date', date: p.date }) : null;
+    store.set({ timeView: { at: s.date, ids: s.orthoIds, bg, kept: mine } });
+    fromHere = mine.length > 0;
     update();
   }
 
@@ -29,12 +37,14 @@ export function setupTimebar({ S, store, mapview, satPref, fetchPasses }) {
     r.setAttribute('aria-valuetext', stopText(stops, at));
     $('#time-prev').disabled = at <= 0;
     $('#time-next').disabled = at >= n - 1;
-    $('#time-label').textContent = n ? stopText(stops, at) : 'No dates yet: orthomosaics need the flight date at the start of the name (20260614 …).';
+    $('#time-label').textContent = n ? label() : 'No dates yet: orthomosaics need the flight date at the start of the name (20260614 …).';
   }
 
   function rebuild() {
     const was = stops[at]?.date || '';
-    stops = timeStops(ready(), passes);
+    const all = new Map(passes.map((p) => [p.date, p]));
+    for (const p of keptPasses(kept?.areas())) all.set(p.date, { ...(all.get(p.date) || {}), ...p });
+    stops = timeStops(ready(), [...all.values()]);
     at = stopNear(stops, was);
     paint();
     show(at);
@@ -42,7 +52,7 @@ export function setupTimebar({ S, store, mapview, satPref, fetchPasses }) {
 
   async function search() {
     const src = source();
-    if (!src) { searched = 'none'; paint(); return; }
+    if (!src) { searched = 'none'; rebuild(); return; }
     const bbox = mapview.viewExtent3857?.();
     if (!bbox || (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) > 4e10) { searched = 'zoom'; paint(); return; }
     busy = true; paint();
@@ -62,11 +72,11 @@ export function setupTimebar({ S, store, mapview, satPref, fetchPasses }) {
     const n = stops.length;
     let status = '';
     if (busy) status = 'Looking for Sentinel-2 pictures over the map…';
-    else if (searched === 'none') status = 'Only your orthomosaics. For Sentinel-2 dates, choose Copernicus Sentinel-2 under Settings, Satellite imagery.';
+    else if (searched === 'none') status = kept?.areas().length ? 'Your orthomosaics and the Sentinel-2 pictures kept in this browser.' : 'Only your orthomosaics. For Sentinel-2 dates, choose Copernicus Sentinel-2 under Settings, Satellite imagery.';
     else if (searched === 'zoom') status = 'Zoom in to your fields, then Search here, to add the Sentinel-2 dates.';
     else if (searched.startsWith('failed:')) status = `Sentinel-2 dates could not be read (${searched.slice(7)}).`;
     else if (searched === 'done') status = `${passes.length} Sentinel-2 date${passes.length === 1 ? '' : 's'} with at most the cloud set under Settings.`;
-    const ticks = stops.map((s, k) => h('span', { class: `tb-tick${s.orthoIds.length ? ' ortho' : ''}${s.pass ? ' pass' : ''}`, style: `left: ${n > 1 ? (k / (n - 1)) * 100 : 50}%` }));
+    const ticks = stops.map((s, k) => h('span', { class: `tb-tick${s.orthoIds.length ? ' ortho' : ''}${s.pass ? ' pass' : ''}${s.pass?.kept ? ' kept' : ''}`, style: `left: ${n > 1 ? (k / (n - 1)) * 100 : 50}%` }));
     bar.replaceChildren(
       h('div', { class: 'tb-row' },
         h('button', { class: 'btn', id: 'time-prev', 'aria-label': 'Earlier', title: 'Earlier (←)', disabled: at <= 0, onclick: () => show(at - 1) }, '‹'),
@@ -79,6 +89,7 @@ export function setupTimebar({ S, store, mapview, satPref, fetchPasses }) {
       h('div', { class: 'tb-row tb-text' },
         h('b', { id: 'time-label' }, n ? stopText(stops, at) : 'No dates yet: orthomosaics need the flight date at the start of the name (20260614 …).'),
         h('span', { class: 'muted', id: 'time-status' }, status),
+        layers().length > 1 ? h('button', { class: 'btn', id: 'time-layer', title: 'Which of the kept layers to show', onclick: () => { const L = layers(); layer = L[(L.indexOf(layer || L[0]) + 1) % L.length]; paint(); show(at); } }, `Kept: ${layer || layers()[0]}`) : null,
         source() ? h('button', { class: 'btn', id: 'time-search', disabled: busy, onclick: search }, 'Search here') : null));
     update();
   }
@@ -98,5 +109,5 @@ export function setupTimebar({ S, store, mapview, satPref, fetchPasses }) {
   let seen = null;
   store.subscribe(() => { const im = S().images; if (open && seen && im !== seen && im.length !== seen.length) rebuild(); seen = im; });
 
-  return { open: openBar, close, isOpen: () => open, stops: () => stops, at: () => at, show };
+  return { open: openBar, close, isOpen: () => open, stops: () => stops, at: () => at, show, refresh: () => { if (open) rebuild(); } };
 }

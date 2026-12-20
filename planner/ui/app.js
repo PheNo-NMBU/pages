@@ -44,6 +44,8 @@ import * as H from '../history.js';
 import { normalizeFarms } from '../farms.js';
 import { setupHere } from './here.js';
 import { setupTimebar } from './timebar.js';
+import { setupSatKeep } from './satkeep.js';
+import { DEFAULT_CAP_MB, areaBytes, areaProblem, newArea } from '../satstore.js';
 import * as TL from '../timeline.js';
 import { noteTitle } from '../notes.js';
 import { DRAWN_SOURCE } from '../drawing.js';
@@ -758,7 +760,7 @@ function render() {
   if (!s.ready) return;
   const ws = s.ws;
   $('#subtitle').textContent = ws.groups.length || s.images.length ? M.summary(ws, s.images) : 'Plan trials, place them, make machine files';
-  $('#empty').hidden = !!(ws.groups.length || s.images.length || ws.guides?.length || guides.busy());
+  $('#empty').hidden = !!(ws.groups.length || s.images.length || ws.guides?.length || guides.busy() || window.planner?.kept?.areas().length);
   $('#btn-fit').hidden = !(ws.groups.length || s.images.length);
 
   mapview.setZone(ws.zone || 25832);
@@ -767,6 +769,7 @@ function render() {
   const bgKey = tv?.bg ? `time|${tv.bg.url}|${JSON.stringify(tv.bg.wms?.params || {})}` : (bg?.id || 'none');
   if (render.bg !== bgKey) { render.bg = bgKey; mapview.setBackground(bg || null); }
   const readyImages = s.images.filter((r) => r.status === 'ready');
+  mapview.syncKept(tv?.kept || []);
   mapview.syncImages(tv ? readyImages.map((r) => ({ ...r, visible: tv.ids.includes(r.id) })) : readyImages, images.tiles);
   mapview.syncVectors(ws, shapes, s.styleVersion);
   mapview.syncGuides(shownGuides(ws));
@@ -2506,6 +2509,8 @@ function satelliteSettings(redraw) {
     h('div', { class: 'seg' }, h('button', { class: 'btn', id: 'sat-mosaics', onclick: listMosaics }, 'List my mosaics')),
     note] : [];
 
+  // kept pictures of an area, for Through time without a network
+  const keepBox = p.dated ? keepSection(d, found, redraw) : null;
   const box = h('div', { class: 'field', id: 'sat-settings' }, h('div', { class: 'lab' }, 'Satellite imagery'),
     h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Satellite imagery', id: 'sat-preset' }, SAT_PRESETS.map((x) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(x.id === d.preset), 'data-key': x.id, onclick: () => { d.preset = x.id; redraw(); } }, x.name))),
     p.help ? h('p', { class: 'muted' }, p.help) : null,
@@ -2522,10 +2527,63 @@ function satelliteSettings(redraw) {
       p.dated ? null : note] : []),
     ...mosaics, ...dated,
     p.custom ? field('sat-name', 'Name in the list of backgrounds', 'name', 'Satellite') : null,
-    problem, h('div', { class: 'seg' }, save),
+    problem, h('div', { class: 'seg' }, save), keepBox,
     h('p', { class: 'muted' }, 'The pictures come straight from the source you choose, so that source sees your address on the internet and which area you look at. The key is kept in this browser only and is not written to workspace files.'));
   check();
   return box;
+}
+
+/** Settings: keep the Sentinel-2 pictures of an area, season by season, in this browser. */
+let keepDraft = null;
+function keepSection(d, found, redraw) {
+  const year = new Date().getUTCFullYear(), k = keepDraft || (keepDraft = { name: '', fromYear: year - 2, m0: 4, m1: 10, capMB: DEFAULT_CAP_MB, ndvi: false });
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const sel = (id, label, key, opts) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label),
+    h('select', { class: 'textfield', id, onchange: (e) => { k[key] = Number(e.target.value); } }, opts.map(([v, t]) => h('option', { value: String(v), selected: k[key] === v ? true : null }, t))));
+  const msg = h('p', { class: 'tb-err', id: 'keep-problem', hidden: true });
+  const start = () => {
+    const bbox = mapview.viewExtent3857?.(), why = !String(d.key || '').trim() ? 'Paste the instance id and press Use this first.' : areaProblem(bbox);
+    if (why) { msg.textContent = why; msg.hidden = false; return; }
+    if (satelliteProblem(d)) { msg.textContent = satelliteProblem(d); msg.hidden = false; return; }
+    savePref('satellite', d);      // the area is fetched with the source as it is set here
+    const main = String(d.layers || SAT_PRESETS.find((x) => x.id === d.preset)?.layers || '').trim();
+    const ndvi = k.ndvi ? (found?.layers || []).find((n) => /^NDVI$/i.test(n)) || 'NDVI' : '';
+    const a = kept.add(newArea({ name: k.name.trim() || `Area ${kept.areas().length + 1}`, bbox, fromYear: k.fromYear, months: [Math.min(k.m0, k.m1), Math.max(k.m0, k.m1)], layers: [main, ndvi], capMB: k.capMB, cloud: cloudLimit(d) }));
+    keepDraft = null;
+    kept.update(a.id).then((r) => { if (r?.added) toast(`${r.added} Sentinel-2 pictures of "${a.name}" kept.`); });
+    redraw();
+  };
+  const list = h('div', { id: 'sat-areas' });
+  const paint = () => {
+    list.replaceChildren(...kept.areas().map((a) => {
+      const run = kept.progress(a.id), n = Object.keys(a.dates || {}).length, mb = areaBytes(a) / 1048576;
+      const status = run ? (run.total ? `Fetching ${run.done} of ${run.total}…` : run.note) : `${n} picture${n === 1 ? '' : 's'}, ${mb < 10 ? mb.toFixed(1) : Math.round(mb)} of ${a.capMB} MB · seasons from ${a.fromYear}, ${months[a.months[0] - 1]} to ${months[a.months[1] - 1]} · ${a.layers.join(' and ')}${a.lastNote ? ` · ${a.lastNote}` : ''}`;
+      return h('div', { class: 'keep-area', 'data-area': a.id },
+        h('div', {}, h('b', {}, a.name), h('div', { class: 'muted keep-status' }, status)),
+        h('div', { class: 'seg' },
+          h('button', { class: 'btn', 'data-act': 'keep-show', onclick: () => mapview.fit3857(a.bbox) }, 'Show'),
+          h('button', { class: 'btn', 'data-act': 'keep-update', disabled: !!run, onclick: () => kept.update(a.id) }, 'Fetch new'),
+          h('button', { class: 'btn', 'data-act': 'keep-remove', onclick: async () => { if (await confirmRemoveArea(a)) kept.remove(a.id); } }, 'Remove')));
+    }));
+  };
+  satAreasPaint = paint;
+  paint();
+  return h('details', { class: 'sat-setup', id: 'sat-keep', open: kept.areas().length ? true : null },
+    h('summary', {}, 'Keep the pictures of an area'),
+    h('p', { class: 'muted' }, 'One picture per date, cut to the area the map shows, at the satellite\'s 10 m. Older seasons are fetched once, newer pictures each time the planner opens. Through time then shows them without a network. When an area reaches its space, its cloudiest pictures go first.'),
+    h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, 'Name'), h('input', { class: 'textfield', id: 'keep-name', value: k.name, placeholder: 'Vollebekk', oninput: (e) => { k.name = e.target.value; } })),
+    sel('keep-from', 'Seasons from', 'fromYear', Array.from({ length: 8 }, (_, i) => [year - i, String(year - i)])),
+    h('div', { class: 'seg' }, sel('keep-m0', 'From month', 'm0', months.map((m, i) => [i + 1, m])), sel('keep-m1', 'To month', 'm1', months.map((m, i) => [i + 1, m]))),
+    sel('keep-cap', 'Most space for the area', 'capMB', [[50, '50 MB'], [100, '100 MB'], [200, '200 MB'], [500, '500 MB'], [1000, '1 GB']]),
+    h('label', { class: 'checkrow' }, h('input', { type: 'checkbox', id: 'keep-ndvi', checked: k.ndvi ? true : null, onchange: (e) => { k.ndvi = e.target.checked; } }), 'Also keep NDVI (the configuration needs an NDVI layer)'),
+    msg,
+    h('div', { class: 'seg' }, h('button', { class: 'btn', id: 'keep-start', onclick: start }, 'Keep pictures of what the map shows')),
+    list);
+}
+
+async function confirmRemoveArea(a) {
+  const n = Object.keys(a.dates || {}).length;
+  return !n || confirmSheet(`Remove "${a.name}"?`, `Its ${n} kept picture${n === 1 ? ' goes' : 's go'} from this browser. Copernicus still has them: keeping the area again fetches them again.`, 'Remove');
 }
 
 /** What changed, release by release, in plain words, each with a link into the guide. */
@@ -2777,6 +2835,10 @@ async function start() {
   paintUnsaved();
   // no question at the start: the name is asked for when the first change is written down (askNameSoon)
   greetAfterUpdate(ws.groups.length > 0 || loaded.length > 0);
+  // newer Sentinel-2 pictures of the kept areas: fetched in the background, a word when there are new ones
+  if (kept.areas().length) setTimeout(async () => {
+    for (const r of await kept.updateAll()) if (r.added) toast(`${r.added} new Sentinel-2 picture${r.added === 1 ? '' : 's'} of "${r.area.name}" kept.`);
+  }, 1500);
   setTimeout(checkForUpdate, 5000);
 }
 
@@ -2856,8 +2918,11 @@ const help = setupHelp({ toast, addSample, closeLayerSheet, select: (id) => sele
   sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
 const here = setupHere({ mapview, toast, S, shapes: () => shapes, beforeStart: () => trials.stopStake() });
 $('#btn-here').addEventListener('click', () => here.toggle());
-const timebar = setupTimebar({ S, store, mapview, satPref: () => ({ ...EMPTY_SATELLITE, ...loadPref('satellite', EMPTY_SATELLITE) }), fetchPasses });
-window.planner = { toast, setupSheet, farmBoundaryFrom, here, timebar, farmsSheet, undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
+const satPrefNow = () => ({ ...EMPTY_SATELLITE, ...loadPref('satellite', EMPTY_SATELLITE) });
+let satAreasPaint = null;      // redraws the list of kept areas while Settings shows it
+const kept = setupSatKeep({ satPref: satPrefNow, fetchPasses, onChange: () => { if (document.getElementById('sat-areas')) satAreasPaint?.(); timebar?.refresh(); } });
+const timebar = setupTimebar({ S, store, mapview, satPref: satPrefNow, fetchPasses, kept });
+window.planner = { kept, toast, setupSheet, farmBoundaryFrom, here, timebar, farmsSheet, undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

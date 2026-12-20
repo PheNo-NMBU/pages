@@ -506,6 +506,21 @@ export function createMapView(target, cb = {}) {
     background.setVisible(true);
   }
 
+  // kept Sentinel-2 pictures (satstore.js): one picture per area, above the background and below the orthomosaics
+  const keptPics = new Map();      // key -> layer
+  /** @param {{key: string, url: string, extent: number[]}[]} list extents in web mercator */
+  function syncKept(list) {
+    const want = new Map((list || []).map((x) => [x.key, x]));
+    for (const [k, layer] of keptPics) if (!want.has(k)) { map.removeLayer(layer); keptPics.delete(k); }
+    for (const [k, x] of want) {
+      if (keptPics.has(k)) continue;
+      const layer = new ol.layer.Image({ zIndex: 50, source: new ol.source.ImageStatic({ url: x.url, imageExtent: x.extent, projection: 'EPSG:3857', interpolate: false, attributions: 'Contains modified Copernicus Sentinel data' }) });
+      layer.set('keptPicture', k);
+      map.addLayer(layer);
+      keptPics.set(k, layer);
+    }
+  }
+
   let hatch = null;
   /** A see-through hatched square with a dashed edge: where a picture lies that is not drawn at this zoom. */
   function hatchUrl() {
@@ -857,11 +872,12 @@ export function createMapView(target, cb = {}) {
   }
 
   return {
-    map, flash, flashes: () => flashCount, setOnly, getOnly: () => (only ? [...only] : null), setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, startPoint, stopMode, startShape, shapeFinish, shapeUndo, setSnap, getSnap: () => ({ ...snapOpts }),
+    map, flash, flashes: () => flashCount, syncKept, keptShown: () => [...keptPics.keys()], setOnly, getOnly: () => (only ? [...only] : null), setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, startPoint, stopMode, startShape, shapeFinish, shapeUndo, setSnap, getSnap: () => ({ ...snapOpts }),
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
     /** What the map shows now, in web mercator: [minX, minY, maxX, maxY], or null before the map has a size. */
+    fit3857: (ex) => fit(ol.proj.transformExtent(ex, 'EPSG:3857', map.getView().getProjection())),
     viewExtent3857: () => { const size = map.getSize(); return size && size[0] && size[1] ? ol.proj.transformExtent(map.getView().calculateExtent(size), map.getView().getProjection(), 'EPSG:3857') : null; },
     /** Keep a point in the middle of the map; from far out, come close enough to see plots. */
     centerOn(p) { const v = map.getView(); if (!(v.getResolution() <= 2)) v.setResolution(0.25); v.setCenter(p); },
