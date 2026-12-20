@@ -11,6 +11,12 @@ export const RELEASES = [
     { text: 'Manage orthomosaics has Remove all doubles: one file listed twice keeps the entry that works and drops the other.', guide: '' },
     { text: 'A file listed twice by an older version is tidied by itself when the copy in the sync folder is on the map.', guide: '' },
   ] },
+  { version: '0.91.0', date: '2026-12-20T06:00:00Z', items: [
+    { text: 'While placing a trial, a green Start shows where the tractor begins, and a pink ring shows the point it turns around.', guide: 'place' },
+    { text: 'Into the corner of two lines: choose which corner of the trial goes there, the start first. Sides of fields count as lines.', guide: 'place' },
+    { text: 'Parallel, in place turns around the corner you choose. Exact shows the trial as it lies, with turns in two tidy rows.', guide: 'place' },
+    { text: 'A new trial starts turned like the last one placed, and Exact offers the direction of every other trial.', guide: 'place' },
+  ] },
   { version: '0.90.0', date: '2026-12-19T09:00:00Z', items: [
     { text: 'A new look: one set of sizes and colours, darker lines for sunlight, and buttons big enough for a finger.', guide: '' },
     { text: 'Tap a trial on the map: a bar shows Move, Design, Labels and Export. Measure opens distance, area and coordinates.', guide: 'place' },

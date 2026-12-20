@@ -121,6 +121,25 @@ test('a new trial is centred on the map view', () => {
   const c = corners(trialFromRecord(design, r, { lines: false }));
   assert.ok(Math.abs((c.bl[0] + c.tr[0]) / 2 - 600000) < 0.001 && Math.abs((c.bl[1] + c.tr[1]) / 2 - 6614000) < 0.001);
   assert.equal(r.bearing_udeg, 90000000);
+  // turned like an earlier trial: still centred, at that bearing
+  const t = T.recordAtCenter(design, 25832, [600000, 6614000], false, 123.4);
+  const k = corners(trialFromRecord(design, t, { lines: false }));
+  assert.ok(Math.abs((k.bl[0] + k.tr[0]) / 2 - 600000) < 0.001 && Math.abs((k.bl[1] + k.tr[1]) / 2 - 6614000) < 0.001);
+  assert.equal(t.bearing_udeg, 123400000);
+});
+
+test('the bearings of earlier trials, newest first, each once, in the same zone only', () => {
+  let ws = M.emptyWorkspace();
+  const add = (id, name, bearing, at, zone = 25832) => {
+    const made = T.newTrialField(name, { design, record: { ...record(), zone, bearing_udeg: Math.round(bearing * 1e6) } }, at, id);
+    ws = { ...ws, fields: { ...ws.fields, [id]: made.field } };
+  };
+  const day = (d) => new Date(Date.UTC(2026, 4, d));
+  add('a', 'Oats', 30, day(1)); add('b', 'Barley', 120.04, day(3)); add('c', 'Wheat', 30, day(2)); add('d', 'Elsewhere', 77, day(4), 25833);
+  const got = T.pastBearings(ws, 25832);
+  assert.deepEqual(got.map((g) => [g.bearing, g.name]), [[120, 'Barley'], [30, 'Wheat']]);
+  assert.deepEqual(T.pastBearings(ws, 25832, 'b').map((g) => g.name), ['Wheat']);
+  assert.deepEqual(T.pastBearings(ws, 25834), []);
 });
 
 test('nudges moments apart are one version and one undo; a later one is a new step', () => {

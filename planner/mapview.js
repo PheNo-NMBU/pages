@@ -123,11 +123,25 @@ export function createMapView(target, cb = {}) {
   const FRAME_ORDER = ['bl', 'br', 'tr', 'tl'];
   const frameSource = new ol.source.Vector();
   const cssColor = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+  const START_GREEN = '#15803d', TURN = '#db2777';
+  const halo = (text, offsetY = -22) => new ol.style.Text({ text, font: '700 12px system-ui, sans-serif', offsetY, fill: new ol.style.Fill({ color: '#111820' }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 4 }) });
   const frameLayer = new ol.layer.Vector({ source: frameSource, zIndex: 9000, updateWhileInteracting: true, updateWhileAnimating: true, style: (f) => {
-    const accent = cssColor('--accent', '#0f766e');
+    const accent = cssColor('--accent', '#0f766e'), kind = f.get('kind');
+    if (kind === 'start') {     // where the tractor starts: the A end of the trial's first AB line
+      return new ol.style.Style({ zIndex: 3, text: halo('Start'), image: new ol.style.Circle({ radius: 11, fill: new ol.style.Fill({ color: START_GREEN }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 2.5 }) }) });
+    }
+    if (kind === 'startA') return new ol.style.Style({ zIndex: 4, text: new ol.style.Text({ text: 'A', font: '800 12px system-ui, sans-serif', fill: new ol.style.Fill({ color: '#ffffff' }) }) });
+    if (kind === 'arrow') {     // which way it runs from A
+      const [a, b] = f.getGeometry().getCoordinates();
+      return [new ol.style.Style({ zIndex: 2, stroke: new ol.style.Stroke({ color: '#ffffff', width: 6 }) }), new ol.style.Style({ zIndex: 2, stroke: new ol.style.Stroke({ color: START_GREEN, width: 3 }) }),
+        new ol.style.Style({ zIndex: 2, geometry: new ol.geom.Point(b), image: new ol.style.RegularShape({ points: 3, radius: 8, rotation: Math.PI / 2 - Math.atan2(b[1] - a[1], b[0] - a[0]), fill: new ol.style.Fill({ color: START_GREEN }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 1.5 }) }) })];
+    }
+    if (kind === 'turnAt') {    // the point the trial turns around, when it is not a corner
+      return new ol.style.Style({ zIndex: 5, text: halo(f.get('text') || 'Turns here', -24), image: new ol.style.Circle({ radius: 12, fill: new ol.style.Fill({ color: 'rgba(219,39,119,0.18)' }), stroke: new ol.style.Stroke({ color: TURN, width: 3 }) }) });
+    }
     if (f.get('corner') === undefined) return new ol.style.Style({ stroke: new ol.style.Stroke({ color: accent, width: 2.5, lineDash: [8, 6] }), fill: new ol.style.Fill({ color: 'rgba(255,255,255,0.12)' }) });
     const pivot = f.get('pivot');
-    return new ol.style.Style({ image: new ol.style.Circle({ radius: pivot ? 10 : 8, fill: new ol.style.Fill({ color: pivot ? '#db2777' : '#ffffff' }), stroke: new ol.style.Stroke({ color: pivot ? '#ffffff' : accent, width: 3 }) }) });
+    return new ol.style.Style({ image: new ol.style.Circle({ radius: pivot ? 10 : 8, fill: new ol.style.Fill({ color: pivot ? TURN : '#ffffff' }), stroke: new ol.style.Stroke({ color: pivot ? '#ffffff' : accent, width: 3 }) }) });
   } });
   map.addLayer(frameLayer);
   function drawFrame(c) {
@@ -135,6 +149,16 @@ export function createMapView(target, cb = {}) {
     if (!c) return;
     frameSource.addFeature(new ol.Feature(new ol.geom.Polygon([[...FRAME_ORDER.map((k) => c[k]), c.bl]])));
     for (const k of FRAME_ORDER) { const f = new ol.Feature(new ol.geom.Point(c[k])); f.set('corner', k, true); f.set('pivot', k === frame.pivot, true); frameSource.addFeature(f); }
+    // the start: given in the trial's own directions, so it goes along while the frame is dragged
+    if (frame.start) {
+      const unit = (p, q) => { const dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
+      const u = unit(c.bl, c.br), v = unit(c.bl, c.tl), at = ([a, b]) => [c.bl[0] + u[0] * a + v[0] * b, c.bl[1] + u[1] * a + v[1] * b];
+      const A = at(frame.start.a), B = at(frame.start.b);
+      frameSource.addFeature(new ol.Feature({ geometry: new ol.geom.LineString([A, B]), kind: 'arrow' }));
+      frameSource.addFeature(new ol.Feature({ geometry: new ol.geom.Point(A), kind: 'start' }));
+      frameSource.addFeature(new ol.Feature({ geometry: new ol.geom.Point(A), kind: 'startA' }));
+    }
+    if (frame.turnAt) frameSource.addFeature(new ol.Feature({ geometry: new ol.geom.Point(frame.turnAt.at), kind: 'turnAt', text: frame.turnAt.text }));
   }
   /** What of the frame is under a pixel: a corner key, 'inside', or null. */
   function frameHit(pixel, reach) {
@@ -441,7 +465,11 @@ export function createMapView(target, cb = {}) {
     if (p.at) add(new ol.geom.Point(p.at), 'here');
   }
 
-  /** Show (or with null, take away) the frame of the trial being moved. Corners are in the map's zone. */
+  /**
+   * Show (or with null, take away) the frame of the trial being moved. Corners are in the map's zone.
+   * {fieldId, corners, pivot, locked, start?: {a: [along, across], b: [along, across]} metres from the bl corner in the
+   * trial's own directions, turnAt?: {at: [x, y], text}}
+   */
   function setFrame(next) {
     frame = next; drag = null;
     drawFrame(frame ? frame.corners : null);
@@ -907,7 +935,7 @@ export function createMapView(target, cb = {}) {
     leftOut: () => leftOut,
     /** For checks: what is drawn now. */
     debug: () => ({
-      zone, background: background.getVisible(), guides: guideSource.getFeatures().length, mode: mode ? mode.kind + (mode.a ? ':2' : '') + (mode.pts ? ':' + mode.pts.length : '') : null, frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag } : null,
+      zone, background: background.getVisible(), guides: guideSource.getFeatures().length, mode: mode ? mode.kind + (mode.a ? ':2' : '') + (mode.pts ? ':' + mode.pts.length : '') : null, frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag, start: frame.start || null, turnAt: frame.turnAt ? frame.turnAt.at : null } : null,
       here: hereSource.getFeatures().map((f) => f.get('what')), picked: pickedSource.getFeatures().length,
       images: [...imageLayers].map(([id, l]) => ({ id, visible: l.getVisible(), opacity: l.getOpacity(), z: l.getZIndex() })), tiles: { ...stats },
       vectors: [...vectorLayers].map(([key, v]) => ({ key, kind: v.kind, visible: v.layer.getVisible(), z: v.layer.getZIndex(), n: v.layer.getSource().getFeatures().length })),
