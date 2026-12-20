@@ -48,7 +48,7 @@ import * as TL from '../timeline.js';
 import { noteTitle } from '../notes.js';
 import { DRAWN_SOURCE } from '../drawing.js';
 import * as D from '../drawing.js';
-import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, WHEN_CHOICES, cloudLimit, passesByMonth, passesFrom, passesUrl, planetMosaics, planetMosaicsUrl, satelliteBackground, satelliteProblem, stepParts, withSatellite } from '../satellite.js';
+import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, WHEN_CHOICES, cloudLimit, capabilitiesUrl, featureTypesFrom, layersFrom, passesByMonth, passesError, passesFrom, passesUrl, planetMosaics, planetMosaicsUrl, satelliteBackground, satelliteProblem, stepParts, trueColourLayer, withSatellite } from '../satellite.js';
 import { setupImages } from './images.js';
 import { setupInspector } from './inspector.js';
 import { storageEstimate } from '../imagestore.js';
@@ -2372,10 +2372,20 @@ function openLayerSheet() {
 
 /** The Sentinel-2 passes over `bbox` (web mercator) between two dates, through the source's WFS: [{date, cloud}], newest first. */
 async function fetchPasses(pref, bbox, from, to) {
-  let feats = [];
+  let feats = [], type = '';
+  const source = SAT_PRESETS.find((x) => x.id === pref.preset)?.name.replace(/ Sentinel-2.*| by Planet.*/, '') || 'The service';
   for (let offset = 0; offset < 2000; offset += 100) {
-    const res = await fetch(passesUrl(pref, bbox, from, to, offset));
-    if (!res.ok) throw new Error(res.status === 401 || res.status === 403 || res.status === 400 ? 'the instance id was not accepted' : `the service answered ${res.status}`);
+    const res = await fetch(passesUrl(pref, bbox, from, to, offset, type));
+    if (!res.ok) {
+      const why = passesError(res.status, await res.text().catch(() => ''), source);
+      if (why.none) break;      // the service says so when no picture covers the area
+      if (why.retryType && !type) {      // the service names its own feature type: read it and ask again
+        const caps = await fetch(capabilitiesUrl(pref, 'wfs')).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+        type = featureTypesFrom(caps)[0] || '';
+        if (type) { offset -= 100; continue; }
+      }
+      throw new Error(why.message);
+    }
     const got = (await res.json())?.features || [];
     feats = feats.concat(got);
     if (got.length < 100) break;
@@ -2425,6 +2435,29 @@ function satelliteSettings(redraw) {
     redraw();
   };
 
+  // Sentinel Hub: the layers of the configuration, so nobody has to find the name in the dashboard
+  const listLayers = async (quiet = false) => {
+    const url = capabilitiesUrl(d);
+    if (!url) { if (!quiet) note.textContent = `Paste the ${p.keyName || 'key'} first.`; return null; }
+    if (!quiet) note.textContent = 'Reading the layers of your configuration…';
+    let layers = [], msg;
+    try {
+      const res = await fetch(url), text = await res.text();
+      if (!res.ok) throw new Error(passesError(res.status, text, p.name.replace(/ Sentinel-2.*| by Planet.*/, '')).message);
+      layers = layersFrom(text);
+      const now = String(d.layers || '').trim();
+      if (!layers.includes(now)) {
+        const tc = trueColourLayer(layers);
+        if (tc) { d.layers = tc; msg = `${layers.length} layers. ${now ? `"${now}" is not one of them, so ` : ''}"${tc}" (true colour) is chosen; pick another below if you like.`; }
+        else msg = `${layers.length} layers, none of them true colour. Pick one below.`;
+      } else msg = `${layers.length} layers. "${now}" is one of them.`;
+      if (!layers.length) msg = 'The configuration has no layers. Add one in the Sentinel Hub dashboard (the Full WMS template has them all).';
+    } catch (ex) { msg = `The layers could not be read. ${ex.message || 'There was no answer: check the network'}.`; }
+    satFound = { ...(found || {}), for: foundKey(), layers, note: msg };
+    if (!quiet) redraw();
+    return layers;
+  };
+
   // Sentinel-2: the passes over what the map shows
   const findPasses = async () => {
     const bbox = mapview.viewExtent3857?.();
@@ -2435,10 +2468,19 @@ function satelliteSettings(redraw) {
     const to = new Date(), from = new Date(Date.UTC(to.getUTCFullYear() - 1, to.getUTCMonth(), to.getUTCDate()));
     const iso = (t) => t.toISOString().slice(0, 10);
     try {
+      // a layer name the configuration does not have shows nothing on the map: check it on the way
+      let fixed = '';
+      if (!found?.layers?.length && capabilitiesUrl(d)) {
+        const was = String(d.layers || '').trim(), layers = await listLayers(true);
+        if (layers?.length && d.layers !== was) {
+          fixed = ` Layer set to "${d.layers}", the true colour layer of your configuration.`;
+          if (saved.preset === d.preset && !satelliteProblem(d)) apply(true);      // already in use: show the layer that exists
+        }
+      }
       const passes = await fetchPasses(d, bbox, iso(from), iso(to));
-      satFound = { for: foundKey(), passes, note: passes.length ? `${passes.length} dates with at most ${cloudLimit(d)} % cloud. Tap a date or a month to show it.` : `No pictures with at most ${cloudLimit(d)} % cloud. Raise the cloud limit and look again.` };
+      satFound = { for: foundKey(), passes, layers: satFound?.for === foundKey() ? satFound.layers : found?.layers, note: (passes.length ? `${passes.length} dates with at most ${cloudLimit(d)} % cloud. Tap a date or a month to show it.` : `No pictures with at most ${cloudLimit(d)} % cloud. Raise the cloud limit and look again.`) + fixed };
     } catch (ex) {
-      satFound = { for: foundKey(), passes: [], note: `The pictures could not be listed (${ex.message || 'no answer'}). Check the instance id.` };
+      satFound = { for: foundKey(), passes: [], layers: found?.layers, note: `The pictures could not be listed. ${ex.message || 'There was no answer: check the network'}.` };
     }
     redraw();
   };
@@ -2471,8 +2513,13 @@ function satelliteSettings(redraw) {
       h('summary', {}, 'How to set it up, step by step'),
       h('ol', {}, p.setup.map((step) => h('li', {}, stepParts(step, location.origin).map((x) => (x.href ? h('a', { href: x.href, target: '_blank', rel: 'noopener' }, x.label) : x.text)))))) : null,
     p.custom ? field('sat-url', p.kind === 'wms' ? 'Address of the service' : 'Tile address', 'url', p.kind === 'wms' ? 'https://…/wms' : 'https://…/{z}/{x}/{y}.jpg?key={key}') : null,
-    p.kind === 'wms' ? field('sat-layers', 'Layer', 'layers', p.layers || '') : null,
+    p.kind === 'wms' && p.custom ? field('sat-layers', 'Layer', 'layers', p.layers || '') : null,
     p.needsKey || p.custom || p.optionalKey ? field('sat-key', p.keyName || (p.custom ? 'Key (if the address has {key})' : 'Key'), 'key', '', 'password') : null,
+    ...(p.kind === 'wms' && !p.custom ? [
+      field('sat-layers', 'Layer', 'layers', p.layers || '', 'text', { list: 'sat-layer-list' }),
+      h('datalist', { id: 'sat-layer-list' }, (found?.layers || []).map((n) => h('option', { value: n }))),
+      h('div', { class: 'seg' }, h('button', { class: 'btn', id: 'sat-list-layers', onclick: () => listLayers() }, 'List my layers')),
+      p.dated ? null : note] : []),
     ...mosaics, ...dated,
     p.custom ? field('sat-name', 'Name in the list of backgrounds', 'name', 'Satellite') : null,
     problem, h('div', { class: 'seg' }, save),

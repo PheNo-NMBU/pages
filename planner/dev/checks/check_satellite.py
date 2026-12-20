@@ -36,6 +36,10 @@ MOSAICS = {'mosaics': [{'name': 'global_monthly_2026_10_mosaic', 'first_acquired
                        {'name': 'global_monthly_2026_09_mosaic', 'first_acquired': '2026-09-01T00:00:00Z', 'last_acquired': '2026-10-01T00:00:00Z'}], '_links': {}}
 
 
+CAPS = '<WMS_Capabilities><Capability><Layer><Title>x</Title><Layer queryable="1"><Name>B04</Name></Layer><Layer queryable="1"><Name>NDVI</Name></Layer><Layer queryable="1"><Name>TRUE_COLOR</Name></Layer></Layer></Capability></WMS_Capabilities>'
+BAD_ID = "<?xml version='1.0'?><ServiceExceptionReport><ServiceException><![CDATA[ Invalid instance id: bad-inst ]]></ServiceException></ServiceExceptionReport>"
+
+
 def close_sheets(page):
     while page.locator('.sheet').count():
         page.keyboard.press('Escape')
@@ -51,7 +55,11 @@ with server() as url, browser() as b:
         def outside(route):
             u = route.request.url
             asked.append(u)
-            if '/ogc/wfs/' in u:
+            if '/ogc/wfs/bad-inst' in u or '/ogc/wms/bad-inst' in u:
+                route.fulfill(status=400, content_type='application/xml', body=BAD_ID, headers=CORS)
+            elif '/ogc/wms/' in u and 'GetCapabilities' in u:
+                route.fulfill(status=200, content_type='application/xml', body=CAPS, headers=CORS)
+            elif '/ogc/wfs/' in u:
                 route.fulfill(status=200, content_type='application/json', body=json.dumps(FEATURES), headers=CORS)
             elif 'api.planet.com/basemaps/v1/mosaics' in u:
                 route.fulfill(status=200, content_type='application/json', body=json.dumps(MOSAICS), headers=CORS)
@@ -72,12 +80,23 @@ with server() as url, browser() as b:
         assert page.get_attribute('#sat-setup', 'open') is not None, 'the steps are open while the source is not complete'
         assert page.locator('#sat-setup a[href^="https://dataspace.copernicus.eu"]').count() == 1
         assert page.locator('#sat-setup a[href*="shapps.dataspace.copernicus.eu/dashboard"]').count() == 1
+        # an instance id Copernicus does not know is told as such, in words
+        page.fill('#sat-key', 'bad-inst')
+        page.click('#sat-find')
+        page.wait_for_function("document.querySelector('#sat-found-note')?.textContent.includes('did not accept the instance id')")
+        errors[:] = [e for e in errors if 'status of 400' not in e]      # the browser logs the refusals asked for here
+        # the layers of the configuration are read: a name it does not have is replaced by its true colour layer
         page.fill('#sat-key', 'inst-test-1')
+        page.fill('#sat-layers', 'TRUE-COLOR')
+        page.click('#sat-list-layers')
+        page.wait_for_function("document.querySelectorAll('#sat-layer-list option').length === 3")
+        assert page.input_value('#sat-layers') == 'TRUE_COLOR', page.input_value('#sat-layers')
+        assert '"TRUE-COLOR" is not one of them' in page.inner_text('#sat-found-note')
         page.fill('#sat-cloud', '20')
         page.click('#sat-find')
         page.wait_for_selector('#sat-passes [data-date="2026-06-14"]')
         wfs = [u for u in asked if '/ogc/wfs/inst-test-1' in u]
-        assert wfs and 'MAXCC=20' in wfs[-1] and 'TYPENAMES=DSS2' in wfs[-1], wfs
+        assert wfs and 'MAXCC=20' in wfs[-1] and 'TYPENAMES=S2.TILE' in wfs[-1], wfs
         assert page.locator('#sat-passes [data-month]').count() == 2, 'June and May'
         assert '3 dates' in page.inner_text('#sat-found-note')
         page.locator('#sat-settings').scroll_into_view_if_needed()
