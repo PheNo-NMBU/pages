@@ -89,7 +89,7 @@ with server() as url, browser() as b:
         page.wait_for_function("document.querySelector('#sat-found-note')?.textContent.includes('did not accept the instance id')")
         errors[:] = [e for e in errors if 'status of 400' not in e]      # the browser logs the refusals asked for here
         # the layers of the configuration are read: a name it does not have is replaced by its true colour layer
-        page.fill('#sat-key', 'inst-test-1')
+        page.fill('#sat-key', '1d2e3f4a-0000-4000-8000-00000000beef')
         page.fill('#sat-layers', 'TRUE-COLOR')
         page.click('#sat-list-layers')
         page.wait_for_function("document.querySelectorAll('#sat-layer-list option').length === 3")
@@ -98,7 +98,7 @@ with server() as url, browser() as b:
         page.fill('#sat-cloud', '20')
         page.click('#sat-find')
         page.wait_for_selector('#sat-passes [data-date="2026-06-14"]')
-        wfs = [u for u in asked if '/ogc/wfs/inst-test-1' in u]
+        wfs = [u for u in asked if '/ogc/wfs/1d2e3f4a-0000-4000-8000-00000000beef' in u]
         assert wfs and 'MAXCC=20' in wfs[-1] and 'TYPENAMES=S2.TILE' in wfs[-1], wfs
         assert page.locator('#sat-passes [data-month]').count() == 2, 'June and May'
         assert '3 dates' in page.inner_text('#sat-found-note')
@@ -109,11 +109,11 @@ with server() as url, browser() as b:
         page.wait_for_selector('#sat-passes [data-date="2026-06-14"][aria-pressed="true"]')      # Settings redraws after the change
         close_sheets(page)
         page.wait_for_timeout(700)
-        wms = [u for u in asked if '/ogc/wms/inst-test-1' in u]
+        wms = [u for u in asked if '/ogc/wms/1d2e3f4a-0000-4000-8000-00000000beef' in u]
         assert wms and all('TIME=2026-06-14T00%3A00%3A00Z%2F2026-06-14T23%3A59%3A59Z' in u for u in wms[-3:]), wms[-1:]
         name = page.evaluate("planner.store.get().backgrounds.find((b) => b.id === 'satellite').name")
         assert name == 'Sentinel-2, 2026-06-14', name
-        assert 'inst-test-1' not in page.evaluate("JSON.stringify(planner.store.get().ws)")
+        assert '1d2e3f4a-0000-4000-8000-00000000beef' not in page.evaluate("JSON.stringify(planner.store.get().ws)")
 
         # the clearest picture of a month
         open_settings(page)
@@ -138,7 +138,9 @@ with server() as url, browser() as b:
         assert [s['date'] for s in page.evaluate("planner.timebar.stops()")] == ['2026-05-20', '2026-05-30', '2026-06-02', '2026-06-14']
         tv = page.evaluate("planner.store.get().timeView")
         assert tv['at'] == '2026-06-14' and tv['ids'] == [ids['20260614']], tv
-        assert tv['bg']['wms']['params']['TIME'].startswith('2026-06-14'), tv['bg']
+        prm = tv['bg']['wms']['params']
+        assert prm['TIME'].endswith('2026-06-14T23:59:59Z') and prm['PRIORITY'] == 'mostRecent', tv['bg']      # that day, gaps from earlier passes
+        assert prm['TRANSPARENT'] == 'TRUE' and prm['FORMAT'] == 'image/png' and prm['SHOWLOGO'] == 'false', prm      # no black, no logo
         assert page.inner_text('#time-label') == '14 Jun 2026 · 1 orthomosaic · Sentinel-2, 4 % cloud'
         shot(page, f'satellite-timebar-{device}')
         page.evaluate("(() => { const r = document.querySelector('#time-range'); r.value = '0'; r.dispatchEvent(new Event('input', { bubbles: true })); })()")
@@ -159,6 +161,7 @@ with server() as url, browser() as b:
         page.click('#sat-preset [data-key="planet"]')
         page.fill('#sat-key', 'PLAKtest')
         page.click('#sat-mosaics')
+
         page.wait_for_function("document.querySelectorAll('#sat-mosaic-list option').length === 2")
         assert '2 mosaics' in page.inner_text('#sat-found-note')
         page.fill('#sat-mosaic', 'global_monthly_2026_10_mosaic')

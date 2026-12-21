@@ -50,13 +50,14 @@ import * as TL from '../timeline.js';
 import { noteTitle } from '../notes.js';
 import { DRAWN_SOURCE } from '../drawing.js';
 import * as D from '../drawing.js';
-import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, WHEN_CHOICES, cloudLimit, capabilitiesUrl, featureTypesFrom, layersFrom, passesByMonth, passesError, passesFrom, passesUrl, planetMosaics, planetMosaicsUrl, satelliteBackground, satelliteProblem, stepParts, trueColourLayer, withSatellite } from '../satellite.js';
+import { EMPTY_SATELLITE, SAT_ID, SAT_PRESETS, WHEN_CHOICES, normalSatellite, switchSource, withTeamKey, withoutKeys, cloudLimit, capabilitiesUrl, featureTypesFrom, layersFrom, passesByMonth, passesError, passesFrom, passesUrl, planetMosaics, planetMosaicsUrl, satelliteBackground, satelliteProblem, stepParts, trueColourLayer, withSatellite } from '../satellite.js';
 import { setupImages } from './images.js';
 import { setupInspector } from './inspector.js';
 import { storageEstimate } from '../imagestore.js';
 
 import { RELEASES, APP_VERSION, RELEASED, newsSince, releaseTime } from '../releases.js';
 import { TEST_PAGE } from '../testpage.js';
+import { isSealed, openKeys, passphraseProblem, newSalt, sealKeys, sharedSources, teamKeyFrom } from '../sharedkeys.js';
 
 export { APP_VERSION };   // the version lives in releases.js, with what changed
 const DEFAULT_BACKGROUNDS = [];
@@ -2396,30 +2397,94 @@ async function fetchPasses(pref, bbox, from, to) {
   return passesFrom(feats);
 }
 
-/** Settings: where satellite pictures come from. The choice and its key stay in this browser. */
-let satDraft = null, satFound = null;      // satFound: {for, passes?, mosaics?, note} — what was last listed, kept while Settings is open
+// ---- keys shared with the team (sharedkeys.js) ----------------------------------------------------------------------
+// The workspace may hold keys sealed with the team passphrase (ws.sharedKeys). This browser keeps only the key made
+// from the passphrase (a CryptoKey that cannot be read out, in IndexedDB under its salt); the opened keys stay here.
+const team = { keys: null, cryptoKey: null, salt: '', sealed: null };
+const teamKeyId = (salt) => `teamkey:${salt}`;
+
+/** Open the workspace's shared keys with the key this browser kept for them, if it has one. */
+async function openTeamKeys(sealed) {
+  if (sealed === team.sealed) return;
+  team.sealed = sealed || null;
+  if (!isSealed(sealed)) { Object.assign(team, { keys: null, cryptoKey: null, salt: '' }); return; }
+  const kept = team.salt === sealed.salt && team.cryptoKey ? { key: team.cryptoKey } : await dbGet('kv', teamKeyId(sealed.salt)).catch(() => null);
+  const keys = kept?.key ? await openKeys(sealed, kept.key) : null;
+  Object.assign(team, keys ? { keys, cryptoKey: kept.key, salt: sealed.salt } : { keys: null, cryptoKey: null, salt: '' });
+}
+
+/** The satellite background again, after the keys it may use changed. */
+function refreshSatellite() {
+  render.bg = null;
+  const list = withSatellite(S().backgrounds, satPrefNow());
+  store.set({ backgrounds: list });
+}
+
+// a workspace opened from a file or a shared folder may bring other shared keys
+store.subscribe(() => { const sk = S().ws?.sharedKeys || null; if (S().ready && sk !== team.sealed) openTeamKeys(sk).then(refreshSatellite); });
+
+/** Type the team passphrase to open the workspace's shared keys; true when it opened them. */
+async function unlockTeam(pass) {
+  const sealed = S().ws.sharedKeys;
+  if (!isSealed(sealed)) return false;
+  const cryptoKey = await teamKeyFrom(pass, sealed.salt, sealed.iter), keys = await openKeys(sealed, cryptoKey);
+  if (!keys) return false;
+  await dbPut('kv', { id: teamKeyId(sealed.salt), key: cryptoKey }).catch((ex) => console.warn('The team key is not kept in this browser', ex));
+  Object.assign(team, { keys, cryptoKey, salt: sealed.salt, sealed });
+  refreshSatellite();
+  return true;
+}
+
+/** Seal `keys` into the workspace with the team key (a new one from `pass` when there is none yet). */
+async function sealTeam(keys, pass = '') {
+  if (pass) {
+    const salt = newSalt(), cryptoKey = await teamKeyFrom(pass, salt);
+    await dbPut('kv', { id: teamKeyId(salt), key: cryptoKey }).catch((ex) => console.warn('The team key is not kept in this browser', ex));
+    Object.assign(team, { cryptoKey, salt });
+  }
+  const ws = S().ws, list = Object.keys(keys).length;
+  const next = list ? await sealKeys(keys, team.cryptoKey, team.salt) : null;
+  const { sharedKeys: _old, ...rest } = ws;
+  if (setWs(next ? { ...rest, sharedKeys: next } : rest) === false) return false;
+  Object.assign(team, { keys: list ? keys : null, sealed: next });
+  if (!list) Object.assign(team, { cryptoKey: null, salt: '' });
+  refreshSatellite();
+  return true;
+}
+
+/** Forget the team key in this browser: the shared keys are no longer used here until the passphrase is typed again. */
+async function forgetTeam() {
+  if (team.salt) await dbDelete('kv', teamKeyId(team.salt)).catch(() => {});
+  Object.assign(team, { keys: null, cryptoKey: null, salt: '' });
+  refreshSatellite();
+}
+
+/** Settings: where satellite pictures come from. The choice and its key stay in this browser; a key shared with the team is sealed in the workspace. */
+let satDraft = null, satFound = null, teamMsg = '';      // satFound: {for, passes?, mosaics?, note} — what was last listed, kept while Settings is open
 function satelliteSettings(redraw) {
-  const saved = { ...EMPTY_SATELLITE, ...loadPref('satellite', EMPTY_SATELLITE) };
+  const saved = normalSatellite(loadPref('satellite', EMPTY_SATELLITE));
   const d = satDraft || (satDraft = { ...saved }), p = SAT_PRESETS.find((x) => x.id === d.preset) || SAT_PRESETS[0];
+  // what the requests use: this browser's own key, or else the team's; `d` (and what is saved) holds only the own key
+  const E = () => withTeamKey(d, team.keys), teamHas = !!team.keys?.[d.preset]?.key;
   const field = (id, label, k, placeholder = '', type = 'text', extra = {}) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label),
     h('input', { class: 'textfield', type, id, value: d[k] ?? '', placeholder, autocomplete: 'off', spellcheck: 'false', ...extra, oninput: (e) => { d[k] = e.target.value; check(); } }));
   const problem = h('div', { class: 'tb-err', id: 'sat-problem' });
   const apply = (quiet = false) => {
-    savePref('satellite', d);
-    const list = withSatellite(S().backgrounds, d), ws = S().ws, sat = satelliteBackground(d);
+    savePref('satellite', normalSatellite(d));
+    const list = withSatellite(S().backgrounds, E()), ws = S().ws, sat = satelliteBackground(E());
     render.bg = null;      // the same id may now stand for another source
     store.set({ backgrounds: list });
     setWs({ ...ws, background: sat ? SAT_ID : (ws.background === SAT_ID ? (list[0]?.id || 'none') : ws.background) });
     if (!quiet) toast(sat ? `"${sat.name}" is now among the backgrounds and is shown.` : 'Satellite imagery is off.');
   };
   const save = h('button', { class: 'btn primary', id: 'sat-save', onclick: () => { apply(); redraw(); } }, 'Use this');
-  const check = () => { const why = satelliteProblem(d); problem.textContent = why; problem.hidden = !why; save.disabled = !!why; };
-  const foundKey = () => `${d.preset}|${String(d.key || '').trim()}`, found = satFound?.for === foundKey() ? satFound : null;
+  const check = () => { const why = satelliteProblem(E()); problem.textContent = why; problem.hidden = !why; save.disabled = !!why; };
+  const foundKey = () => `${d.preset}|${String(E().key || '').trim()}`, found = satFound?.for === foundKey() ? satFound : null;
   const note = h('p', { class: 'muted', id: 'sat-found-note' }, found?.note || '');
 
   // Planet: the mosaics this key may use
   const listMosaics = async () => {
-    const key = String(d.key || '').trim();
+    const key = String(E().key || '').trim();
     if (!key) { note.textContent = 'Paste the Planet API key first.'; return; }
     note.textContent = 'Asking Planet for your mosaics…';
     try {
@@ -2440,7 +2505,7 @@ function satelliteSettings(redraw) {
 
   // Sentinel Hub: the layers of the configuration, so nobody has to find the name in the dashboard
   const listLayers = async (quiet = false) => {
-    const url = capabilitiesUrl(d);
+    const url = capabilitiesUrl(E());
     if (!url) { if (!quiet) note.textContent = `Paste the ${p.keyName || 'key'} first.`; return null; }
     if (!quiet) note.textContent = 'Reading the layers of your configuration…';
     let layers = [], msg;
@@ -2455,7 +2520,7 @@ function satelliteSettings(redraw) {
         if (tc) { d.layers = tc; msg = `${layers.length} layers. ${now ? `"${now}" is not one of them, so ` : ''}"${tc}" (true colour) is chosen; pick another below if you like.`; }
         else msg = `${layers.length} layers, none of them true colour. Pick one below.`;
       } else msg = `${layers.length} layers. "${now}" is one of them.`;
-      if (!layers.length) msg = 'The configuration has no layers. Add one in the Sentinel Hub dashboard (the Full WMS template has them all).';
+      if (!layers.length) msg = p.listWithoutKey ? `${p.name} lists no layers. Type the layer's name in Layer.` : 'The configuration has no layers. Add one in the Sentinel Hub dashboard (the Full WMS template has them all).';
     } catch (ex) { msg = `The layers could not be read. ${ex.message || 'There was no answer: check the network'}.`; }
     satFound = { ...(found || {}), for: foundKey(), layers, note: msg };
     if (!quiet) redraw();
@@ -2474,21 +2539,21 @@ function satelliteSettings(redraw) {
     try {
       // a layer name the configuration does not have shows nothing on the map: check it on the way
       let fixed = '';
-      if (!found?.layers?.length && capabilitiesUrl(d)) {
+      if (!found?.layers?.length && capabilitiesUrl(E())) {
         const was = String(d.layers || '').trim(), layers = await listLayers(true);
         if (layers?.length && d.layers !== was) {
           fixed = ` Layer set to "${d.layers}", the true colour layer of your configuration.`;
-          if (saved.preset === d.preset && !satelliteProblem(d)) apply(true);      // already in use: show the layer that exists
+          if (saved.preset === d.preset && !satelliteProblem(E())) apply(true);      // already in use: show the layer that exists
         }
       }
-      const passes = await fetchPasses(d, bbox, iso(from), iso(to));
+      const passes = await fetchPasses(E(), bbox, iso(from), iso(to));
       satFound = { for: foundKey(), passes, layers: satFound?.for === foundKey() ? satFound.layers : found?.layers, note: (passes.length ? `${passes.length} dates with at most ${cloudLimit(d)} % cloud. Tap a date or a month to show it.` : `No pictures with at most ${cloudLimit(d)} % cloud. Raise the cloud limit and look again.`) + fixed };
     } catch (ex) {
       satFound = { for: foundKey(), passes: [], layers: found?.layers, note: `The pictures could not be listed. ${ex.message || 'There was no answer: check the network'}.` };
     }
     redraw();
   };
-  const show = (patch) => { Object.assign(d, patch); if (!satelliteProblem(d)) { apply(true); toast(`Showing ${satelliteBackground(d).name}.`); } redraw(); };
+  const show = (patch) => { Object.assign(d, patch); if (!satelliteProblem(E())) { apply(true); toast(`Showing ${satelliteBackground(E()).name}.`); } redraw(); };
   const passList = found?.passes?.length ? h('div', { id: 'sat-passes', class: 'tablewrap' }, passesByMonth(found.passes).map((g) => h('div', { class: 'field' },
     h('div', { class: 'seg' },
       h('button', { class: 'chip', 'data-month': g.month, 'aria-pressed': String(d.when === 'month' && d.month === g.month), onclick: () => show({ when: 'month', month: g.month }) }, `${g.month}: clearest`),
@@ -2513,14 +2578,16 @@ function satelliteSettings(redraw) {
   // kept pictures of an area, for Through time without a network
   const keepBox = p.dated ? keepSection(d, found, redraw) : null;
   const box = h('div', { class: 'field', id: 'sat-settings' }, h('div', { class: 'lab' }, 'Satellite imagery'),
-    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Satellite imagery', id: 'sat-preset' }, SAT_PRESETS.map((x) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(x.id === d.preset), 'data-key': x.id, onclick: () => { if (d.preset !== x.id) { d.preset = x.id; d.layers = ''; } redraw(); } }, x.name))),
+    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Satellite imagery', id: 'sat-preset' }, SAT_PRESETS.map((x) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(x.id === d.preset), 'data-key': x.id, onclick: () => { if (d.preset !== x.id) Object.assign(d, switchSource(d, x.id)); redraw(); } }, x.name))),
     p.help ? h('p', { class: 'muted' }, p.help) : null,
-    p.setup ? h('details', { class: 'sat-setup', id: 'sat-setup', open: !!satelliteProblem(d) },
+    p.setup ? h('details', { class: 'sat-setup', id: 'sat-setup', open: !!satelliteProblem(E()) },
       h('summary', {}, 'How to set it up, step by step'),
       h('ol', {}, p.setup.map((step) => h('li', {}, stepParts(step, location.origin).map((x) => (x.href ? h('a', { href: x.href, target: '_blank', rel: 'noopener' }, x.label) : x.text)))))) : null,
     p.custom ? field('sat-url', p.kind === 'wms' ? 'Address of the service' : 'Tile address', 'url', p.kind === 'wms' ? 'https://…/wms' : 'https://…/{z}/{x}/{y}.jpg?key={key}') : null,
     p.kind === 'wms' && p.custom ? field('sat-layers', 'Layer', 'layers', p.layers || '') : null,
-    p.needsKey || p.custom || p.optionalKey ? field('sat-key', p.keyName || (p.custom ? 'Key (if the address has {key})' : 'Key'), 'key', '', 'password') : null,
+    p.needsKey || p.custom || p.optionalKey ? field('sat-key', p.keyName || (p.custom ? 'Key (if the address has {key})' : 'Key'), 'key', teamHas ? 'Shared by the team (hidden). Paste your own to use it instead' : '', 'password',
+      { 'data-source': d.preset, oncopy: (e) => e.preventDefault(), oncut: (e) => e.preventDefault() }) : null,
+    p.needsKey || p.custom || p.optionalKey ? teamBox(d, p, redraw) : null,
     ...(p.kind === 'wms' && !p.custom ? [
       field('sat-layers', 'Layer', 'layers', p.layers || '', 'text', { list: 'sat-layer-list' }),
       h('datalist', { id: 'sat-layer-list' }, (found?.layers || []).map((n) => h('option', { value: n }))),
@@ -2529,9 +2596,45 @@ function satelliteSettings(redraw) {
     ...mosaics, ...dated,
     p.custom ? field('sat-name', 'Name in the list of backgrounds', 'name', 'Satellite') : null,
     problem, h('div', { class: 'seg' }, save), keepBox,
-    h('p', { class: 'muted' }, 'The pictures come straight from the source you choose, so that source sees your address on the internet and which area you look at. The key is kept in this browser only and is not written to workspace files.'));
+    h('p', { class: 'muted' }, 'The pictures come straight from the source you choose, so that source sees your address on the internet and which area you look at. Each source keeps its own key. A key you paste is kept in this browser only; a key shared with the team is written into the workspace only sealed with the team passphrase.'));
   check();
   return box;
+}
+
+/** Settings: share the chosen source's key with everyone who opens this workspace, sealed with a team passphrase. */
+function teamBox(d, p, redraw) {
+  const sealed = S().ws.sharedKeys, own = String(d.key || '').trim(), names = (ids) => ids.map((id) => SAT_PRESETS.find((x) => x.id === id)?.name || id).join(', ');
+  const msg = h('p', { class: 'tb-err', id: 'team-msg', role: 'alert', hidden: !teamMsg }, teamMsg);
+  const say = (t) => { teamMsg = t; msg.textContent = t; msg.hidden = !t; };
+  const pw = (id, label, auto) => h('input', { class: 'textfield', type: 'password', id, placeholder: label, 'aria-label': label, autocomplete: auto, spellcheck: 'false' });
+  const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (ex) { console.error(ex); say(`It did not work: ${ex.message || ex}`); } btn.disabled = false; };
+  const head = h('summary', {}, team.keys ? `Keys shared with the team: ${names(sharedSources(team.keys)) || 'none'}` : isSealed(sealed) ? 'This workspace holds keys shared by the team' : 'Share this key with the team');
+  const parts = [];
+  if (isSealed(sealed) && !team.keys) {
+    // locked here: the passphrase opens them
+    const a = pw('team-pass', 'Team passphrase', 'current-password');
+    const btn = h('button', { class: 'btn', id: 'team-open', onclick: () => busy(btn, async () => { if (await unlockTeam(a.value)) { say(''); toast('The keys shared with the team are in use in this browser.'); redraw(); } else say('That is not the team passphrase.'); }) }, 'Use the shared keys');
+    parts.push(h('p', { class: 'muted' }, 'Type the team passphrase once on this computer. Ask whoever set up the shared folder for it.'), a, h('div', { class: 'seg' }, btn));
+  } else {
+    const has = !!team.keys?.[d.preset]?.key, needNew = !team.keys;
+    const a = needNew ? pw('team-new', 'A new team passphrase', 'new-password') : null, b = needNew ? pw('team-again', 'The same again', 'new-password') : null;
+    const share = h('button', { class: 'btn', id: 'team-share', disabled: !own || !!satelliteProblem(d), onclick: () => busy(share, async () => {
+      if (needNew) { const why = passphraseProblem(a.value, b.value); if (why) { say(why); return; } }
+      if (await sealTeam({ ...(team.keys || {}), [d.preset]: { key: own } }, needNew ? a.value : '')) {
+        // the key is the team's now: this browser uses it from there and no longer keeps a copy of its own
+        d.key = '';
+        savePref('satellite', normalSatellite(d));
+        say(''); toast(`The ${p.keyName || 'key'} of ${p.name} is shared, sealed, with everyone who opens this workspace.`); redraw();
+      } }) }, has ? 'Share this key instead' : 'Share this key with the team');
+    const stop = has ? h('button', { class: 'btn', id: 'team-stop', onclick: () => busy(stop, async () => { const { [d.preset]: _, ...rest } = team.keys; if (await sealTeam(rest)) { say(''); toast(`${p.name} no longer has a shared key.`); redraw(); } }) }, 'Stop sharing this key') : null;
+    const forget = team.keys ? h('button', { class: 'btn', id: 'team-forget', onclick: () => busy(forget, async () => { await forgetTeam(); redraw(); }) }, 'Forget the passphrase here') : null;
+    parts.push(h('p', { class: 'muted' }, needNew
+      ? 'Paste the key above, choose a passphrase for the team and share it. The key goes into the workspace sealed (AES-256), so it travels with the workspace file, the backup and the shared folder but is of no use without the passphrase. Tell the passphrase to your colleagues yourself, not in the shared folder.'
+      : 'Shared keys go into the workspace sealed with the team passphrase. They are used here but never shown, and the key field stays empty.'),
+    a, b, h('div', { class: 'seg' }, share, stop, forget));
+  }
+  parts.push(h('p', { class: 'muted' }, 'A browser that shows the pictures sends the key to the source, so someone with the passphrase could still find it in the browser\'s developer tools. Limit each key at its source to this site where the source allows it (Mapbox, MapTiler, Esri).'));
+  return h('details', { class: 'sat-setup', id: 'sat-team', open: isSealed(sealed) && !team.keys ? true : null }, head, ...parts, msg);
 }
 
 /** Settings: keep the Sentinel-2 pictures of an area, season by season, in this browser. */
@@ -2543,10 +2646,10 @@ function keepSection(d, found, redraw) {
     h('select', { class: 'textfield', id, onchange: (e) => { k[key] = Number(e.target.value); } }, opts.map(([v, t]) => h('option', { value: String(v), selected: k[key] === v ? true : null }, t))));
   const msg = h('p', { class: 'tb-err', id: 'keep-problem', hidden: true });
   const start = () => {
-    const bbox = mapview.viewExtent3857?.(), why = !String(d.key || '').trim() ? 'Paste the instance id and press Use this first.' : areaProblem(bbox);
+    const e = withTeamKey(d, team.keys), bbox = mapview.viewExtent3857?.(), why = !String(e.key || '').trim() ? 'Paste the instance id and press Use this first.' : areaProblem(bbox);
     if (why) { msg.textContent = why; msg.hidden = false; return; }
-    if (satelliteProblem(d)) { msg.textContent = satelliteProblem(d); msg.hidden = false; return; }
-    savePref('satellite', d);      // the area is fetched with the source as it is set here
+    if (satelliteProblem(e)) { msg.textContent = satelliteProblem(e); msg.hidden = false; return; }
+    savePref('satellite', normalSatellite(d));      // the area is fetched with the source as it is set here
     const main = String(d.layers || SAT_PRESETS.find((x) => x.id === d.preset)?.layers || '').trim();
     const ndvi = k.ndvi ? (found?.layers || []).find((n) => /^NDVI$/i.test(n)) || 'NDVI' : '';
     const a = kept.add(newArea({ name: k.name.trim() || `Area ${kept.areas().length + 1}`, bbox, fromYear: k.fromYear, months: [Math.min(k.m0, k.m1), Math.max(k.m0, k.m1)], layers: [main, ndvi], capMB: k.capMB, cloud: cloudLimit(d) }));
@@ -2564,6 +2667,7 @@ function keepSection(d, found, redraw) {
         h('div', { class: 'seg' },
           h('button', { class: 'btn', 'data-act': 'keep-show', onclick: () => mapview.fit3857(a.bbox) }, 'Show'),
           h('button', { class: 'btn', 'data-act': 'keep-update', disabled: !!run, onclick: () => kept.update(a.id) }, 'Fetch new'),
+          n ? h('button', { class: 'btn', 'data-act': 'keep-refetch', disabled: !!run, title: 'Fetch every picture of the area again, for example after Show logo was unticked in the configuration', onclick: async () => { if (await confirmSheet(`Fetch the pictures of "${a.name}" again?`, `Its ${n} kept picture${n === 1 ? ' is' : 's are'} fetched again from Copernicus, without the black edges and, once Show logo is unticked in your configuration, without the logo. It counts against the free tiles of the month.`, 'Fetch again')) kept.refetch(a.id); } }, 'Fetch again') : null,
           h('button', { class: 'btn', 'data-act': 'keep-remove', onclick: async () => { if (await confirmRemoveArea(a)) kept.remove(a.id); } }, 'Remove')));
     }));
   };
@@ -2818,7 +2922,8 @@ async function start() {
     for (const g of ws.groups) g.fields = g.fields.filter((f) => ws.fields[f] && shapes[f]);
     await trials.load();
   } catch { toast('This browser does not let the app keep data. What you add is gone when the page closes.', 'warn', true); }
-  backgrounds = withSatellite(backgrounds, { ...EMPTY_SATELLITE, ...loadPref('satellite', EMPTY_SATELLITE) });
+  await openTeamKeys(ws.sharedKeys);
+  backgrounds = withSatellite(backgrounds, satPrefNow());
   if (!backgrounds.some((b) => b.id === ws.background)) ws.background = backgrounds.length && ws.background !== 'none' ? backgrounds[0].id : 'none';
   const loaded = await images.load();
   ws = trials.withLegacy(ws);
@@ -2894,10 +2999,10 @@ const notes = setupNotes({ S, setWs, mapview, toast, ask, confirmSheet, tools: m
 const shapeTools = setupShapeTools({ S, mapview, toast, ask, confirmSheet, tools: mapTools, shapes: () => shapes, updateLayer, toZone, fromZone });
 images.bind($('#panel'));
 const backup = setupBackup({ replaceFields, askPassword: passwordSheet, onSaved: () => markSaved(), onRole: () => { document.body.dataset.role = roleNow(); }, S, toast, confirmSheet, myName, askName: async () => { const n = await nameSheet('Your name, for your own copy', myName()); if (!n) return null; savePref('me', n.trim()); return n.trim(); }, ask, takeFields, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
-  prefs: () => { const sat = loadPref('satellite', null); return { theme: S().theme, size: S().size, motion: S().motion, ...(sat ? { satellite: { ...sat, key: '' } } : {}) }; },
+  prefs: () => { const sat = loadPref('satellite', null); return { theme: S().theme, size: S().size, motion: S().motion, ...(sat ? { satellite: withoutKeys(sat) } : {}) }; },
   applyPrefs: (p) => {
     for (const k of ['theme', 'size', 'motion']) if (typeof p?.[k] === 'string') { store.set({ [k]: p[k] }); savePref(k, p[k]); }
-    if (p?.satellite && !loadPref('satellite', null)) savePref('satellite', { ...p.satellite, key: '' });
+    if (p?.satellite && !loadPref('satellite', null)) savePref('satellite', withoutKeys(p.satellite));
   } });
 roleNow = () => backup.role();
 onSharedChange = () => backup.changed();
@@ -2919,7 +3024,7 @@ const help = setupHelp({ toast, addSample, closeLayerSheet, select: (id) => sele
   sampleTrialId: () => Object.values(S().ws.fields).find((f) => f.trial && f.name === SAMPLE_TRIAL)?.id || null });
 const here = setupHere({ mapview, toast, S, shapes: () => shapes, beforeStart: () => trials.stopStake() });
 $('#btn-here').addEventListener('click', () => here.toggle());
-const satPrefNow = () => ({ ...EMPTY_SATELLITE, ...loadPref('satellite', EMPTY_SATELLITE) });
+const satPrefNow = () => withTeamKey(loadPref('satellite', EMPTY_SATELLITE), team.keys);
 let satAreasPaint = null;      // redraws the list of kept areas while Settings shows it
 const kept = setupSatKeep({ satPref: satPrefNow, fetchPasses, onChange: () => { if (document.getElementById('sat-areas')) satAreasPaint?.(); timebar?.refresh(); } });
 const timebar = setupTimebar({ S, store, mapview, satPref: satPrefNow, fetchPasses, kept });

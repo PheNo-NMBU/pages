@@ -6,6 +6,9 @@ import { passAt, passSpan, stopNear, stopText, timeStops } from '../throughtime.
 import { SAT_PRESETS, satelliteBackground } from '../satellite.js';
 import { keptPasses } from '../satstore.js';
 
+/** How far back the newest earlier pass may be taken from where a date's own pass has no picture. */
+export const FILL_DAYS = 60;
+
 export function setupTimebar({ S, store, mapview, satPref, fetchPasses, kept = null }) {
   const bar = $('#timebar'), btn = $('#btn-time');
   let stops = [], passes = [], at = -1, open = false, searched = '', busy = false, layer = '', showing = 0, fromHere = false;
@@ -23,7 +26,10 @@ export function setupTimebar({ S, store, mapview, satPref, fetchPasses, kept = n
     // a kept picture of that date shows from this browser; otherwise the source is asked for it
     const mine = p?.kept && kept ? (await kept.shownAt(p.date, layer)).filter((x) => x.date === p.date) : [];
     if (turn !== showing || !open) return;      // the slider moved on meanwhile
-    const bg = !mine.length && p && src ? satelliteBackground({ ...src, when: 'date', date: p.date }) : null;
+    // the source's picture of that date fills the whole map (parts its pass missed come from the newest earlier
+    // pass); a kept picture lies on top of it, and is all there is without a network
+    const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+    const bg = p && src && (online || !mine.length) ? satelliteBackground({ ...src, when: 'date', date: p.date }, { fillDays: FILL_DAYS }) : null;
     store.set({ timeView: { at: s.date, ids: s.orthoIds, bg, kept: mine } });
     fromHere = mine.length > 0;
     update();
@@ -75,7 +81,7 @@ export function setupTimebar({ S, store, mapview, satPref, fetchPasses, kept = n
     else if (searched === 'none') status = kept?.areas().length ? 'Your orthomosaics and the Sentinel-2 pictures kept in this browser.' : 'Only your orthomosaics. For Sentinel-2 dates, choose Copernicus Sentinel-2 under Settings, Satellite imagery.';
     else if (searched === 'zoom') status = 'Zoom in to your fields, then Search here, to add the Sentinel-2 dates.';
     else if (searched.startsWith('failed:')) status = `Sentinel-2 dates could not be read (${searched.slice(7)}).`;
-    else if (searched === 'done') status = `${passes.length} Sentinel-2 date${passes.length === 1 ? '' : 's'} with at most the cloud set under Settings.`;
+    else if (searched === 'done') status = `${passes.length} Sentinel-2 date${passes.length === 1 ? '' : 's'} with at most the cloud set under Settings. Where a date's pass did not reach, the newest earlier picture fills in.`;
     const ticks = stops.map((s, k) => h('span', { class: `tb-tick${s.orthoIds.length ? ' ortho' : ''}${s.pass ? ' pass' : ''}${s.pass?.kept ? ' kept' : ''}`, style: `left: ${n > 1 ? (k / (n - 1)) * 100 : 50}%` }));
     bar.replaceChildren(
       h('div', { class: 'tb-row' },

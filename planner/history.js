@@ -42,6 +42,7 @@ export function describeChange(prev, next) {
   for (const id of pn.keys()) if (!nn.has(id)) out.push('Removed a note');
   if (JSON.stringify((prev.guides || []).map((g) => g.coords || g)) !== JSON.stringify((next.guides || []).map((g) => g.coords || g))) out.push('Changed guide lines');
   if (JSON.stringify(prev.designs || []) !== JSON.stringify(next.designs || [])) out.push('Changed the trial designs');
+  if (JSON.stringify(prev.sharedKeys || null) !== JSON.stringify(next.sharedKeys || null)) out.push(next.sharedKeys ? 'Changed the keys shared with the team' : 'Stopped sharing keys with the team');
   if (JSON.stringify(prev.tractors || []) !== JSON.stringify(next.tractors || [])) out.push('Changed the tractors');
   if (JSON.stringify(prev.farms || []) !== JSON.stringify(next.farms || [])) out.push('Changed the farms');
   return [...new Set(out)];

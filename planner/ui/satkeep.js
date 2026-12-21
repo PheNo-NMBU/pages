@@ -3,10 +3,41 @@
 // can fetch; what is kept shows without them, and without a network.
 import { loadPref, savePref } from '../../mgis2x/ui/store.js';
 import { SAT_PRESETS, satelliteBackground } from '../satellite.js';
-import { dropArea, dropDate, getPicture, keptAt, missingPasses, newestKept, overCap, pictureUrl, putPicture, seasonSpans } from '../satstore.js';
+import { clearNoData, dropArea, dropDate, getPicture, keptAt, missingPasses, newestKept, overCap, pictureUrl, putPicture, seasonSpans } from '../satstore.js';
 
 const PREF = 'satAreas';
 const AT_ONCE = 2;
+
+/** A transparent PNG from the service made smaller: WebP keeps the see-through parts; where the browser cannot write WebP the PNG stays. */
+async function smaller(blob) {
+  try {
+    if (typeof OffscreenCanvas === 'undefined') return blob;
+    const bmp = await createImageBitmap(blob), cv = new OffscreenCanvas(bmp.width, bmp.height);
+    cv.getContext('2d').drawImage(bmp, 0, 0);
+    bmp.close?.();
+    const out = await cv.convertToBlob({ type: 'image/webp', quality: 0.85 });
+    return out.type === 'image/webp' && out.size < blob.size ? out : blob;
+  } catch (ex) {
+    console.warn('A kept picture stays PNG', ex);
+    return blob;
+  }
+}
+
+/** A picture kept by an older version (JPEG, black where there was no data) with the black parts see-through. */
+async function withoutBlack(file) {
+  try {
+    const bmp = await createImageBitmap(file), cv = new OffscreenCanvas(bmp.width, bmp.height), c = cv.getContext('2d');
+    c.drawImage(bmp, 0, 0);
+    bmp.close?.();
+    const img = c.getImageData(0, 0, cv.width, cv.height);
+    if (!clearNoData(img.data)) return file;
+    c.putImageData(img, 0, 0);
+    return await cv.convertToBlob({ type: 'image/png' });
+  } catch (ex) {
+    console.warn('An older kept picture is shown as it is', ex);
+    return file;
+  }
+}
 
 export function setupSatKeep({ satPref, fetchPasses, onChange = () => {} }) {
   let areas = loadPref(PREF, []);
@@ -64,11 +95,11 @@ export function setupSatKeep({ satPref, fetchPasses, onChange = () => {} }) {
             const res = await fetch(pictureUrl(src.wmsUrl, a, p.date, layer));
             const type = res.headers.get('content-type') || '';
             if (!res.ok || !type.startsWith('image/')) throw Object.assign(new Error(`answered ${res.status}`), { refused: true });
-            const blob = await res.blob();
+            const blob = await smaller(await res.blob());
             await putPicture(id, p.date, layer, blob);
             bytes += blob.size;
           }
-          a.dates = { ...a.dates, [p.date]: { cloud: p.cloud, bytes, layers: [...a.layers] } };
+          a.dates = { ...a.dates, [p.date]: { cloud: p.cloud, bytes, layers: [...a.layers], clear: true } };
         } catch (ex) {
           if (ex.refused) { failed++; a.failed = [...new Set([...(a.failed || []), p.date])]; }
           else networkGone = ex;      // no answer: stop, and try again next time
@@ -102,6 +133,17 @@ export function setupSatKeep({ satPref, fetchPasses, onChange = () => {} }) {
     }
   }
 
+  /** Fetch every picture of an area again, for example after the logo was turned off in the configuration. */
+  async function refetch(id) {
+    const a = find(id);
+    if (!a || running.has(id)) return;
+    for (const date of Object.keys(a.dates || {})) await dropDate(id, date, a.dates[date]?.layers || a.layers);
+    for (const [k, u] of urls) if (k.startsWith(`${id}|`)) { URL.revokeObjectURL(u); urls.delete(k); }
+    Object.assign(a, { dates: {}, failed: [], checked: '' });
+    save();
+    return update(id);
+  }
+
   /** Fetch the newer pictures of every area not checked today. */
   async function updateAll(today = new Date()) {
     const day = today.toISOString().slice(0, 10), out = [];
@@ -118,12 +160,12 @@ export function setupSatKeep({ satPref, fetchPasses, onChange = () => {} }) {
       if (!urls.has(key)) {
         const file = await getPicture(k.area.id, k.date, l);
         if (!file) continue;
-        urls.set(key, URL.createObjectURL(file));
+        urls.set(key, URL.createObjectURL(k.area.dates[k.date]?.clear ? file : await withoutBlack(file)));
       }
       out.push({ key, url: urls.get(key), extent: k.area.bbox, date: k.date, cloud: k.cloud, area: k.area.name });
     }
     return out;
   }
 
-  return { areas: () => areas, add, remove, update, updateAll, shownAt, progress: (id) => running.get(id) || null, source, newestKept };
+  return { areas: () => areas, add, remove, update, refetch, updateAll, shownAt, progress: (id) => running.get(id) || null, source, newestKept };
 }

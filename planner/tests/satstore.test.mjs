@@ -41,8 +41,8 @@ test('over its space an area drops the cloudiest pictures first, then the oldest
 
 test('one picture per date is asked with the whole area, at its 10 m size', () => {
   const a = newArea({ bbox: AS, fromYear: 2025, layers: ['TRUE_COLOR'] });
-  const u = new URL(pictureUrl('https://sh.dataspace.copernicus.eu/ogc/wms/inst-9', a, '2026-06-14', 'TRUE_COLOR'));
-  assert.equal(u.origin + u.pathname, 'https://sh.dataspace.copernicus.eu/ogc/wms/inst-9');
+  const u = new URL(pictureUrl('https://sh.dataspace.copernicus.eu/ogc/wms/0a1b2c3d-0000-4000-8000-000000000009', a, '2026-06-14', 'TRUE_COLOR'));
+  assert.equal(u.origin + u.pathname, 'https://sh.dataspace.copernicus.eu/ogc/wms/0a1b2c3d-0000-4000-8000-000000000009');
   const q = Object.fromEntries(u.searchParams);
   assert.equal(q.REQUEST, 'GetMap');
   assert.equal(q.CRS, 'EPSG:3857');
@@ -59,4 +59,13 @@ test('the slider gets the kept dates; each stop shows the newest kept picture at
   assert.deepEqual(keptAt([a, b], '2026-06-01').map((k) => [k.area.id, k.date]), [['a', '2026-05-30']]);
   assert.deepEqual(keptAt([a, b], '2026-06-20').map((k) => [k.area.id, k.date]), [['a', '2026-06-14'], ['b', '2026-06-14']]);
   assert.deepEqual(keptAt([a], '2026-01-01'), []);
+});
+
+test('kept pictures come as transparent PNG without the logo; older black parts can be made see-through', async () => {
+  const { clearNoData, pictureUrl } = await import('../satstore.js');
+  const u = new URL(pictureUrl('https://x/wms', { bbox: [0, 0, 1000, 1000] }, '2026-06-14', 'TRUE_COLOR'));
+  assert.deepEqual([u.searchParams.get('FORMAT'), u.searchParams.get('TRANSPARENT'), u.searchParams.get('SHOWLOGO')], ['image/png', 'TRUE', 'false']);
+  const px = new Uint8ClampedArray([0, 0, 0, 255, 3, 5, 2, 255, 40, 50, 30, 255, 0, 0, 60, 255]);
+  assert.equal(clearNoData(px), 2);
+  assert.deepEqual([px[3], px[7], px[11], px[15]], [0, 0, 255, 255]);
 });

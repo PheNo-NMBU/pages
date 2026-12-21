@@ -12,8 +12,8 @@ test('a satellite source becomes a background only when it is complete', () => {
   assert.equal(satelliteBackground({ preset: 'maptiler', key: '' }), null);
   assert.ok(satelliteBackground({ preset: 'maptiler', key: ' abc123 ' }).url.endsWith('?key=abc123'));
   assert.match(satelliteProblem({ preset: 'maptiler', key: 'a b' }), /character/);
-  const sh = satelliteBackground({ preset: 'sentinelhub', key: 'inst-1', layers: '' });
-  assert.deepEqual([sh.url, sh.wms.layers], ['https://services.sentinel-hub.com/ogc/wms/inst-1', 'TRUE-COLOR']);
+  const sh = satelliteBackground({ preset: 'sentinelhub', key: '0a1b2c3d-0000-4000-8000-000000000001', layers: '' });
+  assert.deepEqual([sh.url, sh.wms.layers], ['https://services.sentinel-hub.com/ogc/wms/0a1b2c3d-0000-4000-8000-000000000001', 'TRUE-COLOR']);
   assert.match(satelliteProblem({ preset: 'sentinelhub', key: '' }), /Instance id is needed/);
   assert.match(satelliteProblem({ preset: 'custom_xyz', url: 'http://x/{z}/{x}/{y}' }), /https/);
   assert.match(satelliteProblem({ preset: 'custom_xyz', url: 'https://x/{z}/{x}.png' }), /\{z\}, \{x\} and \{y\}/);
@@ -54,22 +54,22 @@ test('Esri takes an optional token; EOX needs nothing', () => {
 });
 
 test('Copernicus Sentinel-2: latest, one date or the clearest of a month, under a cloud limit', () => {
-  const base = { preset: 'copernicus', key: 'inst-9', layers: '' };
+  const base = { preset: 'copernicus', key: '0a1b2c3d-0000-4000-8000-000000000009', layers: '' };
   const latest = satelliteBackground(base);
-  assert.equal(latest.url, 'https://sh.dataspace.copernicus.eu/ogc/wms/inst-9');
-  assert.deepEqual(latest.wms, { layers: 'TRUE_COLOR', params: { MAXCC: '30', PRIORITY: 'mostRecent' } });
+  assert.equal(latest.url, 'https://sh.dataspace.copernicus.eu/ogc/wms/0a1b2c3d-0000-4000-8000-000000000009');
+  assert.deepEqual(latest.wms, { layers: 'TRUE_COLOR', params: { MAXCC: '30', FORMAT: 'image/png', TRANSPARENT: 'TRUE', SHOWLOGO: 'false', WARNINGS: 'NO', PRIORITY: 'mostRecent' } });
   assert.equal(latest.name, 'Sentinel-2, latest');
   assert.match(satelliteProblem({ ...base, when: 'date', date: '' }), /date/);
   const day = satelliteBackground({ ...base, when: 'date', date: '2026-06-14', cloud: '10' });
-  assert.deepEqual(day.wms.params, { MAXCC: '10', TIME: '2026-06-14T00:00:00Z/2026-06-14T23:59:59Z' });
+  assert.deepEqual(day.wms.params, { MAXCC: '10', FORMAT: 'image/png', TRANSPARENT: 'TRUE', SHOWLOGO: 'false', WARNINGS: 'NO', TIME: '2026-06-14T00:00:00Z/2026-06-14T23:59:59Z' });
   assert.equal(day.name, 'Sentinel-2, 2026-06-14');
-  assert.deepEqual(sentinelParams({ when: 'month', month: '2026-02', cloud: 150 }), { MAXCC: '100', TIME: '2026-02-01T00:00:00Z/2026-02-28T23:59:59Z', PRIORITY: 'leastCC' });
+  assert.deepEqual(sentinelParams({ when: 'month', month: '2026-02', cloud: 150 }), { MAXCC: '100', FORMAT: 'image/png', TRANSPARENT: 'TRUE', SHOWLOGO: 'false', WARNINGS: 'NO', TIME: '2026-02-01T00:00:00Z/2026-02-28T23:59:59Z', PRIORITY: 'leastCC' });
   assert.equal(cloudLimit({ cloud: '' }), 30);
 });
 
 test('Sentinel-2 passes are listed through WFS and grouped by date and month', () => {
-  const u = new URL(passesUrl({ preset: 'copernicus', key: 'inst-9', cloud: 20 }, [1100000.4, 8300000, 1101000, 8301000], '2025-12-17', '2026-12-17', 100));
-  assert.equal(u.origin + u.pathname, 'https://sh.dataspace.copernicus.eu/ogc/wfs/inst-9');
+  const u = new URL(passesUrl({ preset: 'copernicus', key: '0a1b2c3d-0000-4000-8000-000000000009', cloud: 20 }, [1100000.4, 8300000, 1101000, 8301000], '2025-12-17', '2026-12-17', 100));
+  assert.equal(u.origin + u.pathname, 'https://sh.dataspace.copernicus.eu/ogc/wfs/0a1b2c3d-0000-4000-8000-000000000009');
   assert.equal(u.searchParams.get('TYPENAMES'), 'S2.TILE', 'Copernicus knows only S2.TILE (DSS2 is "not found")');
   assert.equal(new URL(passesUrl({ preset: 'sentinelhub', key: 'i' }, [0, 0, 1, 1], 'a', 'b')).searchParams.get('TYPENAMES'), 'DSS2');
   assert.equal(new URL(passesUrl({ preset: 'copernicus', key: 'i' }, [0, 0, 1, 1], 'a', 'b', 0, 'OTHER')).searchParams.get('TYPENAMES'), 'OTHER');
@@ -114,7 +114,7 @@ test('every source has setup steps, and their links are https', () => {
 });
 
 test('Sentinel Hub answers: layers and feature types are read, errors are told in words', () => {
-  assert.equal(capabilitiesUrl({ preset: 'copernicus', key: ' inst-9 ' }), 'https://sh.dataspace.copernicus.eu/ogc/wms/inst-9?SERVICE=WMS&REQUEST=GetCapabilities');
+  assert.equal(capabilitiesUrl({ preset: 'copernicus', key: ' 0a1b2c3d-0000-4000-8000-000000000009 ' }), 'https://sh.dataspace.copernicus.eu/ogc/wms/0a1b2c3d-0000-4000-8000-000000000009?SERVICE=WMS&REQUEST=GetCapabilities');
   assert.equal(capabilitiesUrl({ preset: 'copernicus', key: 'i' }, 'wfs'), 'https://sh.dataspace.copernicus.eu/ogc/wfs/i?SERVICE=WFS&REQUEST=GetCapabilities');
   assert.equal(capabilitiesUrl({ preset: 'copernicus', key: '' }), null);
   assert.equal(capabilitiesUrl({ preset: 'esri' }), null);
@@ -157,4 +157,54 @@ test('Mapbox Satellite takes a public token only, and shows the Mapbox logo and 
   assert.ok(!mb.wms);
   assert.match(mb.attribution, /<img src="data:image\/svg\+xml/);
   for (const w of ['© <a href="https://www.mapbox.com/about/maps/"', 'OpenStreetMap', 'Maxar', 'Improve this map']) assert.ok(mb.attribution.includes(w), w);
+});
+
+test('each source keeps its own key: switching never carries one source\'s key or layer to another', async () => {
+  const { normalSatellite, switchSource, withoutKeys } = await import('../satellite.js');
+  const ID = '0a1b2c3d-0000-4000-8000-000000000009';
+  let d = normalSatellite({ preset: 'mapbox', key: 'pk.eyJ1IjoiYSJ9.x' });
+  d = switchSource(d, 'copernicus');
+  assert.equal(d.key, '', 'the Mapbox token does not show under Copernicus');
+  d = { ...d, key: ID, layers: 'TRUE_COLOR' };
+  d = switchSource(d, 'norgeibilder');
+  assert.deepEqual([d.key, d.layers], ['', '']);
+  d = switchSource(d, 'mapbox');
+  assert.equal(d.key, 'pk.eyJ1IjoiYSJ9.x');
+  d = switchSource(d, 'copernicus');
+  assert.deepEqual([d.key, d.layers], [ID, 'TRUE_COLOR']);
+  // a choice saved by an older version (one key for all) gives its key to its own source only
+  const old = normalSatellite({ preset: 'copernicus', key: ID, layers: 'TRUE_COLOR' });
+  assert.equal(switchSource(old, 'mapbox').key, '');
+  // a file never gets a key
+  const out = withoutKeys(d);
+  assert.equal(out.key, '');
+  assert.ok(Object.values(out.sources).every((f) => f.key === ''));
+  assert.ok(!JSON.stringify(out).includes('pk.eyJ'));
+});
+
+test('a key pasted under the wrong source is named for what it is', () => {
+  assert.match(satelliteProblem({ preset: 'copernicus', key: 'pk.eyJ1IjoiYSJ9.x' }), /Mapbox token/);
+  assert.match(satelliteProblem({ preset: 'copernicus', key: 'abc' }), /instance id is a code/);
+  assert.match(satelliteProblem({ preset: 'mapbox', key: '0a1b2c3d-0000-4000-8000-000000000009' }), /instance id/);
+  assert.match(satelliteProblem({ preset: 'maptiler', key: 'pk.eyJ1IjoiYSJ9.x' }), /Mapbox token/);
+  assert.equal(satelliteProblem({ preset: 'copernicus', key: ' 0A1B2C3D-0000-4000-8000-000000000009 ' }), '');
+});
+
+test('the team key is used only where this browser has none of its own, and is marked so the page never shows it', async () => {
+  const { withTeamKey } = await import('../satellite.js');
+  const team = { mapbox: { key: 'pk.team' } };
+  const t = withTeamKey({ preset: 'mapbox', key: '' }, team);
+  assert.deepEqual([t.key, t.teamKey], ['pk.team', true]);
+  const own = withTeamKey({ preset: 'mapbox', key: 'pk.mine' }, team);
+  assert.deepEqual([own.key, own.teamKey], ['pk.mine', false]);
+  assert.equal(withTeamKey({ preset: 'copernicus', key: '' }, team).key, '');
+  assert.equal(withTeamKey({ preset: 'mapbox', key: '' }, null).key, '');
+});
+
+test('Through time fills the parts a date\'s pass missed with the newest earlier pass', () => {
+  const p = sentinelParams({ when: 'date', date: '2026-06-14', cloud: 20 }, { fillDays: 60 });
+  assert.equal(p.TIME, '2026-04-15T00:00:00Z/2026-06-14T23:59:59Z');
+  assert.equal(p.PRIORITY, 'mostRecent');
+  assert.equal(p.TRANSPARENT, 'TRUE');
+  assert.equal(p.SHOWLOGO, 'false');
 });

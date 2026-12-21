@@ -81,9 +81,20 @@ export const areaBytes = (area) => Object.values(area.dates || {}).reduce((s, d)
 export function pictureUrl(wmsUrl, area, date, layer) {
   const { width, height } = areaPixels(area.bbox);
   const q = new URLSearchParams({ SERVICE: 'WMS', REQUEST: 'GetMap', VERSION: '1.3.0', LAYERS: layer, CRS: 'EPSG:3857',
-    BBOX: area.bbox.map((v) => Math.round(v)).join(','), WIDTH: String(width), HEIGHT: String(height), FORMAT: 'image/jpeg',
-    TIME: `${date}T00:00:00Z/${date}T23:59:59Z`, MAXCC: '100', SHOWLOGO: 'false' });
+    BBOX: area.bbox.map((v) => Math.round(v)).join(','), WIDTH: String(width), HEIGHT: String(height), FORMAT: 'image/png', TRANSPARENT: 'TRUE',
+    TIME: `${date}T00:00:00Z/${date}T23:59:59Z`, MAXCC: '100', SHOWLOGO: 'false', WARNINGS: 'NO' });
   return `${wmsUrl}?${q}`;
+}
+
+/**
+ * Where a picture has no data (outside the satellite's pass that day): pixels that are black in all three colours.
+ * Pictures kept by version 0.95 and before were JPEG, with black there; they are shown with those parts see-through.
+ * Changes `data` (RGBA, as in ImageData) in place and returns how many pixels were made see-through.
+ */
+export function clearNoData(data, limit = 8) {
+  let n = 0;
+  for (let i = 0; i < data.length; i += 4) if (data[i] <= limit && data[i + 1] <= limit && data[i + 2] <= limit) { data[i + 3] = 0; n++; }
+  return n;
 }
 
 /** The newest kept date of an area, or ''. */

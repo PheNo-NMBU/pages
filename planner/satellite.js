@@ -52,6 +52,7 @@ export const SAT_PRESETS = [
     "Open the [Sentinel Hub dashboard](https://shapps.dataspace.copernicus.eu/dashboard/#/configurations) and sign in with the same account. You land in the Configuration Utility.",
     "Use the configuration that is already there (Simple WMS Instance), or press New configuration, give it a name such as Planner, choose the Full WMS template and save.",
     "Open the configuration. Its Instance ID, a long code, is shown under its name: copy it and paste it in Instance id here.",
+    "In the same configuration, press the pencil by its name to edit it, untick Show logo and save. Otherwise Copernicus puts its logo all over every picture.",
     "Press List my layers here: the planner reads the configuration's layers and picks the true colour one (TRUE_COLOR). You can also pick another, such as NDVI. One layer is enough: every date is fetched from it.",
     "Press Use this. Zoom to your fields and press Find pictures over the map to list the dates. The free account allows about 10 000 tiles a month."], name: 'Copernicus Sentinel-2', kind: 'wms', needsKey: true, dated: true, maxZoom: 16, attribution: S2_ATTRIBUTION,
     url: 'https://sh.dataspace.copernicus.eu/ogc/wms/{key}', layers: 'TRUE_COLOR', keyName: 'Instance id',
@@ -60,6 +61,7 @@ export const SAT_PRESETS = [
   { id: 'sentinelhub', setup: ["This needs a Planet account with Sentinel Hub (paid; the trial stops after 30 days). For the free service choose Copernicus Sentinel-2 instead.",
     "Open the [Sentinel Hub dashboard](https://apps.sentinel-hub.com/dashboard/#/configurations) and sign in with the Planet account.",
     "Press New configuration (or open one), copy its Instance ID into Instance id here, and the name of its true colour layer into Layer.",
+    "Press the pencil by the configuration's name, untick Show logo and save, so the pictures come without the logo.",
     "Press Use this."], name: 'Sentinel Hub by Planet (paid)', kind: 'wms', needsKey: true, dated: true, maxZoom: 16, attribution: S2_ATTRIBUTION,
     url: 'https://services.sentinel-hub.com/ogc/wms/{key}', layers: 'TRUE-COLOR', keyName: 'Instance id',
     wfs: 'https://services.sentinel-hub.com/ogc/wfs/{key}',
@@ -77,7 +79,61 @@ export const SAT_PRESETS = [
   { id: 'custom_wms', setup: ["Paste the address of the WMS service and the name of the layer to show.",
     "If the service needs a key in its address, write {key} there and paste the key in Key."], name: 'Another WMS service', kind: 'wms', custom: true, help: 'The address of the service and the name of its layer; put {key} where the key goes.' },
 ];
-export const EMPTY_SATELLITE = { preset: 'none', key: '', url: '', layers: '', name: '', mosaic: '', when: 'latest', date: '', month: '', cloud: 30 };
+export const EMPTY_SATELLITE = { preset: 'none', key: '', url: '', layers: '', name: '', mosaic: '', when: 'latest', date: '', month: '', cloud: 30, sources: {} };
+
+/** What belongs to one source and is kept apart for each: its key, layer, address, name and mosaic. */
+export const SOURCE_FIELDS = ['key', 'url', 'layers', 'name', 'mosaic'];
+
+/**
+ * A saved choice as it is used now: the fields of the chosen source are on the top level, and every source keeps
+ * its own fields under `sources`, so a key pasted for one source never shows up under another. A choice saved by
+ * an older version had one key for all: it is given to the source it was saved with only.
+ */
+export function normalSatellite(saved) {
+  const d = { ...EMPTY_SATELLITE, ...(saved || {}) }, sources = {};
+  for (const [id, f] of Object.entries(d.sources && typeof d.sources === 'object' ? d.sources : {})) if (SAT_PRESETS.some((x) => x.id === id) && f && typeof f === 'object') sources[id] = pick(f);
+  if (d.preset !== 'none') sources[d.preset] = pick(d);
+  return { ...d, sources };
+}
+const pick = (f) => Object.fromEntries(SOURCE_FIELDS.map((k) => [k, typeof f[k] === 'string' ? f[k] : '']));
+
+/** The choice with another source chosen: the fields of the one left are kept under `sources`, and the new one's own come back. */
+export function switchSource(pref, id) {
+  const d = normalSatellite(pref);
+  if (d.preset === id) return d;
+  const next = d.sources[id] || pick({});
+  return { ...d, preset: id, ...next };
+}
+
+/** The choice as it may be written to a file: no key of any source. */
+export function withoutKeys(pref) {
+  const d = normalSatellite(pref);
+  return { ...d, key: '', sources: Object.fromEntries(Object.entries(d.sources).map(([id, f]) => [id, { ...f, key: '' }])) };
+}
+
+/**
+ * The choice with the team's key filled in where this browser has none of its own for the chosen source.
+ * `team` is {sourceId: {key}} from the workspace's shared keys (sharedkeys.js), opened with the team passphrase.
+ * The result says `teamKey: true` when the key came from the team, so the page never shows it.
+ */
+export function withTeamKey(pref, team) {
+  const d = normalSatellite(pref), t = team?.[d.preset];
+  if (String(d.key || '').trim() || !t?.key) return { ...d, teamKey: false };
+  return { ...d, key: t.key, teamKey: true };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Words for a key that clearly belongs to another source ('' when it may be right). */
+function keyOfAnother(p, key) {
+  if (!key) return '';
+  if (p.keyName === 'Instance id') {
+    if (/^pk\.|^sk\./.test(key)) return 'This is a Mapbox token, not an instance id. Paste it under Mapbox Satellite; the instance id is a code like 1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d.';
+    if (!UUID.test(key)) return 'An instance id is a code like 1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d. Copy the Instance ID of the configuration again.';
+  }
+  if (p.id !== 'mapbox' && /^pk\.ey/.test(key)) return 'This is a Mapbox token. Paste it under Mapbox Satellite.';
+  if (p.id === 'mapbox' && UUID.test(key)) return 'This looks like a Sentinel Hub instance id, not a Mapbox token. Paste it under Copernicus Sentinel-2.';
+  return '';
+}
 export const WHEN_CHOICES = [{ key: 'latest', label: 'Latest' }, { key: 'date', label: 'One date' }, { key: 'month', label: 'Clearest of a month' }];
 
 /** Addresses that are taken from the Google or Bing apps without their own keys and terms. */
@@ -106,6 +162,8 @@ export function satelliteProblem(pref) {
   if (p.kind === 'wms' && !String((p.custom ? pref.layers : pref.layers || p.layers) || '').trim()) return 'Give the name of the layer.';
   if (url.includes('{key}') && !key) return `${p.keyName || 'A key'} is needed for this source.`;
   if (/[\s{}<>"]/.test(key)) return 'The key has a character that cannot be in an address.';
+  const other = keyOfAnother(p, key);
+  if (other) return other;
   if (p.publicToken && key && !key.startsWith(p.publicToken)) return key.startsWith('sk.')
     ? 'This is a secret token: it must never be put in a web page. Make a public token (it starts with pk.) and paste that.'
     : `A ${p.keyName || 'key'} starts with ${p.publicToken}`;
@@ -129,9 +187,16 @@ export function cloudLimit(pref) {
 }
 
 /** The WMS parameters that pick which Sentinel-2 pictures are shown. */
-export function sentinelParams(pref) {
-  const out = { MAXCC: String(cloudLimit(pref)) }, when = pref?.when || 'latest';
-  if (when === 'date' && pref.date) out.TIME = `${pref.date}T00:00:00Z/${pref.date}T23:59:59Z`;
+export function sentinelParams(pref, { fillDays = 0 } = {}) {
+  // a transparent PNG, so where a date has no picture the map below shows instead of black; and no logo on the
+  // pictures (a Copernicus configuration also needs "Show logo" unticked, see the setup steps)
+  const out = { MAXCC: String(cloudLimit(pref)), FORMAT: 'image/png', TRANSPARENT: 'TRUE', SHOWLOGO: 'false', WARNINGS: 'NO' }, when = pref?.when || 'latest';
+  if (when === 'date' && pref.date && fillDays > 0) {
+    // that day's picture, with the parts its pass did not reach taken from the newest pass before it
+    const from = new Date(Date.parse(`${pref.date}T00:00:00Z`) - fillDays * 864e5).toISOString().slice(0, 10);
+    out.TIME = `${from}T00:00:00Z/${pref.date}T23:59:59Z`;
+    out.PRIORITY = 'mostRecent';
+  } else if (when === 'date' && pref.date) out.TIME = `${pref.date}T00:00:00Z/${pref.date}T23:59:59Z`;
   else if (when === 'month' && pref.month) {
     const [y, m] = pref.month.split('-').map(Number), last = new Date(Date.UTC(y, m, 0)).getUTCDate();
     out.TIME = `${pref.month}-01T00:00:00Z/${pref.month}-${pad(last)}T23:59:59Z`;
@@ -152,7 +217,7 @@ function whenLabel(pref) {
  * The background entry for a choice, or null when there is none or it cannot be used.
  * @returns {{id, name, url, maxZoom, attribution, wms?: {layers: string, params?: object}} | null}
  */
-export function satelliteBackground(pref) {
+export function satelliteBackground(pref, opts = {}) {
   const p = presetOf(pref);
   if (!p || p.id === 'none' || satelliteProblem(pref)) return null;
   const key = String(pref.key || '').trim();
@@ -163,7 +228,7 @@ export function satelliteBackground(pref) {
   if (p.dated && !(pref.name || '').trim()) name = `Sentinel-2, ${whenLabel(pref)}`;
   if (p.needsMosaic && !(pref.name || '').trim()) name = `Planet, ${String(pref.mosaic).trim()}`;
   const out = { id: SAT_ID, name, url, maxZoom: p.maxZoom || 19, attribution: p.attribution || '' };
-  if (p.kind === 'wms') out.wms = { layers: String(pref.layers || p.layers).trim(), ...(p.dated ? { params: sentinelParams(pref) } : {}) };
+  if (p.kind === 'wms') out.wms = { layers: String(pref.layers || p.layers).trim(), ...(p.dated ? { params: sentinelParams(pref, opts) } : {}) };
   return out;
 }
 
