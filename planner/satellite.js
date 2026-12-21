@@ -8,10 +8,27 @@
 // Sentinel-2 sources (`dated`) also take which pictures to show: the latest, one date or one month,
 // and the most cloud a picture may have. Their passes over an area are listed through WFS.
 
+import { MAPBOX_LOGO } from './mapboxlogo.js';
+
 export const SAT_ID = 'satellite';
 const S2_ATTRIBUTION = 'Contains modified Copernicus Sentinel data';
 export const SAT_PRESETS = [
   { id: 'none', name: 'No satellite imagery' },
+  { id: 'norgeibilder', setup: ["Nothing is needed to start: choose Norge i bilder and press Use this. It shows the newest aerial photo of each place from Kartverket's open service.",
+    "Press List the layers to see what the service offers; pick another layer in Layer if you want one.",
+    "When Kartverket gives you access to its own Norge i bilder service, it sends an address (and perhaps a key). Choose Another WMS service, or Another tile address for a WMTS or tile address, and paste it there."],
+    name: 'Norge i bilder', kind: 'wms', maxZoom: 21, layers: 'ortofoto', listWithoutKey: true,
+    attribution: '© <a href="https://www.norgeibilder.no/" target="_blank" rel="noopener">Norge i bilder</a> (Kartverket, Geovekst og kommunene)',
+    url: 'https://wms.geonorge.no/skwms1/wms.nib',
+    help: 'Aerial photos of Norway from Kartverket, about 10 to 25 cm, no account. Each area is flown every few years, so the photo may be older than this season. Only Norway is covered. Kartverket\'s terms apply.' },
+  { id: 'mapbox', setup: ["Sign in at [account.mapbox.com](https://account.mapbox.com/) and open [Tokens](https://console.mapbox.com/account/access-tokens/).",
+    "Press Create a token. Give it a name such as Planner and keep the public scopes that are ticked already; tick no secret scope.",
+    "Under URL restrictions add {site} and save. The token then works on this site only.",
+    "Copy the token (it starts with pk.) and paste it in Mapbox access token here, then press Use this."],
+    name: 'Mapbox Satellite', kind: 'xyz', needsKey: true, keyName: 'Mapbox access token', maxZoom: 22, publicToken: 'pk.',
+    attribution: `<a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener"><img src="${MAPBOX_LOGO}" alt="Mapbox" width="66" height="17" style="vertical-align:middle"></a> © <a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">Mapbox</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://www.maxar.com/" target="_blank" rel="noopener">Maxar</a> <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noopener">Improve this map</a>`,
+    url: 'https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}.jpg90?access_token={key}',
+    help: 'Sharp satellite and aerial pictures worldwide, not dated. Needs a public access token (pk.…) from your Mapbox account; Mapbox gives a free number of tiles each month and bills beyond it. Limit the token to this site under URL restrictions.' },
   { id: 'esri', setup: ["Nothing is needed to start: choose Esri World Imagery and press Use this.",
     "For the optional token, make a free account at [location.arcgis.com](https://location.arcgis.com/), sign in and open My portal.",
     "Go to Content, My content, New item, Developer credentials, API key credentials. Choose Public application.",
@@ -89,6 +106,9 @@ export function satelliteProblem(pref) {
   if (p.kind === 'wms' && !String((p.custom ? pref.layers : pref.layers || p.layers) || '').trim()) return 'Give the name of the layer.';
   if (url.includes('{key}') && !key) return `${p.keyName || 'A key'} is needed for this source.`;
   if (/[\s{}<>"]/.test(key)) return 'The key has a character that cannot be in an address.';
+  if (p.publicToken && key && !key.startsWith(p.publicToken)) return key.startsWith('sk.')
+    ? 'This is a secret token: it must never be put in a web page. Make a public token (it starts with pk.) and paste that.'
+    : `A ${p.keyName || 'key'} starts with ${p.publicToken}`;
   if (p.needsMosaic) {
     const m = String(pref.mosaic || '').trim();
     if (!m) return 'Choose a mosaic (List my mosaics), or type its name.';
@@ -172,7 +192,7 @@ export function passesUrl(pref, bbox, from, to, offset = 0, type = '') {
 export function capabilitiesUrl(pref, service = 'wms') {
   const p = presetOf(pref), key = String(pref?.key || '').trim();
   const base = service === 'wfs' ? p?.wfs : (p?.kind === 'wms' && !p.custom ? p.url : null);
-  if (!base || !key) return null;
+  if (!base || (!key && !(p.listWithoutKey && service === 'wms'))) return null;
   return `${base.replace('{key}', encodeURIComponent(key))}?SERVICE=${service.toUpperCase()}&REQUEST=GetCapabilities`;
 }
 
