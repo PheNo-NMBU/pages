@@ -136,3 +136,25 @@ test('Sentinel Hub answers: layers and feature types are read, errors are told i
   assert.equal(passesError(500, '', 'Copernicus').message, 'Copernicus answered 500');
   assert.equal(passesError(400, '<x><ServiceException>MAXCC out of range</ServiceException></x>', 'Copernicus').message, 'Copernicus answered: MAXCC out of range');
 });
+
+test('Norge i bilder needs no key and lists its layers without one', () => {
+  const nib = satelliteBackground({ preset: 'norgeibilder' });
+  assert.deepEqual([nib.url, nib.wms.layers, nib.maxZoom], ['https://wms.geonorge.no/skwms1/wms.nib', 'ortofoto', 21]);
+  assert.equal(nib.wms.params, undefined, 'no Sentinel-2 date parameters');
+  assert.match(nib.attribution, /Norge i bilder/);
+  assert.equal(satelliteBackground({ preset: 'norgeibilder', layers: 'Other' }).wms.layers, 'Other');
+  assert.equal(capabilitiesUrl({ preset: 'norgeibilder' }), 'https://wms.geonorge.no/skwms1/wms.nib?SERVICE=WMS&REQUEST=GetCapabilities');
+  assert.equal(capabilitiesUrl({ preset: 'norgeibilder' }, 'wfs'), null);
+  assert.equal(capabilitiesUrl({ preset: 'copernicus' }), null, 'a source with a key still needs it');
+});
+
+test('Mapbox Satellite takes a public token only, and shows the Mapbox logo and credits', () => {
+  assert.match(satelliteProblem({ preset: 'mapbox', key: '' }), /Mapbox access token is needed/);
+  assert.match(satelliteProblem({ preset: 'mapbox', key: 'sk.eyJ1Ijo' }), /secret token/);
+  assert.match(satelliteProblem({ preset: 'mapbox', key: 'abc' }), /starts with pk\./);
+  const mb = satelliteBackground({ preset: 'mapbox', key: ' pk.eyJ1IjoiYSJ9.x ' });
+  assert.equal(mb.url, 'https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}.jpg90?access_token=pk.eyJ1IjoiYSJ9.x');
+  assert.ok(!mb.wms);
+  assert.match(mb.attribution, /<img src="data:image\/svg\+xml/);
+  for (const w of ['© <a href="https://www.mapbox.com/about/maps/"', 'OpenStreetMap', 'Maxar', 'Improve this map']) assert.ok(mb.attribution.includes(w), w);
+});

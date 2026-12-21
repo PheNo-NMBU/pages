@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.95.0', date: '2026-12-21T14:30:00Z', items: [
+    { text: 'New source under Settings: Norge i bilder, Kartverket\'s aerial photos of Norway at about 10 to 25 cm, no account needed.', guide: 'satellite' },
+    { text: 'Mapbox Satellite is a new source too: paste a public Mapbox access token and limit it to this site.', guide: 'satellite' },
+    { text: 'Switching between sources no longer carries the layer name of one source over to the next.', guide: 'satellite' },
+  ] },
   { version: '0.94.0', date: '2026-12-20T23:45:00Z', items: [
     { text: 'Keep the Sentinel-2 pictures of a farm: one picture per date for the seasons you choose, kept in this browser.', guide: 'satellite' },
     { text: 'Newer pictures are fetched each time the planner opens. A space limit per farm drops the cloudiest pictures first.', guide: 'satellite' },

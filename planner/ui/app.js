@@ -2449,7 +2449,8 @@ function satelliteSettings(redraw) {
       if (!res.ok) throw new Error(passesError(res.status, text, p.name.replace(/ Sentinel-2.*| by Planet.*/, '')).message);
       layers = layersFrom(text);
       const now = String(d.layers || '').trim();
-      if (!layers.includes(now)) {
+      if (p.listWithoutKey) msg = `${layers.length} layers.${layers.includes(now) ? ` "${now}" is one of them.` : ''} Pick one below if you want another.`;
+      else if (!layers.includes(now)) {
         const tc = trueColourLayer(layers);
         if (tc) { d.layers = tc; msg = `${layers.length} layers. ${now ? `"${now}" is not one of them, so ` : ''}"${tc}" (true colour) is chosen; pick another below if you like.`; }
         else msg = `${layers.length} layers, none of them true colour. Pick one below.`;
@@ -2512,7 +2513,7 @@ function satelliteSettings(redraw) {
   // kept pictures of an area, for Through time without a network
   const keepBox = p.dated ? keepSection(d, found, redraw) : null;
   const box = h('div', { class: 'field', id: 'sat-settings' }, h('div', { class: 'lab' }, 'Satellite imagery'),
-    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Satellite imagery', id: 'sat-preset' }, SAT_PRESETS.map((x) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(x.id === d.preset), 'data-key': x.id, onclick: () => { d.preset = x.id; redraw(); } }, x.name))),
+    h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Satellite imagery', id: 'sat-preset' }, SAT_PRESETS.map((x) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(x.id === d.preset), 'data-key': x.id, onclick: () => { if (d.preset !== x.id) { d.preset = x.id; d.layers = ''; } redraw(); } }, x.name))),
     p.help ? h('p', { class: 'muted' }, p.help) : null,
     p.setup ? h('details', { class: 'sat-setup', id: 'sat-setup', open: !!satelliteProblem(d) },
       h('summary', {}, 'How to set it up, step by step'),
@@ -2523,7 +2524,7 @@ function satelliteSettings(redraw) {
     ...(p.kind === 'wms' && !p.custom ? [
       field('sat-layers', 'Layer', 'layers', p.layers || '', 'text', { list: 'sat-layer-list' }),
       h('datalist', { id: 'sat-layer-list' }, (found?.layers || []).map((n) => h('option', { value: n }))),
-      h('div', { class: 'seg' }, h('button', { class: 'btn', id: 'sat-list-layers', onclick: () => listLayers() }, 'List my layers')),
+      h('div', { class: 'seg' }, h('button', { class: 'btn', id: 'sat-list-layers', onclick: () => listLayers() }, p.listWithoutKey ? 'List the layers' : 'List my layers')),
       p.dated ? null : note] : []),
     ...mosaics, ...dated,
     p.custom ? field('sat-name', 'Name in the list of backgrounds', 'name', 'Satellite') : null,

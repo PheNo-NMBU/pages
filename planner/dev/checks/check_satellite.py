@@ -37,6 +37,7 @@ MOSAICS = {'mosaics': [{'name': 'global_monthly_2026_10_mosaic', 'first_acquired
 
 
 CAPS = '<WMS_Capabilities><Capability><Layer><Title>x</Title><Layer queryable="1"><Name>B04</Name></Layer><Layer queryable="1"><Name>NDVI</Name></Layer><Layer queryable="1"><Name>TRUE_COLOR</Name></Layer></Layer></Capability></WMS_Capabilities>'
+NIB_CAPS = '<WMS_Capabilities><Capability><Layer><Title>NiB</Title><Layer><Name>ortofoto</Name></Layer><Layer><Name>Nibcache</Name></Layer></Layer></Capability></WMS_Capabilities>'
 BAD_ID = "<?xml version='1.0'?><ServiceExceptionReport><ServiceException><![CDATA[ Invalid instance id: bad-inst ]]></ServiceException></ServiceExceptionReport>"
 
 
@@ -57,6 +58,8 @@ with server() as url, browser() as b:
             asked.append(u)
             if '/ogc/wfs/bad-inst' in u or '/ogc/wms/bad-inst' in u:
                 route.fulfill(status=400, content_type='application/xml', body=BAD_ID, headers=CORS)
+            elif 'wms.nib' in u and 'GetCapabilities' in u:
+                route.fulfill(status=200, content_type='application/xml', body=NIB_CAPS, headers=CORS)
             elif '/ogc/wms/' in u and 'GetCapabilities' in u:
                 route.fulfill(status=200, content_type='application/xml', body=CAPS, headers=CORS)
             elif '/ogc/wfs/' in u:
@@ -65,7 +68,7 @@ with server() as url, browser() as b:
                 route.fulfill(status=200, content_type='application/json', body=json.dumps(MOSAICS), headers=CORS)
             else:
                 route.fulfill(status=200, content_type='image/png', body=PNG, headers=CORS)
-        ctx.route(re.compile(r'^https://(sh\.dataspace\.copernicus\.eu|api\.planet\.com|tiles\.planet\.com|tiles\.maps\.eox\.at)/'), outside)
+        ctx.route(re.compile(r'^https://(sh\.dataspace\.copernicus\.eu|api\.planet\.com|tiles\.planet\.com|tiles\.maps\.eox\.at|api\.mapbox\.com|wms\.geonorge\.no)/'), outside)
         page.set_default_timeout(8000)
         page.goto(url + 'planner/')
         page.wait_for_function("window.planner && planner.store.get().ready")
@@ -164,6 +167,39 @@ with server() as url, browser() as b:
         close_sheets(page)
         page.wait_for_timeout(700)
         assert any('/planet-tiles/global_monthly_2026_10_mosaic/gmap/' in u and 'api_key=PLAKtest' in u for u in asked)
+
+        # Norge i bilder: no key, its layers are listed, its WMS is asked for the orthophoto layer
+        open_settings(page)
+        page.click('#sat-preset [data-key="norgeibilder"]')
+        page.wait_for_selector('#sat-list-layers')
+        assert page.inner_text('#sat-list-layers') == 'List the layers'
+        assert page.input_value('#sat-layers') == '', 'the Planet or Copernicus layer is not carried over'
+        assert page.is_enabled('#sat-save')
+        page.click('#sat-list-layers')
+        page.wait_for_function("document.querySelectorAll('#sat-layer-list option').length === 2")
+        assert '2 layers' in page.inner_text('#sat-found-note'), page.inner_text('#sat-found-note')
+        page.click('#sat-save')
+        page.wait_for_function("planner.store.get().backgrounds.find((b) => b.id === 'satellite')?.name === 'Norge i bilder'")
+        close_sheets(page)
+        page.wait_for_timeout(700)
+        assert any('wms.geonorge.no/skwms1/wms.nib' in u and 'LAYERS=ortofoto' in u for u in asked), [u for u in asked if 'geonorge' in u][:3]
+        assert 'Norge i bilder' in page.inner_text('.ol-attribution')
+        shot(page, f'satellite-norgeibilder-{device}')
+
+        # Mapbox Satellite: a secret token is refused, a public one shows the tiles with the Mapbox logo
+        open_settings(page)
+        page.click('#sat-preset [data-key="mapbox"]')
+        page.fill('#sat-key', 'sk.secret')
+        assert page.is_disabled('#sat-save') and 'secret token' in page.inner_text('#sat-problem')
+        page.fill('#sat-key', 'pk.test123')
+        page.click('#sat-save')
+        page.wait_for_function("planner.store.get().backgrounds.find((b) => b.id === 'satellite')?.name === 'Mapbox Satellite'")
+        close_sheets(page)
+        page.wait_for_timeout(700)
+        assert any(u.startswith('https://api.mapbox.com/v4/mapbox.satellite/') and 'access_token=pk.test123' in u for u in asked)
+        assert page.locator('.ol-attribution img[alt="Mapbox"]').count() == 1
+        assert 'Improve this map' in page.inner_text('.ol-attribution')
+        shot(page, f'satellite-mapbox-{device}')
 
         # Google addresses are refused with a reason
         open_settings(page)
