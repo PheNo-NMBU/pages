@@ -1070,7 +1070,7 @@ export function setupBackup(app) {
         seasons.length ? h('label', { class: 'bk-pick' }, 'Season ', seasonPick) : null,
         ...MGIS_CHOICES.filter((c) => (c.key === 'permanent' ? s.ws.groups.some((g) => g.permanent) : c.key === 'all' ? s.ws.groups.length : seasons.length))
           .map((c) => choice(`bk-mgis-${c.key}`, c.key === 'season' ? 'The season chosen above as a MiniGIS file' : c.label, c.sub, run(async () => { saveMgis(c.key, seasonPick.value, say); })))),
-      h('p', { class: 'muted' }, 'Keys of satellite sources are never written to a backup; type them in again under Settings. The files you back up from are only read.')) });
+      h('p', { class: 'muted' }, 'Keys of satellite sources you pasted yourself are never written to a backup; type them in again under Settings. Keys shared with the team travel in it sealed and open with the team passphrase. The files you back up from are only read.')) });
     fillShared();
     return sheet;
   }

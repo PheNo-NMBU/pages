@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.96.0', date: '2026-12-21T23:30:00Z', items: [
+    { text: 'Each satellite source keeps its own key: a Mapbox token no longer shows up under Copernicus, and back.', guide: 'satellite' },
+    { text: 'Share a key with the team: it travels with the shared folder sealed with a team passphrase and is never shown.', guide: 'satellite' },
+    { text: 'No black areas in Sentinel-2: Through time fills what a date missed from the newest earlier picture.', guide: 'satellite' },
+    { text: 'No Copernicus logo over the pictures: the setup says where to untick Show logo; kept pictures can be fetched again.', guide: 'satellite' },
+  ] },
   { version: '0.95.0', date: '2026-12-21T14:30:00Z', items: [
     { text: 'New source under Settings: Norge i bilder, Kartverket\'s aerial photos of Norway at about 10 to 25 cm, no account needed.', guide: 'satellite' },
     { text: 'Mapbox Satellite is a new source too: paste a public Mapbox access token and limit it to this site.', guide: 'satellite' },
