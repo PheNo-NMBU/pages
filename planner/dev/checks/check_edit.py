@@ -150,7 +150,8 @@ with server() as url, browser() as b:
         boxed = page.evaluate(SEL)
         assert 0 in boxed and 1 in boxed, boxed
         page.click('#edit-many')
-        far = next(i for i in range(n0 - 1, 0, -1) if i not in boxed)
+        # the last plot that is not selected and not under the bar (how tall the bar is depends on the fonts of the machine)
+        far = next(i for i in range(n0 - 1, 0, -1) if i not in boxed and page.evaluate("([x, y]) => !!document.elementFromPoint(x, y)?.closest('#map') && !document.elementFromPoint(x, y).closest('button')", at(page, fa, 0, i)))
         page.mouse.click(*at(page, fa, 0, far))
         page.wait_for_function(f"{SEL}.length === {len(boxed) + 1}")
         page.click('#edit-many')
