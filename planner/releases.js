@@ -7,6 +7,12 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.97.0', date: '2026-12-23T23:45:00Z', items: [
+    { text: 'Change the shapes of any layer, imported ones too: drag them, delete them, or move and copy them to another layer.', guide: 'edit' },
+    { text: 'One layer at a time is open for changes, and only after you allow it. Done, or turning to other work, locks it again.', guide: 'edit' },
+    { text: 'Select many shapes of a layer: Ctrl or Shift with a tap, Shift and drag a box, or tick rows. Table and map show the same selection.', guide: 'edit' },
+    { text: 'A right click on a shape opens the menu of the selected shapes. In a read-only view nothing that changes a layer is offered.', guide: 'edit' },
+  ] },
   { version: '0.96.0', date: '2026-12-21T23:30:00Z', items: [
     { text: 'Each satellite source keeps its own key: a Mapbox token no longer shows up under Copernicus, and back.', guide: 'satellite' },
     { text: 'Share a key with the team: it travels with the shared folder sealed with a team passphrase and is never shown.', guide: 'satellite' },

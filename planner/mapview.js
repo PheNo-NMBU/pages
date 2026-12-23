@@ -67,7 +67,7 @@ export function createMapView(target, cb = {}) {
   // a tap picks a point first, then the plot under the finger, and a line only when nothing else is there
   const TAP_RANK = { points: 0, labels: 1, plots: 2, lines: 3, ab: 3 };
   /** The shape under a pixel, the way a tap picks it: points first, then plots, lines last. */
-  function hitAt(pixel) {
+  function hitAt(pixel, all = false) {
     let hit = null, rank = 9;
     map.forEachFeatureAtPixel(pixel, (f, layer) => {
       const ref = layer?.get('ref');
@@ -75,9 +75,14 @@ export function createMapView(target, cb = {}) {
       const r = TAP_RANK[vectorLayers.get(`${ref.fieldId}:${ref.n}`)?.kind] ?? 8;
       if (r < rank) { rank = r; hit = { fieldId: ref.fieldId, layer: ref.n, index: f.get('i') }; }
       return false;
-    }, { hitTolerance: 6 });
+    }, { hitTolerance: 6, layerFilter: scope && !all ? (l) => { const ref = l.get('ref'); return !!ref && ref.fieldId === scope.fieldId && ref.n === scope.n; } : undefined });
     return hit;
   }
+  // while the table of a layer is open, or a layer is open for changes, only its shapes answer a tap:
+  // a shape of another layer lying over it is not in the way, and cannot be picked by mistake
+  let scope = null;
+  /** @param {{fieldId: string, n: number}|null} ref the one layer whose shapes can be tapped; null: all */
+  function setScope(ref) { scope = ref ? { fieldId: ref.fieldId, n: ref.n } : null; }
   // a double click on a shape opens it; on empty map it zooms as usual
   map.on('dblclick', (e) => {
     if (mode?.kind === 'shape' || Date.now() - modeTap < 500) return false;      // the second tap of a drawing
@@ -98,7 +103,7 @@ export function createMapView(target, cb = {}) {
     if (guide && !(frame && frameHit(e.pixel, 12))) { cb.onGuideTap?.(guide); return; }
     const hit = hitAt(e.pixel);
     if (frame && frameHit(e.pixel, 12)) return;     // a tap on the trial being moved is not a question about a plot
-    cb.onTap?.(hit, e.originalEvent);
+    cb.onTap?.(hit, e.originalEvent, !hit && !!scope && !!hitAt(e.pixel, true));      // the last: a shape of another layer was tapped, which does not answer now
   });
   // a right click asks for the menu of what lies under it
   map.getViewport().addEventListener('contextmenu', (e) => {
@@ -107,15 +112,8 @@ export function createMapView(target, cb = {}) {
     if (!cb.onMenu) return;
     e.preventDefault();
     if (mode) return;
-    let hit = null, rank = 9;
-    map.forEachFeatureAtPixel(map.getEventPixel(e), (f, layer) => {
-      const ref = layer?.get('ref');
-      if (!ref) return false;
-      const r = TAP_RANK[vectorLayers.get(`${ref.fieldId}:${ref.n}`)?.kind] ?? 8;
-      if (r < rank) { rank = r; hit = { fieldId: ref.fieldId, layer: ref.n, index: f.get('i') }; }
-      return false;
-    }, { hitTolerance: 6 });
-    cb.onMenu(hit);
+    const px = map.getEventPixel(e), hit = hitAt(px);
+    cb.onMenu(hit, { x: e.clientX, y: e.clientY }, !hit && !!scope && !!hitAt(px, true));
   });
 
   // ---- the frame of the trial being moved: drag inside to move, drag a corner to turn around the pivot ----
@@ -390,17 +388,17 @@ export function createMapView(target, cb = {}) {
     m.onPick?.([best.a.slice(), best.b.slice()]);
   });
   /** Draw a line with two taps; points snap to corners and line ends. onStage(2, snapped) after the first tap, onDone(a, b) after the second. */
-  function startDraw(o) { stopMode(); mode = { kind: 'draw', a: null, geom: snapGeo(), ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
+  function startDraw(o) { stopMode(); cb.onMode?.(); mode = { kind: 'draw', a: null, geom: snapGeo(), ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
   /** The next tap gives a place on the map: onPoint([x, y]) in the map's zone, as tapped (nothing catches it). */
-  function startPoint(o) { stopMode(); mode = { kind: 'point', ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
+  function startPoint(o) { stopMode(); cb.onMode?.(); mode = { kind: 'point', ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
   /** The next tap picks a line: a guide line, or a line or AB line of a field. onPick([a, b]) gets the piece that was tapped. */
-  function startPick(o) { stopMode(); mode = { kind: 'pick', ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
+  function startPick(o) { stopMode(); cb.onMode?.(); mode = { kind: 'pick', ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
   /**
    * Draw a shape tap by tap: kind 'plots' (an area), 'lines' or 'points'. Points snap to corners and line ends.
    * A line ends with a second tap on its last point, an area with a tap on its first or last point; shapeFinish() ends either.
    * onChange(points so far), onDone(coords in the map's zone), onCancel() when something else takes the map over.
    */
-  function startShape(o) { stopMode(); mode = { ...o, kind: 'shape', shape: o.kind, pts: [], geom: snapGeo() }; map.getTargetElement().style.cursor = 'crosshair'; }
+  function startShape(o) { stopMode(); cb.onMode?.(); mode = { ...o, kind: 'shape', shape: o.kind, pts: [], geom: snapGeo() }; map.getTargetElement().style.cursor = 'crosshair'; }
   /** End the shape being drawn; false when it has too few points yet. */
   function shapeFinish() {
     if (mode?.kind !== 'shape') return false;
@@ -664,14 +662,87 @@ export function createMapView(target, cb = {}) {
   }
   // the selected shapes, drawn over everything else of the layers
   const pickedSource = new ol.source.Vector();
-  map.addLayer(new ol.layer.Vector({ source: pickedSource, zIndex: 8500, updateWhileInteracting: true, style: (f) => {
+  const pickedLayer = new ol.layer.Vector({ source: pickedSource, zIndex: 8500, updateWhileInteracting: true, style: (f) => {
     const t = f.getGeometry().getType();
     if (t === 'Point') return new ol.style.Style({ image: new ol.style.Circle({ radius: 10, fill: new ol.style.Fill({ color: 'rgba(250,204,21,0.45)' }), stroke: new ol.style.Stroke({ color: '#ca8a04', width: 3 }) }) });
     // an outline in yellow on a dark casing, and no fill, so what lies under the selection keeps its own colour;
     // a whole layer of many shapes gets a thinner line, so a selected trial still reads as plots
     const many = pickedSource.getFeatures().length > 12;
     return [new ol.style.Style({ stroke: new ol.style.Stroke({ color: 'rgba(17,24,32,0.75)', width: many ? 3.5 : 6 }) }), new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#ffd400', width: many ? 1.6 : 3 }) })];
-  } }));
+  } });
+  map.addLayer(pickedLayer);
+
+  // ---- moving the selected shapes by dragging one of them (only while their layer is open for changes) ----
+  let movable = false, shapeDrag = null;      // shapeDrag: {start, pixel, moved, dx, dy}
+  /** Is one of the marked shapes under this pixel? An area counts all over, not only on its edge. */
+  function pickedAt(pixel, reach) {
+    const c = map.getCoordinateFromPixel(pixel), res = map.getView().getResolution();
+    if (!c || !res) return false;
+    for (const f of pickedSource.getFeatures()) {
+      const g = f.getGeometry();
+      if (g.getType() === 'Polygon' && g.intersectsCoordinate(c)) return true;
+      const q = g.getClosestPoint(c);
+      if (Math.hypot(q[0] - c[0], q[1] - c[1]) <= reach * res) return true;
+    }
+    return false;
+  }
+  const dragBy = (dx, dy) => { for (const f of pickedSource.getFeatures()) f.getGeometry().translate(dx, dy); };
+  /** The marked shapes can be dragged (true) or not. Dragging tells onShapesMoved(dx, dy) in the map's units when it ends. */
+  function setMovable(on) { movable = !!on; if (!movable) cancelShapeDrag(); }
+  /** Give a drag up: the marks go back to where the shapes are. */
+  function cancelShapeDrag() {
+    const d = shapeDrag;
+    shapeDrag = null;
+    if (d?.moved) dragBy(-d.dx, -d.dy);
+  }
+  map.addInteraction(new ol.interaction.Pointer({
+    handleDownEvent(e) {
+      if (!movable || mode || e.originalEvent?.button > 0 || e.originalEvent?.shiftKey || e.originalEvent?.ctrlKey || e.originalEvent?.metaKey) return false;
+      if (frame && frameHit(e.pixel, 14)) return false;
+      const touch = e.originalEvent?.pointerType === 'touch';
+      if (!pickedAt(e.pixel, touch ? 18 : 8)) return false;
+      shapeDrag = { start: e.coordinate, pixel: e.pixel, moved: false, dx: 0, dy: 0 };
+      return true;
+    },
+    handleDragEvent(e) {
+      const d = shapeDrag;
+      if (!d) return;
+      if (!d.moved && Math.hypot(e.pixel[0] - d.pixel[0], e.pixel[1] - d.pixel[1]) < 6) return;      // a tap with a shaky hand is not a move
+      d.moved = true;
+      const dx = e.coordinate[0] - d.start[0], dy = e.coordinate[1] - d.start[1];
+      dragBy(dx - d.dx, dy - d.dy);
+      d.dx = dx; d.dy = dy;
+      map.getTargetElement().style.cursor = 'grabbing';
+    },
+    handleUpEvent() {
+      const d = shapeDrag;
+      shapeDrag = null;
+      if (!d) return false;
+      map.getTargetElement().style.cursor = '';
+      if (d.moved) cb.onShapesMoved?.(d.dx, d.dy);      // (the map sends no tap after a drag)
+      return false;
+    },
+  }));
+  map.on('pointermove', (e) => {
+    if (!movable || mode || e.dragging || frame) return;
+    map.getTargetElement().style.cursor = pickedAt(e.pixel, 8) ? 'move' : '';
+  });
+
+  // ---- Shift and drag: a box that selects the shapes of one layer (the layer the app names) ----
+  {
+    let boxRef = null;
+    const box = new ol.interaction.DragBox({ className: 'selbox', condition: (e) => {
+      if (mode || !ol.events.condition.shiftKeyOnly(e) || !ol.events.condition.mouseActionButton(e)) return false;
+      boxRef = cb.onBoxLayer?.() || null;      // no layer to select in: Shift and drag zooms, as before
+      return !!boxRef;
+    } });
+    box.on('boxend', () => {
+      const v = boxRef && vectorLayers.get(`${boxRef.fieldId}:${boxRef.n}`), ex = box.getGeometry().getExtent(), rows = [];
+      if (v) v.layer.getSource().forEachFeatureIntersectingExtent(ex, (f) => { rows.push(f.get('i')); });
+      if (boxRef) cb.onBox?.({ fieldId: boxRef.fieldId, layer: boxRef.n, rows: rows.sort((a, b) => a - b) });
+    });
+    map.addInteraction(box);
+  }
   /**
    * Mark shapes as selected. @param {{kind: string, coords: number[][], epsg: number}[]|null} list
    * @param {boolean} show bring them into view
@@ -872,7 +943,7 @@ export function createMapView(target, cb = {}) {
   }
 
   return {
-    map, flash, flashes: () => flashCount, syncKept, keptShown: () => [...keptPics.keys()], setOnly, getOnly: () => (only ? [...only] : null), setZone, setBackground, setPosition, setPicked, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, startPoint, stopMode, startShape, shapeFinish, shapeUndo, setSnap, getSnap: () => ({ ...snapOpts }),
+    map, flash, flashes: () => flashCount, syncKept, keptShown: () => [...keptPics.keys()], setOnly, getOnly: () => (only ? [...only] : null), setZone, setBackground, setPosition, setPicked, setScope, setMovable, cancelShapeDrag, syncImages, syncVectors, fit, fieldExtent, imageExtent, allExtent, setFrame, cancelDrag, setLabelField, syncGuides, startDraw, startPick, startPoint, stopMode, startShape, shapeFinish, shapeUndo, setSnap, getSnap: () => ({ ...snapOpts }),
     /** Forget the drawn shapes of one field, so the next syncVectors builds them again (a trial was moved or changed). */
     dropField(fieldId) { for (const [key, v] of vectorLayers) if (v.fieldId === fieldId) { map.removeLayer(v.layer); vectorLayers.delete(key); } },
     viewCenter: () => map.getView().getCenter(),
@@ -952,7 +1023,7 @@ export function createMapView(target, cb = {}) {
     /** For checks: what is drawn now. */
     debug: () => ({
       zone, background: background.getVisible(), guides: guideSource.getFeatures().length, mode: mode ? mode.kind + (mode.a ? ':2' : '') + (mode.pts ? ':' + mode.pts.length : '') : null, frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag, start: frame.start || null, turnAt: frame.turnAt ? frame.turnAt.at : null } : null,
-      here: hereSource.getFeatures().map((f) => f.get('what')), picked: pickedSource.getFeatures().length,
+      here: hereSource.getFeatures().map((f) => f.get('what')), picked: pickedSource.getFeatures().length, scope: scope ? `${scope.fieldId}:${scope.n}` : null, movable,
       images: [...imageLayers].map(([id, l]) => ({ id, visible: l.getVisible(), opacity: l.getOpacity(), z: l.getZIndex() })), tiles: { ...stats },
       vectors: [...vectorLayers].map(([key, v]) => ({ key, kind: v.kind, visible: v.layer.getVisible(), z: v.layer.getZIndex(), n: v.layer.getSource().getFeatures().length })),
     }),

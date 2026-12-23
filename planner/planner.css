@@ -297,6 +297,11 @@ td.fs-edit { cursor: text; }
 td.fs-edit:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 
 .drawbar { flex-wrap: wrap; }
+/* a layer open for changes: its bar, the box that selects, and the table's frame while its layer is open */
+.editbar { width: min(calc(100% - var(--gap) * 2), 760px); border-left-color: #dc2626; }
+.editbar span { flex: 1 1 220px; }
+.selbox { border: 2px dashed #ffd400; background: rgba(255, 212, 0, .14); outline: 1px solid rgba(17, 24, 32, .6); }
+.at-wrap.at-open { box-shadow: inset 4px 0 0 #dc2626; }
 .drform { display: grid; gap: 6px; }
 .drform #dr-new, .drform #dr-cols { display: grid; gap: 6px; }
 .drform [hidden] { display: none !important; }

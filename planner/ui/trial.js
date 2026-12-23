@@ -1161,7 +1161,7 @@ export function setupTrials(app) {
   /** The menu of a placed trial (from the layer list). */
   async function trialMenu(fieldId) {
     const f = S().ws.fields[fieldId], g = M.groupOfField(S().ws, fieldId), others = S().ws.groups.filter((x) => x.id !== g.id), final = f.trial.record.final;
-    const key = await ask(f.name, [
+    const key = await ask(f.name, app.forNow([
       { head: 'Place' },
       { key: 'position', label: 'Move and turn…', sub: 'Arrows and a dial, typed east, north and bearing, or along a line' },
       ...(final ? [] : [{ key: 'anchor', label: 'Anchor corner…', sub: `Now ${ANCHOR_NAMES[f.trial.record.corner]}. That corner stays put when the design changes` }]),
@@ -1185,7 +1185,7 @@ export function setupTrials(app) {
       { key: 'copy', label: 'Copy to a season…', sub: 'Same design, place and plot data; a history of its own' },
       { key: 'category', label: 'Category…' },
       { key: 'remove', label: 'Move to the bin…', danger: true },
-    ]);
+    ]));
     if (key === 'position') { app.closeLayerSheet(); positionSheet(fieldId); }
     else if (key === 'design') { app.closeLayerSheet(); openBuilder(fieldId); }
     else if (key === 'labels') { app.closeLayerSheet(); labelsSheet(fieldId); }
