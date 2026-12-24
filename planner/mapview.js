@@ -30,6 +30,29 @@ export function createMapView(target, cb = {}) {
     controls: [new ol.control.Attribution({ collapsible: false }), new ol.control.ScaleLine(), new ol.control.Zoom()],
     view: new ol.View({ center: [0, 0], zoom: 2 }),
   });
+  // One layer or picture that cannot be drawn must not take the rest of the map with it: an error while OpenLayers draws
+  // a frame ends the whole frame, and with the next frames the map stays grey. So each layer draws behind a guard.
+  const failed = new Set();
+  /** Say once per layer or picture what could not be drawn. @param {{fieldId?: string, n?: number, image?: string}} what */
+  function drawError(what, err) {
+    const key = what.image || `${what.fieldId}:${what.n}`;
+    if (failed.has(key)) return;
+    failed.add(key);
+    console.warn('Not drawn on the map:', key, err);
+    cb.onDrawError?.(what, err);
+  }
+  function guardLayer(layer) {
+    if (layer instanceof ol.layer.Group) { layer.getLayers().forEach(guardLayer); return; }
+    for (const step of ['render', 'renderDeclutter', 'renderDeferred']) {
+      const draw = layer[step];
+      if (typeof draw !== 'function') continue;
+      layer[step] = function (...args) {
+        try { return draw.apply(this, args); } catch (err) { drawError(layer.get('ref') || { image: layer.get('image') || 'map' }, err); return null; }
+      };
+    }
+  }
+  map.getLayers().forEach(guardLayer);
+  map.getLayers().on('add', (e) => guardLayer(e.element));
   // hold the middle mouse button to pan, also while a tool takes the left button (drawing, measuring, placing):
   // handled before the map's own tools see the press, and the browser's own scrolling with that button is kept off
   {
@@ -600,7 +623,7 @@ export function createMapView(target, cb = {}) {
   function syncImages(images, tilesById) {
     lastImages = images; lastTiles = tilesById;
     const keep = new Set();
-    images.forEach((rec, i) => {
+    images.forEach((rec, i) => { try {
       const tiles = tilesById.get(rec.id);
       if (!tiles || !rec.geo || !ensureProjection(rec.geo.epsg)) return;
       keep.add(rec.id);
@@ -609,14 +632,15 @@ export function createMapView(target, cb = {}) {
       if (!layer || layer.get('epsg') !== rec.geo.epsg || layer.get('tiles') !== tiles || layer.get('shift') !== shift) {
         if (layer) map.removeLayer(layer);
         layer = makeImageLayer(rec, tiles);
-        layer.set('shift', shift);
+        layer.set('shift', shift); layer.set('image', rec.id);
+        if (layer instanceof ol.layer.Group) layer.getLayers().forEach((x) => x.set('image', rec.id));
         imageLayers.set(rec.id, layer);
         map.addLayer(layer);
       }
       layer.setVisible(!only && rec.visible !== false);
       layer.setOpacity((rec.opacity ?? 100) / 100);
       layer.setZIndex(100 + images.length - i);
-    });
+    } catch (err) { drawError({ image: rec.id }, err); } });
     for (const [id, layer] of imageLayers) if (!keep.has(id)) { map.removeLayer(layer); imageLayers.delete(id); }
   }
 
@@ -836,12 +860,12 @@ export function createMapView(target, cb = {}) {
     const ring = (c) => { const r = c.map((p) => tf(p.slice())); return [...r, r[0]]; };
     const targets = at.map((p) => { const t = gcpTarget(p, angle); return { outline: new ol.geom.Polygon([ring(t.outline)]), dark: new ol.geom.MultiPolygon(t.dark.map((d) => [ring(d)])) }; });
     layer.set('targets', targets.map((t) => t.outline.getCoordinates()[0]), true);
-    layer.on('prerender', (e) => {
+    layer.on('prerender', (e) => { try {
       const g = ws.groups.find((x) => x.fields.includes(fieldId)), l = ws.fields[fieldId]?.layers[n];
       if (!g || !l || !g.types[switchFor(l)] || GCP_SIDE / e.frameState.viewState.resolution < 2) return;      // smaller than two pixels: only the point shows
       const v = ol.render.getVectorContext(e);
       for (const t of targets) if (ol.extent.intersects(t.outline.getExtent(), e.frameState.extent)) { v.setStyle(targetStyles[0]); v.drawGeometry(t.outline); v.setStyle(targetStyles[1]); v.drawGeometry(t.dark); }
-    });
+    } catch (err) { drawError({ fieldId, n }, err); } });
   }
 
   /**
@@ -858,11 +882,15 @@ export function createMapView(target, cb = {}) {
       for (const fieldId of group.fields) {
         const field = ws.fields[fieldId], fs = shapes[fieldId];
         if (!field || !fs) continue;
-        field.layers.forEach((l, n) => {
+        field.layers.forEach((l, n) => { try {
           const key = `${fieldId}:${n}`;
           keep.add(key);
           let v = vectorLayers.get(key);
+          // The same layer can come with other shapes: the master in the place of one's own copy, a workspace file, an undo.
+          // What is on the map was made from the old ones, so it is made again.
+          if (v && (v.from !== fs[n]?.features || v.epsg !== field.epsg || v.kind !== l.kind)) { map.removeLayer(v.layer); vectorLayers.delete(key); v = null; }
           if (!v) {
+            if (!fs[n]) return;
             const tf = transformer(field.epsg, zone);
             if (!tf) return;
             const feats = [];
@@ -882,7 +910,7 @@ export function createMapView(target, cb = {}) {
             const layer = new ol.layer.Vector({ source: new ol.source.Vector({ features: feats }), declutter: true, updateWhileInteracting: false, updateWhileAnimating: false });
             layer.set('ref', { fieldId, n });
             if (isGcpLayer(l)) drawTargets(layer, fieldId, n, fs, tf);
-            v = { layer, fieldId, n, kind: l.kind, labelRes: counted ? (side / counted) / LABEL_MIN_PX : Infinity, version: -1, groupId: '' };
+            v = { layer, fieldId, n, from: fs[n].features, epsg: field.epsg, kind: l.kind, labelRes: counted ? (side / counted) / LABEL_MIN_PX : Infinity, version: -1, groupId: '' };
             vectorLayers.set(key, v);
             map.addLayer(layer);
           }
@@ -896,7 +924,7 @@ export function createMapView(target, cb = {}) {
           if (v.version !== version || v.groupId !== group.id) {
             v.version = version; v.groupId = group.id;
             const feats = fs[n].features;
-            v.layer.setStyle((feature, resolution) => {
+            v.layer.setStyle((feature, resolution) => { try {
               const g = ws.groups.find((x) => x.id === group.id);
               if (!g) return null;
               const i = feature.get('i'), out = [];
@@ -922,9 +950,9 @@ export function createMapView(target, cb = {}) {
                 if (t) out.push(textStyle(g, t));
               }
               return out.length ? out : null;
-            });
+            } catch (err) { drawError({ fieldId, n }, err); return null; } });      // this shape is left out, the others are drawn
           }
-        });
+        } catch (err) { drawError({ fieldId, n }, err); } });
       }
     });
     for (const [key, v] of vectorLayers) if (!keep.has(key)) { map.removeLayer(v.layer); vectorLayers.delete(key); }
@@ -1046,7 +1074,7 @@ export function createMapView(target, cb = {}) {
     leftOut: () => leftOut,
     /** For checks: what is drawn now. */
     debug: () => ({
-      zone, background: background.getVisible(), guides: guideSource.getFeatures().length, mode: mode ? mode.kind + (mode.a ? ':2' : '') + (mode.pts ? ':' + mode.pts.length : '') : null, frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag, start: frame.start || null, turnAt: frame.turnAt ? frame.turnAt.at : null } : null,
+      zone, failed: [...failed], background: background.getVisible(), guides: guideSource.getFeatures().length, mode: mode ? mode.kind + (mode.a ? ':2' : '') + (mode.pts ? ':' + mode.pts.length : '') : null, frame: frame ? { pivot: frame.pivot, corners: frame.corners, locked: !!frame.locked, dragging: !!drag, start: frame.start || null, turnAt: frame.turnAt ? frame.turnAt.at : null } : null,
       here: hereSource.getFeatures().map((f) => f.get('what')), picked: pickedSource.getFeatures().length, scope: scope ? `${scope.fieldId}:${scope.n}` : null, movable,
       images: [...imageLayers].map(([id, l]) => ({ id, visible: l.getVisible(), opacity: l.getOpacity(), z: l.getZIndex() })), tiles: { ...stats },
       vectors: [...vectorLayers].map(([key, v]) => ({ key, kind: v.kind, visible: v.layer.getVisible(), z: v.layer.getZIndex(), n: v.layer.getSource().getFeatures().length })),

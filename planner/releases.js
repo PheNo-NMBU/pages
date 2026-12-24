@@ -10,6 +10,10 @@
 import { locale } from '../mgis2x/i18n.js';
 
 export const RELEASES = [
+  { version: '0.102.1', date: '2026-12-24T18:22:00Z', items: [
+    { text: "Changing from your own copy to the master no longer turns the map grey when you click a layer. The map always shows the master's own shapes.", guide: '' },
+    { text: 'If one layer or picture cannot be drawn, the rest of the map still shows, and a message names it.', guide: '' },
+  ] },
   { version: '0.102.0', date: '2026-12-24T17:45:00Z', items: [
     { text: 'The drawing in the trial builder shows the ground control points where they will lie, numbered, and follows the design.', guide: '' },
     { text: 'Each ground control point is drawn as a checkered 50 × 50 cm square, turned with the field, in the builder and on the map.', guide: '' },

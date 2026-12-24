@@ -2,6 +2,9 @@
 import { addTexts } from '../../mgis2x/i18n.js';
 
 addTexts({
+  // 0.102.1
+  "Changing from your own copy to the master no longer turns the map grey when you click a layer. The map always shows the master's own shapes.": 'Når du bytter fra din egen kopi til hovedutgaven, blir ikke kartet lenger grått når du klikker på et lag. Kartet viser alltid hovedutgavens egne former.',
+  'If one layer or picture cannot be drawn, the rest of the map still shows, and a message names it.': 'Hvis ett lag eller bilde ikke kan tegnes, vises resten av kartet likevel, og en melding sier hvilket det er.',
   // 0.102.0
   'The drawing in the trial builder shows the ground control points where they will lie, numbered, and follows the design.': 'Tegningen i forsøksbyggeren viser bakkekontrollpunktene (GCP) der de kommer til å ligge, med nummer, og følger designet.',
   'Each ground control point is drawn as a checkered 50 × 50 cm square, turned with the field, in the builder and on the map.': 'Hvert bakkekontrollpunkt tegnes som en rutete firkant på 50 × 50 cm, dreid med feltet, i forsøksbyggeren og på kartet.',

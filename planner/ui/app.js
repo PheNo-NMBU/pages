@@ -110,6 +110,10 @@ const mapview = createMapView($('#map'), {
   onNoteTap: (id) => notes.noteSheet(id),
   onMarkTap: (i) => mapTools.markSheet(i),
   onImageError: (id) => images.lost(id),
+  onDrawError: ({ fieldId, image }) => {
+    const name = fieldId ? S().ws.fields[fieldId]?.name : S().images.find((r) => r.id === image)?.name;
+    if (name) toast(tx`"${name}" could not be drawn fully. The rest of the map is shown as usual.`, 'warn', true);
+  },
   onFrameEdit: (c) => trials.frame.edit(c), onFramePivot: (c) => trials.frame.pivot(c), onFrameDrag: (c) => trials.frame.live(c) });
 
 // ---- small helpers ---------------------------------------------------------------------
