@@ -9,7 +9,7 @@ export const SAME_WITHIN_MS = 2 * 60 * 1000;     // the same line by the same pe
 const NOBODY = 'Someone';
 
 const q = (name) => `"${name}"`;
-const strip = (f) => { if (!f) return ''; const { visible, off, shown, style, category, edited, ...rest } = f; return JSON.stringify(rest); };
+const strip = (f) => { if (!f) return ''; const { visible, off, style, category, edited, ...rest } = f; return JSON.stringify(rest); };
 
 /** What changed between two workspaces, as short lines ([] when only looks changed). */
 export function describeChange(prev, next) {

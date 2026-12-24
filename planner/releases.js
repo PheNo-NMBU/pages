@@ -11,7 +11,7 @@ import { locale } from '../mgis2x/i18n.js';
 
 export const RELEASES = [
   { version: '0.101.0', date: '2026-12-24T17:30:00Z', items: [
-    { text: 'A layer switched on in the list always shows on the map, also when its type is off for the seasons. Others of that type stay hidden.', guide: 'tidy' },
+    { text: 'Switch a layer on in the list and it shows on the map: its season and its layer type (AB lines, points …) are switched on with it.', guide: 'tidy' },
     { text: 'A switch tells whether the layer is on the map. A ring around it: hidden by its season or its layer type. Press it to show the layer.', guide: 'tidy' },
   ] },
   { version: '0.100.0', date: '2026-12-24T16:30:00Z', items: [

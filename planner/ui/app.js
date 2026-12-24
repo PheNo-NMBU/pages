@@ -746,11 +746,12 @@ function panelHtml() {
   const secOpen = (list) => list.some((g) => s.expanded.has(g.id));
   const openClose = (list, key, what) => (list.length ? `${secBtn('sec-open', key, tx`Open all ${what}`, tx`Opens every ${what.replace(/s$/, '')} in the list`, ICON.openAll, !list.every((g) => s.expanded.has(g.id)))}${secBtn('sec-close', key, tx`Close all ${what}`, tx`Closes every ${what.replace(/s$/, '')} in the list`, ICON.closeAll, secOpen(list))}` : '');
   out += `<div class="psec">${sectionTick(seasons, 'seasons', tx('all seasons'))}<h3>${tx`Seasons`}</h3><span class="secbtns">${openClose(seasons, 'seasons', 'seasons')}${seasons.length > 1 ? secBtn('order', 'seasons', tx('Order'), tx('Sort the seasons and fix their order'), ICON.order) : ''}${secBtn('new-trial', '', tx('New trial'), tx('Design a new trial and place it in a season'), ICON.trial)}${secBtn('new-group', '', tx('New season'), tx('Make an empty season, for example for next year'), ICON.folderPlus)}</span></div>`;
-  // one row of layer types for every season (or every group not tied to one) together: a chip is on when every one that has that kind shows it
+  // one row of layer types for every season (or every group not tied to one) together: a chip is on when every one that has
+  // that kind shows it, and marked as partly on (mixed) when only some do; a press then turns it on for all
   const holds = (g, key) => key === 'labels' ? g.fields.some((k) => ws.fields[k]?.layers?.length) : g.fields.some((k) => (ws.fields[k]?.layers || []).some((l) => M.switchFor(l) === key));
   const typesRow = (list, id, key, what) => {
     const chips = M.TYPE_SWITCHES.map((t) => ({ t, with: list.filter((g) => holds(g, t.key)) })).filter((x) => x.with.length);
-    return chips.length && !filtering ? `<div class="ptypes seasontypes" id="${id}" role="group" aria-label="${tx`Layer types of ${what}`}">${chips.map(({ t, with: w }) => `<button class="chip" aria-pressed="${w.every((g) => g.types[t.key])}" data-act="st-toggle" data-id="${key}" data-type="${t.key}" title="${esc(tx`${t.label} in ${what}`)}">${t.label}</button>`).join('')}</div>` : '';
+    return chips.length && !filtering ? `<div class="ptypes seasontypes" id="${id}" role="group" aria-label="${tx`Layer types of ${what}`}">${chips.map(({ t, with: w }) => `<button class="chip" aria-pressed="${w.every((g) => g.types[t.key]) ? 'true' : w.some((g) => g.types[t.key]) ? 'mixed' : 'false'}" data-act="st-toggle" data-id="${key}" data-type="${t.key}" title="${esc(tx`${t.label} in ${what}`)}">${t.label}</button>`).join('')}</div>` : '';
   };
   {
     out += typesRow(seasons, 'season-types', 'seasons', tx('every season'));

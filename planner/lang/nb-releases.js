@@ -3,7 +3,7 @@ import { addTexts } from '../../mgis2x/i18n.js';
 
 addTexts({
   // 0.101.0
-  'A layer switched on in the list always shows on the map, also when its type is off for the seasons. Others of that type stay hidden.': 'Et lag du slår på i listen, vises alltid på kartet, også når lagtypen er slått av for sesongene. Andre lag av typen forblir skjult.',
+  'Switch a layer on in the list and it shows on the map: its season and its layer type (AB lines, points …) are switched on with it.': 'Slå på et lag i listen, så vises det på kartet: sesongen og lagtypen (AB-linjer, punkter …) slås på samtidig.',
   'A switch tells whether the layer is on the map. A ring around it: hidden by its season or its layer type. Press it to show the layer.': 'Bryteren viser om laget er på kartet. Ring rundt: skjult av sesongen eller lagtypen. Trykk på den for å vise laget.',
   // 0.100.0
   'Plan on a phone or tablet: open the master from the shared folder as a file, and send your changes back as a file.': 'Planlegg på telefon eller nettbrett: åpne hovedutgaven fra den delte mappen som en fil, og send endringene tilbake som en fil.',
