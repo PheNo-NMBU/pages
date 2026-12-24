@@ -44,7 +44,7 @@ const P = {
   position: 'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M21 12l-3-3M21 12l-3 3',
   anchor: 'M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 7v14M5 13a7 7 0 0 0 14 0M8 11h8',
   fill: 'M3 4h18v16H3zM7 8h4v4H7zM13 8h4v4h-4zM7 14h4v3H7zM13 14h4v3h-4z',
-  design: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16',
+  design: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16', totrial: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16M15 4v16',
   labels: 'M4 7V4h16v3M12 4v16M9 20h6',
   fit: 'M3 16h3l2-5h7l3 5h3M7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
   machine: 'M3 16h3l2-5h7l3 5h3M7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',

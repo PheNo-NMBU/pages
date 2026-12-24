@@ -326,7 +326,7 @@ with server() as url, browser() as b:
         shot(page, f'{device}-edit-readonly')
         page.click('[data-key="layer"]')
         page.wait_for_selector('.choice[data-key="export"]')
-        for key in ('edit', 'draw', 'colour', 'rename', 'move', 'copy', 'protect', 'remove'):
+        for key in ('edit', 'draw', 'totrial', 'colour', 'rename', 'move', 'copy', 'protect', 'remove'):
             assert page.locator(f'.choice[data-key="{key}"]').count() == 0, f'{key} is in the menu of a layer in a read-only view'
         close_sheets(page)
         page.evaluate("id => { window.planner.featureSheet({ fieldId: id, layer: 0, index: 3 }); }", fa)

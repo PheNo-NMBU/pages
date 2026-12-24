@@ -1861,6 +1861,7 @@ async function fieldMenu(id) {
     { head: 'Shapes' },
     ...(editBlockOf(id) === 'view' ? [] : [edit.editing()?.fieldId === id ? { key: 'edit', label: 'Stop changing its shapes', sub: 'Locks the layer again' } : { key: 'edit', label: 'Change its shapes…', sub: 'Move, delete or take shapes to another layer. Asks first; one layer at a time' }]),
     ...(readOnly() ? [] : f.layers.some((l) => ['plots', 'lines', 'points'].includes(l.kind)) ? [{ key: 'draw', label: 'Add shapes by hand…', sub: 'Draw more of what this layer holds; they are added to it until you press Done' }] : []),
+    ...(!readOnly() && f.layers.some((l) => l.kind === 'plots') ? [{ key: 'totrial', label: 'Edit in the trial builder…', sub: 'Makes a trial from its plots and AB lines, to change rows, sizes and lines. This field stays as it is' }] : []),
     ...(straysOf(id).length ? [{ key: 'strays', label: 'Misplaced shapes…', sub: straysOf(id).map((x) => Y.straysText(x.found, x.total)).join(' ') }] : []),
     { key: 'zone', label: 'Zone around it…', sub: 'A zone of a set width around all its shapes, and what else comes into it' },
     { head: 'Place in the list' },
@@ -1877,6 +1878,7 @@ async function fieldMenu(id) {
   if (key === 'zone') { closeLayerSheet(); zoneAroundField(id); return; }
   if (key && (g.protected || f.protected) && !['zoom', 'export', 'table', 'colour', 'copy', 'details', 'category', 'strays', 'history', 'protect'].includes(key)) { tellProtected(f.protected ? f.name : g.name); return; }
   if (key === 'draw') { draw.editLayer(id); return; }
+  if (key === 'totrial') { closeLayerSheet(); trials.fromField(id); return; }
   if (key === 'edit') { closeLayerSheet(); editLayerAsk(id); return; }
   if (key && !['zoom', 'colour', 'details', 'category', 'rename', 'up', 'down'].includes(key) && !(key === 'table' && draw.editing()?.fieldId === id)) noteAction(key === 'table' ? 'table-other' : key);
   if (key === 'table') { closeLayerSheet(); openTable(id); return; }

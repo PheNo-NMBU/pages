@@ -89,7 +89,7 @@ export function menuOptions({ count, kind, layerName, block = '', editing = fals
 }
 
 // What a menu of a layer, a season or a trial offers that changes it: left out while the master is only looked at.
-const CHANGING = new Set(['edit', 'draw', 'colour', 'style', 'clearstyle', 'category', 'rename', 'up', 'down', 'move', 'copy', 'protect', 'remove', 'trial', 'sortaz', 'renamemany', 'names-in', 'lock',
+const CHANGING = new Set(['edit', 'draw', 'colour', 'style', 'clearstyle', 'category', 'rename', 'up', 'down', 'move', 'copy', 'protect', 'remove', 'trial', 'totrial', 'sortaz', 'renamemany', 'names-in', 'lock',
   'position', 'anchor', 'fill', 'design', 'labels', 'final']);
 /** The options of such a menu without what changes something, and without headings that have nothing left under them. */
 export function lookingOnly(options) {

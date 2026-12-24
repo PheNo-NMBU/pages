@@ -7,6 +7,11 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.98.0', date: '2026-12-24T00:50:00Z', items: [
+    { text: 'Open an imported MiniGIS field in the trial builder: its plots and AB lines become a design you can change.', guide: 'fromfield' },
+    { text: 'You see first how closely the trial fits the field. The imported field stays as it is and is only switched off.', guide: 'fromfield' },
+    { text: 'A plot label made of digits is only reported when it really is the number of another plot.', guide: 'data' },
+  ] },
   { version: '0.97.1', date: '2026-12-24T00:20:00Z', items: [
     { text: 'The history says what was done to the shapes of a layer: moved, deleted, copied, cut, drawn, or which value was set.', guide: 'edit' },
   ] },
