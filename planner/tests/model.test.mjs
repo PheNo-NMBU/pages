@@ -168,31 +168,23 @@ test('one layer inside a field is switched off and on again', () => {
   assert.equal(M.toggleLayer(ws, 'a', 7), ws);
 });
 
-test('a layer switched on is shown whatever hides it, and brings no other layer of its type along', () => {
+test('a layer switched on is shown: every switch that hides it goes on, its type in that season too', () => {
   const layers = () => [{ name: 'Plots', kind: 'plots', count: 2 }, { name: 'AB', kind: 'ab', count: 1 }, { name: 'GCP', kind: 'points', count: 4 }];
-  const g = { id: 'g', name: 'S', visible: true, types: { plots: true, lines: true, ab: false, points: false, labels: true }, fields: ['a', 'b', 'p'] };
-  const start = { groups: [g], fields: { a: { id: 'a', name: 'A', visible: true, layers: layers() }, b: { id: 'b', name: 'B', visible: true, layers: layers() }, p: { id: 'p', name: 'P', visible: true, layers: [layers()[2]] } } };
-  const vis = (w) => ['a', 'b', 'p'].map((k) => w.fields[k].layers.map((l) => Number(M.layerVisible(w, w.groups[0], w.fields[k], l))).join(''));
-  assert.deepEqual(vis(start), ['100', '100', '0']);
-  let ws = M.revealLayer(start, 'a', 2);
-  assert.deepEqual(vis(ws), ['101', '100', '0']);
-  assert.equal(ws.groups[0].types.points, false);
-  assert.deepEqual(vis(M.revealLayer(M.toggleGroup(M.toggleField(M.toggleLayer(start, 'a', 1), 'a'), 'g'), 'a', 1)), ['110', '100', '0'], 'its own switch, its field and its season too');
-  // off again leaves nothing behind
-  const back = M.toggleLayer(ws, 'a', 2, false);
-  assert.deepEqual(vis(back), vis(start));
-  assert.equal('shown' in back.fields.a, false);
-  // the type's own switch counts for all of them again, both ways
-  ws = M.toggleType(ws, 'g', 'points', true);
-  assert.deepEqual(vis(ws), ['101', '101', '1']);
-  assert.deepEqual(vis(M.toggleType(ws, 'g', 'points', false)), vis(start));
-  assert.deepEqual(vis(M.toggleType(M.revealLayer(start, 'a', 2), 'g', 'points', false)), vis(start));
-  assert.deepEqual(vis(M.toggleType(M.revealLayer(start, 'a', 2), 'g', 'ab', true)), ['111', '110', '0'], 'another type leaves it alone');
+  const types = { plots: true, lines: true, ab: false, points: false, labels: true };
+  const f = (id, l = layers()) => ({ id, name: id, visible: true, layers: l });
+  const start = { groups: [{ id: 'g', name: 'S', visible: true, types, fields: ['a', 'b', 'p'] }, { id: 'h', name: 'T', visible: true, types, fields: ['c'] }], fields: { a: f('a'), b: { ...f('b'), off: [2] }, p: f('p', [layers()[2]]), c: f('c') } };
+  const vis = (w) => ['a', 'b', 'p', 'c'].map((k) => w.fields[k].layers.map((l) => Number(M.layerVisible(w, M.groupOfField(w, k), w.fields[k], l))).join(''));
+  assert.deepEqual(vis(start), ['100', '100', '0', '100']);
+  const ws = M.revealLayer(start, 'a', 2);
+  assert.deepEqual(vis(ws), ['101', '100', '1', '100'], 'others of the type follow their own switches; another season is left alone');
+  assert.deepEqual(ws, M.toggleType(start, 'g', 'points', true), 'the same as pressing the switch of the type in that season');
+  const deep = M.toggleGroup(M.toggleField(M.toggleLayer(start, 'a', 1), 'a'), 'g');
+  assert.deepEqual(vis(M.revealLayer(deep, 'a', 1)), ['110', '110', '0', '100'], 'its own switch, its field and its season too');
   // a whole field: the season's types hold as long as something of it is seen
   assert.equal(M.fieldVisible(start, 'p'), false);
-  assert.deepEqual(vis(M.revealField(start, 'p')), ['100', '100', '1']);
-  assert.deepEqual(vis(M.revealField(M.toggleField(start, 'a'), 'a')), ['100', '100', '0']);
-  assert.deepEqual(vis(M.revealField(M.toggleLayer(start, 'p', 0), 'p')), ['100', '100', '1']);
+  assert.deepEqual(vis(M.revealField(start, 'p')), ['101', '100', '1', '100']);
+  assert.deepEqual(vis(M.revealField(M.toggleField(start, 'a'), 'a')), vis(start));
+  assert.deepEqual(vis(M.revealField(M.toggleLayer(start, 'p', 0), 'p')), ['101', '100', '1', '100']);
   // looking is not a change to a locked layer
   const locked = M.protectField(start, 'a');
   assert.equal(M.protectedChange(locked, M.revealLayer(locked, 'a', 2)), '');

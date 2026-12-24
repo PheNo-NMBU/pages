@@ -889,17 +889,21 @@ with server() as url, browser() as b:
         page.wait_for_function(f"{DEBUG}.vectors.filter(v => v.kind === 'ab' && v.visible).length === {ab_before - 1}")
         page.click(f'{P} [data-act="fl-toggle"][data-id="{two}|1"]')
         page.wait_for_function(f"{DEBUG}.vectors.filter(v => v.kind === 'ab' && v.visible).length === {ab_before}")
-        # AB lines are off for every season: a layer switched on in the list shows all the same, and only that one
+        # AB lines are off for every season: a layer switched on in the list switches its type on in its season
         F = f'{P} [data-act="fl-toggle"][data-id="{two}|1"]'
         page.click(f'{P} #season-types [data-type="ab"]')
         page.wait_for_function(f"{DEBUG}.vectors.filter(v => v.kind === 'ab' && v.visible).length === 0")
         assert page.get_attribute(F, 'aria-checked') == 'false' and page.get_attribute(F, 'data-held') is not None
         shot(page, f'{device}-layer-held')
         page.click(F)
-        page.wait_for_function(f"{DEBUG}.vectors.filter(v => v.kind === 'ab' && v.visible).map(v => v.key).join() === '{two}:1'")
+        page.wait_for_function(f"{DEBUG}.vectors.some(v => v.key === '{two}:1' && v.visible)")
+        assert page.evaluate(f"(() => {{ const w = window.planner.store.get().ws; return w.groups.every(g => g.types.ab === g.fields.includes('{two}') || g.permanent); }})()")
         assert page.get_attribute(F, 'aria-checked') == 'true' and page.get_attribute(F, 'data-held') is None
-        assert page.get_attribute(f'{P} #season-types [data-type="ab"]', 'aria-pressed') == 'false'
-        page.click(f'{P} #season-types [data-type="ab"]')
+        # the switch of the type agrees: on, or partly on when another season with AB lines still has them off
+        many = page.evaluate(f"(() => {{ const w = window.planner.store.get().ws; return w.groups.filter(g => !g.permanent && g.fields.some(k => w.fields[k].layers.some(l => l.kind === 'ab'))).length; }})()")
+        assert page.get_attribute(f'{P} #season-types [data-type="ab"]', 'aria-pressed') == ('mixed' if many > 1 else 'true')
+        if many > 1:
+            page.click(f'{P} #season-types [data-type="ab"]')
         page.wait_for_function(f"{DEBUG}.vectors.filter(v => v.kind === 'ab' && v.visible).length === {ab_before}")
         # one tick for every layer of all seasons
         page.click(f'{P} [data-act="pick-section"][data-id="seasons"]')

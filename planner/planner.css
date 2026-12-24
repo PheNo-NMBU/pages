@@ -54,6 +54,7 @@ main.work { max-width: none; flex-direction: row; min-height: 0; }
 .switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: calc(1.3em - 4px); height: calc(1.3em - 4px); border-radius: 50%; background: var(--fg); transition: transform var(--t) var(--spring); }
 .switch[aria-checked="true"] i { background: var(--accent); }
 .switch[aria-checked="true"] i::after { transform: translateX(1em); background: var(--on-accent); }
+.chip[aria-pressed="mixed"] { border: 2px dashed var(--accent); }
 .switch[data-held] i { box-shadow: 0 0 0 2px var(--accent); }
 .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: var(--radius); }
 .iconbtn { flex: none; width: var(--ctl); height: var(--ctl); display: grid; place-items: center; background: none; border: 0; color: var(--fg); cursor: pointer; border-radius: var(--radius); font-size: 1.2em; }
