@@ -1,6 +1,7 @@
 // Measuring on the map and reading coordinates: the numbers and their text. Coordinates are in
 // metres in the map's zone (x east, y north); nothing here touches the map itself.
 
+import { tx } from '../mgis2x/i18n.js';
 import { pathLength, ringArea } from './drawing.js';
 
 const spaced = (v) => Math.round(v).toLocaleString('en').replace(/,/g, ' ');
@@ -16,7 +17,7 @@ export function areaText(m2) {
   const v = Math.abs(m2), daa = v / 1000;
   const base = `${v < 100 ? v.toFixed(1) : spaced(v)} m²`;
   if (v < 10) return base;
-  return `${base} (${daa < 10 ? daa.toFixed(2) : daa.toFixed(1)} daa${v >= 10000 ? `, ${(v / 10000).toFixed(2)} ha` : ''})`;
+  return tx`${base} (${daa < 10 ? daa.toFixed(2) : daa.toFixed(1)} daa${v >= 10000 ? `, ${(v / 10000).toFixed(2)} ha` : ''})`;
 }
 
 /** The direction from a to b in degrees, clockwise from grid north (0 to 360). */
@@ -42,9 +43,9 @@ export function measure(pts, area = false) {
 export function measureLine(pts, area = false) {
   const m = measure(pts, area);
   if (m.points === 0) return '';
-  if (m.points === 1) return '1 point.';
-  const leg = `${m.points > 2 ? `last piece ${lengthText(m.last.length)}, ` : ''}direction ${Math.round(m.last.bearing)}° (${compass(m.last.bearing)})`;
-  if (area && m.points >= 3) return `${areaText(m.area)}, ${lengthText(m.around)} around; ${leg}.`;
+  if (m.points === 1) return tx('1 point.');
+  const leg = tx`${m.points > 2 ? tx`last piece ${lengthText(m.last.length)}, ` : ''}direction ${Math.round(m.last.bearing)}° (${compass(m.last.bearing)})`;
+  if (area && m.points >= 3) return tx`${areaText(m.area)}, ${lengthText(m.around)} around; ${leg}.`;
   return `${lengthText(m.length)}; ${leg}.`;
 }
 

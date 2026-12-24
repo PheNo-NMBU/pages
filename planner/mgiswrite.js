@@ -3,6 +3,7 @@
 // the values MGIS2X Manager gives a layer it adds (formats/mgis2x_write.py). Pure: no DOM, no storage.
 // The files read back here and in MGIS2X Manager; they have not been opened in MiniGIS itself.
 
+import { tx } from '../mgis2x/i18n.js';
 import { concat, encBytes, encDouble, encFixed64, encInt, encStr } from '../mgis2x/pbwire.js';
 import { safeFileName } from '../mgis2x/exporter.js';
 
@@ -125,17 +126,17 @@ function groupLayers(ws, shapesById, g, convert, notes) {
     const field = ws.fields[id], shapes = shapesById[id];
     if (!field || !shapes) continue;
     const conv = convert(field.epsg, ws.zone);
-    if (!conv) { notes.add(`${field.name}: its coordinate system (EPSG ${field.epsg}) cannot be converted, so it is left out.`); continue; }
+    if (!conv) { notes.add(tx`${field.name}: its coordinate system (EPSG ${field.epsg}) cannot be converted, so it is left out.`); continue; }
     field.layers.forEach((l, n) => { if (shapes[n]?.features?.length && MIN[l.kind]) out.push({ name: l.name || field.name, kind: l.kind, columns: l.columns, features: shapes[n].features, conv }); });
   }
   return out;
 }
 
 export const MGIS_CHOICES = [
-  { key: 'season', label: 'One season as a MiniGIS file…', sub: 'One .mgis2x file with the layers of that season.' },
-  { key: 'seasons', label: 'Every season as its own MiniGIS file', sub: 'One .mgis2x file per season, together in one zip.' },
-  { key: 'permanent', label: 'What is not tied to a season, as one MiniGIS file', sub: 'The groups outside seasons in one .mgis2x file, one folder per group.' },
-  { key: 'all', label: 'Everything in one MiniGIS file', sub: 'All seasons and groups in one .mgis2x file, one folder per season or group.' },
+  { key: 'season', label: tx('One season as a MiniGIS file…'), sub: tx('One .mgis2x file with the layers of that season.') },
+  { key: 'seasons', label: tx('Every season as its own MiniGIS file'), sub: tx('One .mgis2x file per season, together in one zip.') },
+  { key: 'permanent', label: tx('What is not tied to a season, as one MiniGIS file'), sub: tx('The groups outside seasons in one .mgis2x file, one folder per group.') },
+  { key: 'all', label: tx('Everything in one MiniGIS file'), sub: tx('All seasons and groups in one .mgis2x file, one folder per season or group.') },
 ];
 
 /**
@@ -151,7 +152,7 @@ export function buildMgisExport(ws, shapesById, mode, o = {}) {
   const fileName = (s) => { const base = safeFileName(s); let n = `${base}.mgis2x`, k = 1; while (names.has(n.toLowerCase())) n = `${base} (${++k}).mgis2x`; names.add(n.toLowerCase()); return n; };
   const add = (name, folders) => {
     const r = writeProject({ name, epsg: ws.zone, folders }, { random: o.random });
-    if (!r.layers) { notes.add(`${name}: nothing to write.`); return; }
+    if (!r.layers) { notes.add(tx`${name}: nothing to write.`); return; }
     files.push({ name: fileName(name), bytes: r.bytes }); layers += r.layers; shapes += r.shapes;
   };
   const of = (g) => groupLayers(ws, shapesById, g, convert, notes);

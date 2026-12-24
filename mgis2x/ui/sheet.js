@@ -1,5 +1,6 @@
 // Sheets (dialogs). Every sheet closes four ways: its X, a click outside, Escape, and a pull down on touch.
 
+import { tx } from '../i18n.js';
 import { $, h } from './dom.js';
 
 const stack = [];
@@ -13,7 +14,7 @@ export function openSheet({ title, body, foot, onClose }) {
   const bodyEl = h('div', { class: 'sheet-body' }, body);
   const panel = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' },
     h('div', { class: 'sheet-top' }, h('span', { class: 'handle' }), h('h2', {}, title),
-      h('button', { class: 'btn icon', 'aria-label': 'Close', onclick: () => api.close() }, '✕')),
+      h('button', { class: 'btn icon', 'aria-label': tx('Close'), onclick: () => api.close() }, '✕')),
     bodyEl, foot ? h('div', { class: 'sheet-foot' }, foot) : null);
   const backdrop = h('div', { class: 'backdrop', onclick: (e) => { if (e.target === backdrop) api.close(); } }, panel);
   const api = {

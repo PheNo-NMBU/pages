@@ -151,10 +151,18 @@ details summary { cursor: pointer; min-height: calc(var(--ctl) * .8); display: f
 .btn.withicon[hidden] { display: none; }
 .btn.withicon svg { width: 20px; height: 20px; flex: none; }
 @media (max-width: 560px) {
+  #btn-open:not([hidden]) ~ #btn-lang { display: none; }      /* the project name needs the room; the choice is under Settings too */
   .btn.withicon { padding-inline: 10px; }
   .btn.withicon span { display: none; }
 }
+
+/* the page before its words are translated, see index.html */
+.untranslated body { visibility: hidden; }
 </style>
+<script data-start>
+  // in Norwegian the page is shown once its words are translated; after three seconds it is shown anyway
+  try { if (localStorage.getItem('mgis2x.lang') !== '"en"') { document.documentElement.classList.add('untranslated'); setTimeout(() => document.documentElement.classList.remove('untranslated'), 3000); } } catch { /* shown in English first */ }
+</script>
 </head>
 <body>
 <header class="top">
@@ -167,6 +175,7 @@ details summary { cursor: pointer; min-height: calc(var(--ctl) * .8); display: f
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>On map</span>
   </button>
   <button id="btn-open" class="btn" hidden>Open…</button>
+  <button id="btn-lang" class="btn lang">EN</button>
   <button id="btn-settings" class="btn icon" aria-label="Settings" title="Settings">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M6 14.5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   </button>
@@ -230,6 +239,324 @@ details summary { cursor: pointer; min-height: calc(var(--ctl) * .8); display: f
 <noscript><p style="padding:1rem">This tool needs JavaScript.</p></noscript>
 <script>
 const __m = {};
+__m["i18n.js"] = (() => {
+// The language of the page: English or Norwegian (bokmål). The English text in the code is the key.
+//
+//   tx('Save')                        a text
+//   tx`Moved ${n} line${s} to ${g}`   a text with values; its key is 'Moved {0} line{1} to {2}'
+//   logged`Removed ${name}`           a line that is stored (the history, a trial's versions): always written in
+//                                     English, so files are the same whatever the language; shownText() translates it
+//
+// The Norwegian texts are in lang/nb.js of each app. In a translation {0} is a value, and
+// {0|1:plot|*:plots} picks words by a value ('*' is every other value; {1+2|...} joins two values first).
+// What is written into files for MiniGIS and the machines (Alley, Way, column names) is never translated.
+
+const KEY = 'mgis2x.lang', CHOSEN = 'mgis2x.langChosen';
+const LANGUAGES = [{ key: 'nb', label: 'Norsk', short: 'NO' }, { key: 'en', label: 'English', short: 'EN' }];
+const known = (v) => LANGUAGES.some((l) => l.key === v);
+
+/** The saved language. A new browser starts in Norwegian; one that used the app before there was a choice stays in English. */
+function startLanguage() {
+  if (known(globalThis.APP_LANG)) return globalThis.APP_LANG;      // set by tests
+  if (typeof document === 'undefined') return 'en';                // workers: the page translates what they say
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (known(saved)) return saved;
+    const usedBefore = Object.keys(localStorage).some((k) => k.startsWith('mgis2x.') || k.startsWith('planner-'));
+    const lang = usedBefore ? 'en' : 'nb';
+    localStorage.setItem(KEY, JSON.stringify(lang));
+    return lang;
+  } catch { return 'nb'; }
+}
+const lang = startLanguage();
+/** The language a single button changes to. */
+const otherLanguage = LANGUAGES.find((l) => l.key !== lang);
+
+/** The language the user picked here or brought along, or '' while it is only the one the app started in. */
+function chosenLanguage() {
+  try { return localStorage.getItem(CHOSEN) ? JSON.parse(localStorage.getItem(KEY) || 'null') || '' : ''; } catch { return ''; }
+}
+/** Keep a language as the user's choice. It counts from the next time the page opens. */
+function chooseLanguage(v) {
+  if (!known(v)) return false;
+  try { localStorage.setItem(KEY, JSON.stringify(v)); localStorage.setItem(CHOSEN, 'true'); return true; } catch { return false; }
+}
+
+/** The locale for dates and numbers; in English it is what the code asked for before (`english`). */
+const locale = (english) => (lang === 'nb' ? 'nb-NO' : english);
+
+const texts = new Map(), lines = new Map();
+let patterns = null;
+/** Take in translations. `stored`: lines that are kept in English and translated when shown. A word can be both a button and such a line ('Undo'). */
+function addTexts(dict, stored = {}) {
+  for (const [k, v] of Object.entries(dict)) texts.set(k, v);
+  for (const [k, v] of Object.entries(stored)) { if (!texts.has(k)) texts.set(k, v); lines.set(k, v); }
+  patterns = null;
+}
+
+/** The Norwegian of a text as it stands in the lists, or undefined. For the tests. */
+const translationOf = (key) => texts.get(key);
+
+const put = (text, values) => text.replace(/\{(\d+(?:\+\d+)*)(?:\|([^{}]*))?\}/g, (_, which, choices) => {
+  const value = which.split('+').map((i) => String(values[i] ?? '')).join('');
+  if (choices === undefined) return value;
+  let other = value;
+  for (const c of choices.split('|')) {
+    const at = c.indexOf(':'), when = c.slice(0, at), then = c.slice(at + 1);
+    if (when === value) return then;
+    if (when === '*') other = then;
+  }
+  return other;
+});
+const keyOf = (strings) => strings.reduce((a, s, i) => `${a}{${i - 1}}${s}`);
+const english = (strings, values) => strings.reduce((a, s, i) => a + String(values[i - 1] ?? '') + s);
+
+function say(first, values) {
+  if (typeof first === 'string') return (lang === 'en' ? null : texts.get(first)) ?? first;
+  const text = lang === 'en' ? undefined : texts.get(keyOf(first));
+  // a value that is a counted thing brings its own Norwegian
+  return text === undefined ? english(first, values.map((v) => (v?.shown !== undefined ? v.shown : v))) : put(text, values.map((v) => (v?.shown !== undefined ? v.shown : v)));
+}
+/** The text in the language of the page. */
+const tx = (first, ...values) => say(first, values);
+/** The text in English, for a line that is stored. */
+const logged = (first, ...values) => (typeof first === 'string' ? first : english(first, values));
+
+/** A number and what it counts, by its English word: '1 plot', '3 plots'. */
+const counted = (n, one) => tx`${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** A few words used both on screen and in stored lines: English as text, `shown` in the language of the page. */
+function phrase(first, ...values) {
+  const en = logged(first, ...values);
+  if (lang === 'en') return en;
+  return { shown: say(first, values), toString: () => en };
+}
+
+/** A stored English line in the language of the page. What it does not know stays as it is. */
+function shownText(line) {
+  const s = String(line ?? '');
+  if (lang === 'en' || !s) return s;
+  if (lines.has(s)) return lines.get(s);
+  if (!patterns) {
+    patterns = [...lines].filter(([k]) => /\{\d+\}/.test(k)).map(([k, v]) => ({ text: v, fixed: k.replace(/\{\d+\}/g, '').length,
+      // '{0} plots' is a number and what it counts; a value never ends inside a name in quotes
+      re: new RegExp(`^${k.replace(/^\{0\} (?=[A-Za-z ]+$)/, '\u0000').split(/\{\d+\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('((?:"[^"]*"|[^"])*?)').replace('\u0000', '([\\d ]+) ')}$`) }))
+      .sort((a, b) => b.fixed - a.fixed);
+  }
+  const parts = s.split(/; (?=(?:[^"]*"[^"]*")*[^"]*$)/);       // several changes at once; a name may hold '; ' too
+  if (parts.length > 1) { const shown = parts.map(shownText); if (shown.every((x, i) => x !== parts[i])) return shown.join('; '); }
+  if (!/^"[^"]*"( and |, |$)/.test(s)) {
+    for (const p of patterns) { const m = p.re.exec(s); if (m) return put(p.text, m.slice(1).map((v) => (v.length < s.length ? shownText(v) : v))); }
+    return s;
+  }
+  return s.replaceAll('" and "', '" og "').replace(/ and (\d+) more$/, ' og $1 til').replace(/"([^"]*)"/g, '«$1»');      // names in quotes: only the words between them
+}
+
+/** Translate the fixed text of the page itself: its words, tips, labels and placeholders. Call it before anything is drawn. */
+function translatePage(root = document) {
+  document.documentElement.lang = lang;
+  if (lang !== 'en') {
+    const walk = document.createTreeWalker(root.body || root, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (/^(SCRIPT|STYLE|NOSCRIPT)$/.test(n.parentNode.nodeName)) continue;
+      if (texts.has(n.data)) { n.data = texts.get(n.data); continue; }      // a piece of a sentence, with its spaces
+      const words = n.data.trim();
+      if (words && texts.has(words)) n.data = n.data.replace(words, () => texts.get(words));
+    }
+    for (const a of ['title', 'aria-label', 'placeholder']) for (const el of root.querySelectorAll(`[${a}]`)) el.setAttribute(a, tx(el.getAttribute(a)));
+    if (root === document) document.title = tx(document.title);
+  }
+  document.documentElement.classList.remove('untranslated');
+}
+
+return { LANGUAGES, lang, otherLanguage, chosenLanguage, chooseLanguage, locale, addTexts, translationOf, tx, logged, counted, phrase, shownText, translatePage };
+})();
+__m["lang/nb.js"] = (() => {
+// The Norwegian (bokmål) texts of MGIS2X Manager web and of the parts it shares with the planner.
+// The key is the English text as it stands in the code; how {0} and {0|1:…|*:…} work is told in ../i18n.js.
+const { addTexts } = __m["i18n.js"];
+
+addTexts({
+  // the page itself
+  'Show on the map': 'Vis på kartet',
+  'Show this project in the Field Trial Planner': 'Vis dette prosjektet i Forsøksplanleggeren',
+  'On map': 'På kartet',
+  'Open…': 'Åpne…',
+  'Open a MiniGIS project': 'Åpne et MiniGIS-prosjekt',
+  'Pick a': 'Velg en',
+  ' file, or drop it here. It is read on this device and never sent anywhere.': '-fil, eller slipp den her. Den leses på denne enheten og sendes aldri noe sted.',
+  'Choose file…': 'Velg fil…',
+  'Try the sample': 'Prøv eksempelet',
+  'List and filter layers; plots and AB lines of a field are grouped.': 'Vis og filtrer lag; ruter og AB-linjer i et felt er gruppert.',
+  'Export KML for Google My Maps: every plot per field, or one outline per field.': 'Eksporter KML for Google My Maps: hver rute per felt, eller ett omriss per felt.',
+  'Export GeoJSON. File names carry the export time.': 'Eksporter GeoJSON. Filnavnene har eksporttidspunktet.',
+  'The Export button is at the bottom of the screen once a project is open.': 'Eksporter-knappen er nederst på skjermen når et prosjekt er åpent.',
+  'Fields': 'Felt',
+  'Back to fields': 'Tilbake til feltene',
+  'Search layer names': 'Søk i lagnavn',
+  'Clear search': 'Tøm søket',
+  'Sort': 'Sorter',
+  'Clear selection': 'Fjern valgene',
+  'View': 'Visning',
+  'Layers': 'Lag',
+  'Show': 'Vis',
+  'Export…': 'Eksporter…',
+  // mgis2x/exporter.js
+  'Plots': 'Ruter',
+  'One KML per field with every plot. Each file becomes one My Maps layer.': 'Én KML per felt med alle rutene. Hver fil blir ett lag i My Maps.',
+  'Field outlines': 'Feltomriss',
+  'One KML with one polygon per field, named after its layer.': 'Én KML med ett polygon per felt, med navn etter laget.',
+  'One GeoJSON file per layer (WGS 84), any layer type.': 'Én GeoJSON-fil per lag (WGS 84), alle lagtyper.',
+  '{0} GeoJSON file{1}, one per layer.': '{0} GeoJSON-fil{1|s:er|*:}, én per lag.',
+  ' {0} label or empty layer{1} left out.': ' {0} etikettlag eller tom{1|s:me|*:t} lag utelatt.',
+  '{0} KML file{1}, one per field, with every plot.': '{0} KML-fil{1|s:er|*:}, én per felt, med alle rutene.',
+  '1 KML file with {0} field outline{1}.': '1 KML-fil med {0} feltomriss.',
+  ' {0} line layer{1} left out: AB lines never go to KML.': ' {0} linjelag utelatt: AB-linjer skrives aldri til KML.',
+  ' {0} point or other layer{1} left out.': ' {0} punktlag eller annet lag utelatt.',
+  ' My Maps allows about {0} layers per map.': ' My Maps tillater omtrent {0} lag per kart.',
+  'Choose the coordinate system of this project first.': 'Velg koordinatsystem for prosjektet først.',
+  '{0}: {1} layer': '{0}: {1|label:etikettlag|empty:tomt lag|*:lag av typen {1}}',
+  '{0}: nothing to draw': '{0}: ingenting å tegne',
+  '{0}: {1} objects': '{0}: {1} objekter',
+  'line layer, AB lines never go to KML': 'linjelag, AB-linjer skrives aldri til KML',
+  '{0} layer, only polygons go to My Maps': '{0|point:punktlag|label:etikettlag|measure:mållag|empty:tomt lag|*:annet lag}, bare polygoner går til My Maps',
+  '{0}: no plots to draw': '{0}: ingen ruter å tegne',
+  '{0}: {1} plots': '{0}: {1} ruter',
+  '{0}: split into {1} files to stay under the My Maps limits': '{0}: delt i {1} filer for å holde seg under grensene i My Maps',
+  '{0} files: My Maps allows about {1} layers per map': '{0} filer: My Maps tillater omtrent {1} lag per kart',
+  '{0}: {1} plots, {2} ha': '{0}: {1} ruter, {2} ha',
+  // mgis2x/groups.js
+  'AB lines': 'AB-linjer',
+  'Lines': 'Linjer',
+  'Points': 'Punkter',
+  'Other': 'Annet',
+  // mgis2x/outline.js
+  ' or use Hull': ' eller bruk Omriss',
+  'outline is {0}x the plot area: check for stray plots{1}': 'omrisset er {0} ganger rutearealet: se etter ruter som ligger for seg selv{1}',
+  // mgis2x/reader.js
+  'This is not a MiniGIS project file (.mgis2x).': 'Dette er ikke en MiniGIS-prosjektfil (.mgis2x).',
+  'This file is damaged or is not a MiniGIS project (.mgis2x).': 'Filen er skadet eller er ikke et MiniGIS-prosjekt (.mgis2x).',
+  // mgis2x/ui/app.js
+  'Could not open the map': 'Kunne ikke åpne kartet',
+  'no storage': 'ingen lagringsplass',
+  'This browser did not let the app pass the project on ({0}). Open the Field Trial Planner and add the file there instead.': 'Nettleseren lot ikke appen sende prosjektet videre ({0}). Åpne Forsøksplanleggeren og legg til filen der i stedet.',
+  'Reading {0}…': 'Leser {0}…',
+  'Could not read this file: {0}': 'Kunne ikke lese denne filen: {0}',
+  'Could not open the file': 'Kunne ikke åpne filen',
+  '{0} column{1}': '{0} kolonne{1|s:r|*:}',
+  'Select {0}': 'Velg {0}',
+  ' · {0} plots': ' · {0} ruter',
+  'Select all layers of {0}': 'Velg alle lagene i {0}',
+  'MiniGIS projects to My Maps': 'MiniGIS-prosjekter til My Maps',
+  'EPSG {0} (not supported)': 'EPSG {0} (støttes ikke)',
+  'coordinate system not set': 'koordinatsystem ikke valgt',
+  'Unselect all': 'Fjern alle valg',
+  'Select all': 'Velg alle',
+  'Sort: {0}{1}': 'Sorter: {0}{1}',
+  'Search fields': 'Søk i felt',
+  'Search names (use -word to leave out)': 'Søk i navn (bruk -ord for å utelate)',
+  'With attributes': 'Med attributter',
+  'Selected ({0})': 'Valgte ({0})',
+  'Clear filters': 'Fjern filtre',
+  'Show all {0}': 'Vis alle {0}',
+  'Nothing matches. Change the search or the filters.': 'Ingen treff. Endre søket eller filtrene.',
+  'This project has no layers.': 'Dette prosjektet har ingen lag.',
+  '{0} more outside the filters': '{0} til utenfor filtrene',
+  '{0} selected': '{0} valgt',
+  ' ({0} with plots)': ' ({0} med ruter)',
+  'None ticked': 'Ingen er huket av',
+  'All shown': 'Alle viste',
+  'Export {0}': 'Eksporter {0}',
+  'Export all {0}': 'Eksporter alle {0}',
+  'Type': 'Type',
+  'Objects': 'Objekter',
+  'Role': 'Rolle',
+  'Folder': 'Mappe',
+  'Name in the project': 'Navn i prosjektet',
+  'Field: {0} ({1})': 'Felt: {0} ({1})',
+  'Attributes: {0} rows, first {1} shown': 'Attributter: {0} rader, de første {1} vises',
+  'No attribute table.': 'Ingen attributtabell.',
+  'Unselect': 'Fjern valget',
+  'Select': 'Velg',
+  'EPSG code': 'EPSG-kode',
+  'Supported: UTM zones (EPSG 258xx, 326xx, 327xx) and 4326 / 4258.': 'Støttet: UTM-soner (EPSG 258xx, 326xx, 327xx) og 4326 / 4258.',
+  'Coordinate system of the project': 'Koordinatsystem for prosjektet',
+  ' · stored in the project': ' · lagret i prosjektet',
+  'Another EPSG code': 'En annen EPSG-kode',
+  'Use': 'Bruk',
+  'What to export': 'Hva som skal eksporteres',
+  'Outline shape': 'Form på omrisset',
+  '4 corners': '4 hjørner',
+  'Hull (fields that are not rectangles)': 'Omriss (felt som ikke er rektangler)',
+  'Label in MiniGIS': 'Etikett i MiniGIS',
+  'the text shown on each plot': 'teksten som vises på hver rute',
+  'Layer name and number': 'Lagnavn og nummer',
+  'Column {0}': 'Kolonne {0}',
+  'Name each plot by': 'Gi hver rute navn etter',
+  'Export time in file names': 'Eksporttidspunkt i filnavnene',
+  'Include attributes': 'Ta med attributter',
+  'Options': 'Valg',
+  'Choose…': 'Velg…',
+  'The project says EPSG {0}, which this tool cannot convert. Choose the right one.': 'Prosjektet sier EPSG {0}, som dette verktøyet ikke kan regne om. Velg det riktige.',
+  'The project does not say which coordinate system it uses. Choose it to place the shapes on the map.': 'Prosjektet sier ikke hvilket koordinatsystem det bruker. Velg det for å plassere figurene på kartet.',
+  'The coordinates in this project do not look like {0}. Check the coordinate system before exporting.': 'Koordinatene i dette prosjektet ser ikke ut som {0}. Kontroller koordinatsystemet før du eksporterer.',
+  'Export': 'Eksporter',
+  'Export {0} {1} layer{2}': 'Eksporter {0} {1|selected:valgte|*:viste} lag',
+  'Exporting…': 'Eksporterer…',
+  ' Unzip it, then import each file in My Maps.': ' Pakk den ut, og importer hver fil i My Maps.',
+  '{0} file{1} with {2} shape{3}, saved to your downloads as {4}.{5}': '{0} fil{1|s:er|*:} med {2} figur{3|s:er|*:}, lagret i nedlastingene dine som {4}.{5}',
+  'Nothing to export: none of the selected layers has shapes for this kind of export.': 'Ingenting å eksportere: ingen av de valgte lagene har figurer for denne typen eksport.',
+  'Check': 'Kontroller',
+  'Files': 'Filer',
+  'Left out': 'Utelatt',
+  'Save again': 'Lagre på nytt',
+  'Change options': 'Endre valg',
+  'Done': 'Ferdig',
+  'Settings': 'Innstillinger',
+  'This browser does not keep the choice of language.': 'Denne nettleseren tar ikke vare på valget av språk.',
+  'Change the language?': 'Bytte språk?',
+  'The page opens again in the other language. Then open the project file again.': 'Siden åpnes på nytt på det andre språket. Åpne så prosjektfilen på nytt.',
+  'Cancel': 'Avbryt',
+  'Theme': 'Tema',
+  'As the device': 'Som enheten',
+  'Day': 'Dag',
+  'Night': 'Natt',
+  'Size': 'Størrelse',
+  'Auto': 'Auto',
+  'Compact': 'Kompakt',
+  'Comfort': 'Romslig',
+  'Large': 'Stor',
+  'Movement': 'Bevegelse',
+  'Full': 'Full',
+  'As the device says': 'Som enheten sier',
+  'Off': 'Av',
+  'Project files are read on this device. Nothing is uploaded; exports are saved to your downloads.': 'Prosjektfilene leses på denne enheten. Ingenting lastes opp; eksporter lagres i nedlastingene dine.',
+  'This is the offline copy: one file that runs from disk.': 'Dette er frakoblet-utgaven: én fil som kjøres fra disken.',
+  'Save an offline copy': 'Lagre en kopi til bruk uten nett',
+  '  One file. Double-click it to run with no internet.': '  Én fil. Dobbeltklikk på den for å kjøre uten internett.',
+  'MGIS2X Manager web {0}. Reads MiniGIS .mgis2x projects. KML for Google My Maps never includes AB lines.': 'MGIS2X Manager web {0}. Leser MiniGIS .mgis2x-prosjekter. KML for Google My Maps inneholder aldri AB-linjer.',
+  'fewest first': 'færrest først',
+  'A to Z': 'A til Å',
+  'most first': 'flest først',
+  'Z to A': 'Å til A',
+  'Sort layers by': 'Sorter lag etter',
+  // mgis2x/ui/preview.js
+  'Drawing of the layer': 'Tegning av laget',
+  // mgis2x/ui/sheet.js
+  'Close': 'Lukk',
+  // mgis2x/view.js
+  'Polygons': 'Polygoner',
+  'Labels': 'Etiketter',
+  'File order': 'Rekkefølge i filen',
+  'Name': 'Navn',
+  'Field': 'Felt',
+  '{0} of {1}': '{0} av {1}',
+  // counted things
+  '{0} {1}{2}': '{0} {1+2|plot:rute|plots:ruter|line:linje|lines:linjer|AB line:AB-linje|AB lines:AB-linjer|point:punkt|points:punkter|label:etikett|labels:etiketter|shape:figur|shapes:figurer|layer:lag|layers:lag|field:felt|fields:felt|overlap:overlapp|overlaps:overlapp|column:kolonne|columns:kolonner|area:område|areas:områder|measure:mål|measures:mål|object:objekt|objects:objekter|other layer:annet lag|other layers:andre lag|season:sesong|seasons:sesonger}',
+});
+
+return {  };
+})();
 __m["pbwire.js"] = (() => {
 // Protocol Buffers wire format: just enough to read (and build, for tests) MiniGIS projects.
 // A .mgis2x file is one protobuf message; what the fields mean is in reader.js.
@@ -356,6 +683,7 @@ __m["reader.js"] = (() => {
 // Read .mgis2x projects in the browser. No server, no MiniGIS program files.
 // Field numbers are those the MiniGIS serialiser reports for its own format.
 
+const { tx } = __m["i18n.js"];
 const { BYTES, FIXED64, VARINT, WireError, doubleAt, fields, hex8, text } = __m["pbwire.js"];
 
 class ProjectError extends Error {}
@@ -538,7 +866,7 @@ function readProject(bytes, fileName = '') {
         if (key !== null) folders.set(key, val);
       }
     }
-    if (!mapRange) throw new ProjectError('This is not a MiniGIS project file (.mgis2x).');
+    if (!mapRange) throw new ProjectError(tx('This is not a MiniGIS project file (.mgis2x).'));
     let epsg = null;
     const ranges = [];
     for (const [num, wt, p, q] of fields(buf, mapRange[0], mapRange[1])) {
@@ -565,7 +893,7 @@ function readProject(bytes, fileName = '') {
     };
     return { name: name || fileName.replace(/\.mgis2x$/i, ''), epsg, layers, features };
   } catch (ex) {
-    if (ex instanceof WireError) throw new ProjectError('This file is damaged or is not a MiniGIS project (.mgis2x).');
+    if (ex instanceof WireError) throw new ProjectError(tx('This file is damaged or is not a MiniGIS project (.mgis2x).'));
     throw ex;
   }
 }
@@ -576,10 +904,12 @@ __m["groups.js"] = (() => {
 // Field groups: which layers belong to the same field, and each layer's role in it.
 // A field's plots and its AB lines share a name apart from a role word ("X" and "X_AB").
 
+const { tx } = __m["i18n.js"];
+
 const AB_TOKENS = ['ab', 'abline', 'ablines', 'ablinje', 'ablinjer'];
 const ROLE_TOKENS = [...AB_TOKENS, 'line', 'lines', 'linje', 'linjer', 'plot', 'plots', 'rute', 'ruter',
   'polygon', 'polygons', 'poly', 'grense', 'grenser', 'boundary', 'kant', 'points', 'punkt', 'punkter'];
-const ROLE_LABELS = { plots: 'Plots', ab_lines: 'AB lines', lines: 'Lines', points: 'Points', other: 'Other' };
+const ROLE_LABELS = { plots: tx('Plots'), ab_lines: tx('AB lines'), lines: tx('Lines'), points: tx('Points'), other: tx('Other') };
 
 /** Lower case, no .shp, runs of space - . ( ) as one underscore. */
 function normalise(name) {
@@ -637,13 +967,15 @@ return { AB_TOKENS, ROLE_TOKENS, ROLE_LABELS, normalise, nameTokens, fieldKey, l
 __m["view.js"] = (() => {
 // What the layer list shows: search, filters, sort. Pure functions.
 
+const { counted, tx } = __m["i18n.js"];
+
 const TYPE_CHOICES = [
-  { key: 'polygon', label: 'Polygons' }, { key: 'polyline', label: 'Lines' },
-  { key: 'point', label: 'Points' }, { key: 'label', label: 'Labels' },
+  { key: 'polygon', label: tx('Polygons') }, { key: 'polyline', label: tx('Lines') },
+  { key: 'point', label: tx('Points') }, { key: 'label', label: tx('Labels') },
 ];
 const SORTS = [
-  { key: 'index', label: 'File order' }, { key: 'name', label: 'Name' },
-  { key: 'count', label: 'Objects' }, { key: 'type', label: 'Type' }, { key: 'group', label: 'Field' },
+  { key: 'index', label: tx('File order') }, { key: 'name', label: tx('Name') },
+  { key: 'count', label: tx('Objects') }, { key: 'type', label: tx('Type') }, { key: 'group', label: tx('Field') },
 ];
 
 /** Lower case with accents removed; ø, æ and å stay letters of their own. */
@@ -705,7 +1037,7 @@ const filtersActive = (f) => !!(f.types?.length || f.attrs || f.selected || f.gr
 
 /** Short count: '70 of 157' or '157 layers'. */
 function countText(shown, total, noun = 'layer') {
-  return shown === total ? `${total} ${noun}${total === 1 ? '' : 's'}` : `${shown} of ${total}`;
+  return shown === total ? counted(total, noun) : tx`${shown} of ${total}`;
 }
 
 return { TYPE_CHOICES, SORTS, fold, parseQuery, matchesFilters, layerView, filtersActive, countText };
@@ -775,6 +1107,8 @@ return { KML_MAX_FEATURES, KML_MAX_BYTES, xmlEscape, kmlColor, kmlStyle, kmlPlac
 __m["outline.js"] = (() => {
 // Field outlines: one polygon around all plots of a layer. Computed in the project's
 // own coordinates (metres) before conversion, so a rectangle stays a rectangle on the ground.
+
+const { tx } = __m["i18n.js"];
 
 /** Absolute area of a ring (closed or not). */
 function polygonArea(pts) {
@@ -856,7 +1190,7 @@ function fieldOutline(features, method = 'corners', fitRatio = 1.5) {
   if (ring.length < 3) return null;
   const area = polygonArea(ring), ratio = plotArea > 0 ? area / plotArea : null;
   const warning = ratio !== null && ratio > fitRatio
-    ? `outline is ${ratio.toFixed(1)}x the plot area: check for stray plots${method === 'corners' ? ' or use Hull' : ''}` : '';
+    ? tx`outline is ${ratio.toFixed(1)}x the plot area: check for stray plots${method === 'corners' ? tx(' or use Hull') : ''}` : '';
   return { ring, method, plots, area, plotArea, ratio, warning };
 }
 
@@ -962,14 +1296,15 @@ return { epsgInfo, utmToLonLat, lonLatToUtm, utmScaleFactor, toLonLat, coordsFit
 __m["exporter.js"] = (() => {
 // Build export files from selected layers. Pure: returns file contents, writes nothing.
 
+const { tx } = __m["i18n.js"];
 const { kmlChunk, kmlPlacemark, kmlStyle } = __m["kml.js"];
 const { fieldOutline } = __m["outline.js"];
 const { toLonLat } = __m["utm.js"];
 
 const EXPORT_MODES = [
-  { key: 'plots', label: 'Plots', help: 'One KML per field with every plot. Each file becomes one My Maps layer.' },
-  { key: 'outlines', label: 'Field outlines', help: 'One KML with one polygon per field, named after its layer.' },
-  { key: 'geojson', label: 'GeoJSON', help: 'One GeoJSON file per layer (WGS 84), any layer type.' },
+  { key: 'plots', label: tx('Plots'), help: tx('One KML per field with every plot. Each file becomes one My Maps layer.') },
+  { key: 'outlines', label: tx('Field outlines'), help: tx('One KML with one polygon per field, named after its layer.') },
+  { key: 'geojson', label: 'GeoJSON', help: tx('One GeoJSON file per layer (WGS 84), any layer type.') },
 ];
 const MY_MAPS_LAYER_LIMIT = 10;
 const PLOT_COLOUR = '#1565C0', OUTLINE_COLOUR = '#E65100';
@@ -1011,17 +1346,17 @@ function exportPlan(layers, mode) {
   if (mode === 'geojson') {
     const n = layers.filter((l) => l.count && ['polygon', 'polyline', 'point'].includes(l.type)).length;
     const rest = layers.length - n;
-    return `${n} GeoJSON file${n === 1 ? '' : 's'}, one per layer.` + (rest ? ` ${rest} label or empty layer${rest === 1 ? '' : 's'} left out.` : '');
+    return tx`${n} GeoJSON file${n === 1 ? '' : 's'}, one per layer.` + (rest ? tx` ${rest} label or empty layer${rest === 1 ? '' : 's'} left out.` : '');
   }
   const polys = layers.filter((l) => l.type === 'polygon').length;
   const lines = layers.filter((l) => l.type === 'polyline').length;
   const other = layers.length - polys - lines;
   let s = mode === 'plots'
-    ? `${polys} KML file${polys === 1 ? '' : 's'}, one per field, with every plot.`
-    : `1 KML file with ${polys} field outline${polys === 1 ? '' : 's'}.`;
-  if (lines) s += ` ${lines} line layer${lines === 1 ? '' : 's'} left out: AB lines never go to KML.`;
-  if (other) s += ` ${other} point or other layer${other === 1 ? '' : 's'} left out.`;
-  if (mode === 'plots' && polys > MY_MAPS_LAYER_LIMIT) s += ` My Maps allows about ${MY_MAPS_LAYER_LIMIT} layers per map.`;
+    ? tx`${polys} KML file${polys === 1 ? '' : 's'}, one per field, with every plot.`
+    : tx`1 KML file with ${polys} field outline${polys === 1 ? '' : 's'}.`;
+  if (lines) s += tx` ${lines} line layer${lines === 1 ? '' : 's'} left out: AB lines never go to KML.`;
+  if (other) s += tx` ${other} point or other layer${other === 1 ? '' : 's'} left out.`;
+  if (mode === 'plots' && polys > MY_MAPS_LAYER_LIMIT) s += tx` My Maps allows about ${MY_MAPS_LAYER_LIMIT} layers per map.`;
   return s;
 }
 
@@ -1034,7 +1369,7 @@ function exportPlan(layers, mode) {
 function buildExport(project, layers, opts) {
   const { mode, epsg, method = 'corners', nameFrom = 'label', attrs = true, stamp = true, now = new Date() } = opts;
   const conv = toLonLat(epsg);
-  if (!conv) throw new Error('Choose the coordinate system of this project first.');
+  if (!conv) throw new Error(tx('Choose the coordinate system of this project first.'));
   const tail = stamp ? `_${timeStamp(now)}` : '';
   const projectName = safeFileName(project.name || 'project');
   const used = new Set();
@@ -1043,7 +1378,7 @@ function buildExport(project, layers, opts) {
 
   if (mode === 'geojson') {
     for (const l of layers) {
-      if (!['polygon', 'polyline', 'point'].includes(l.type)) { out.skipped.push(`${l.name}: ${l.type} layer`); continue; }
+      if (!['polygon', 'polyline', 'point'].includes(l.type)) { out.skipped.push(tx`${l.name}: ${l.type} layer`); continue; }
       const feats = [];
       for (const f of project.features(l.index)) {
         const c = ll(f.coords);
@@ -1055,10 +1390,10 @@ function buildExport(project, layers, opts) {
         else if (l.type === 'point' && c.length) geometry = { type: 'Point', coordinates: c[0] };
         if (geometry) feats.push({ type: 'Feature', geometry, properties: { ...f.attrs, _label: f.label } });
       }
-      if (!feats.length) { out.skipped.push(`${l.name}: nothing to draw`); continue; }
+      if (!feats.length) { out.skipped.push(tx`${l.name}: nothing to draw`); continue; }
       const text = JSON.stringify({ type: 'FeatureCollection', name: l.name, features: feats });
       out.files.push({ name: uniqueName(`${projectName}_${safeFileName(l.name)}${tail}`, '.geojson', used), text, features: feats.length });
-      out.done.push(`${l.name}: ${feats.length} objects`);
+      out.done.push(tx`${l.name}: ${feats.length} objects`);
     }
     return out;
   }
@@ -1066,7 +1401,7 @@ function buildExport(project, layers, opts) {
   const polys = [];
   for (const l of layers) {
     if (l.type === 'polygon') polys.push(l);
-    else out.skipped.push(`${l.name}: ${l.type === 'polyline' ? 'line layer, AB lines never go to KML' : `${l.type} layer, only polygons go to My Maps`}`);
+    else out.skipped.push(`${l.name}: ${l.type === 'polyline' ? tx('line layer, AB lines never go to KML') : tx`${l.type} layer, only polygons go to My Maps`}`);
   }
 
   if (mode === 'plots') {
@@ -1080,16 +1415,16 @@ function buildExport(project, layers, opts) {
         const data = attrs ? { ...f.attrs, layer: l.name, ...(l.group ? { field: l.group } : {}) } : null;
         pms.push(kmlPlacemark(plotName(f, i, l, nameFrom), ll(f.coords), 'plot', { description: f.label, data }));
       }
-      if (!pms.length) { out.skipped.push(`${l.name}: no plots to draw`); continue; }
+      if (!pms.length) { out.skipped.push(tx`${l.name}: no plots to draw`); continue; }
       const docs = kmlChunk(pms, l.name, styles);
       const stem = `${projectName}_${safeFileName(l.name)}${tail}`;
       docs.forEach((d, k) => out.files.push({
         name: uniqueName(stem + (docs.length > 1 ? `_part${k + 1}` : ''), '.kml', used), text: d.text, features: d.count,
       }));
-      out.done.push(`${l.name}: ${pms.length} plots`);
-      if (docs.length > 1) out.warnings.push(`${l.name}: split into ${docs.length} files to stay under the My Maps limits`);
+      out.done.push(tx`${l.name}: ${pms.length} plots`);
+      if (docs.length > 1) out.warnings.push(tx`${l.name}: split into ${docs.length} files to stay under the My Maps limits`);
     }
-    if (out.files.length > MY_MAPS_LAYER_LIMIT) out.warnings.push(`${out.files.length} files: My Maps allows about ${MY_MAPS_LAYER_LIMIT} layers per map`);
+    if (out.files.length > MY_MAPS_LAYER_LIMIT) out.warnings.push(tx`${out.files.length} files: My Maps allows about ${MY_MAPS_LAYER_LIMIT} layers per map`);
     return out;
   }
 
@@ -1098,11 +1433,11 @@ function buildExport(project, layers, opts) {
   const pms = [];
   for (const l of polys) {
     const o = fieldOutline(project.features(l.index), method);
-    if (!o) { out.skipped.push(`${l.name}: no plots to draw`); continue; }
+    if (!o) { out.skipped.push(tx`${l.name}: no plots to draw`); continue; }
     const data = { plots: o.plots, area_ha: Math.round(o.area / 10000 * 10000) / 10000, method: o.method, project: project.name,
       ...(l.group ? { field: l.group } : {}), ...(o.ratio !== null ? { outline_to_plot_area: Math.round(o.ratio * 100) / 100 } : {}) };
     pms.push(kmlPlacemark(l.name, ll(o.ring), 'outline', { data }));
-    out.done.push(`${l.name}: ${o.plots} plots, ${(o.area / 10000).toFixed(2)} ha`);
+    out.done.push(tx`${l.name}: ${o.plots} plots, ${(o.area / 10000).toFixed(2)} ha`);
     if (o.warning) out.warnings.push(`${l.name}: ${o.warning}`);
   }
   if (pms.length) {
@@ -1371,6 +1706,7 @@ return { $, esc, h, download };
 __m["ui/sheet.js"] = (() => {
 // Sheets (dialogs). Every sheet closes four ways: its X, a click outside, Escape, and a pull down on touch.
 
+const { tx } = __m["i18n.js"];
 const { $, h } = __m["ui/dom.js"];
 
 const stack = [];
@@ -1384,7 +1720,7 @@ function openSheet({ title, body, foot, onClose }) {
   const bodyEl = h('div', { class: 'sheet-body' }, body);
   const panel = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' },
     h('div', { class: 'sheet-top' }, h('span', { class: 'handle' }), h('h2', {}, title),
-      h('button', { class: 'btn icon', 'aria-label': 'Close', onclick: () => api.close() }, '✕')),
+      h('button', { class: 'btn icon', 'aria-label': tx('Close'), onclick: () => api.close() }, '✕')),
     bodyEl, foot ? h('div', { class: 'sheet-foot' }, foot) : null);
   const backdrop = h('div', { class: 'backdrop', onclick: (e) => { if (e.target === backdrop) api.close(); } }, panel);
   const api = {
@@ -1518,6 +1854,8 @@ return { installGestures };
 __m["ui/preview.js"] = (() => {
 // A small drawing of a layer's shapes (project coordinates, north up).
 
+const { tx } = __m["i18n.js"];
+
 const MAX_SHAPES = 3000;
 
 /** @returns {string} SVG markup, or '' when there is nothing to draw */
@@ -1541,7 +1879,7 @@ function previewSvg(features, type) {
       parts.push(type === 'polygon' ? `<path d="${d}Z"/>` : `<path class="ln" d="${d}"/>`);
     }
   }
-  return `<svg class="preview" viewBox="0 0 ${(w + 2 * pad).toFixed(2)} ${(hgt + 2 * pad).toFixed(2)}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Drawing of the layer">${parts.join('')}</svg>`;
+  return `<svg class="preview" viewBox="0 0 ${(w + 2 * pad).toFixed(2)} ${(hgt + 2 * pad).toFixed(2)}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${tx`Drawing of the layer`}">${parts.join('')}</svg>`;
 }
 
 return { previewSvg };
@@ -1549,6 +1887,8 @@ return { previewSvg };
 __m["ui/app.js"] = (() => {
 // MGIS2X Manager, web interface. State lives in one store; render() draws it.
 
+const {} = __m["lang/nb.js"];       // first: the texts must be known before anything is written
+const { LANGUAGES, chooseLanguage, counted, lang, otherLanguage, translatePage, tx } = __m["i18n.js"];
 const { readProject, ProjectError } = __m["reader.js"];
 const { assignGroups, describeGroup, layerRole } = __m["groups.js"];
 const { SORTS, TYPE_CHOICES, countText, filtersActive, fold, layerView, parseQuery } = __m["view.js"];
@@ -1563,7 +1903,9 @@ const { chooseFrom, openSheet, topSheet } = __m["ui/sheet.js"];
 const { installGestures } = __m["ui/gestures.js"];
 const { previewSvg } = __m["ui/preview.js"];
 
-const APP_VERSION = '0.2.0';
+translatePage();
+
+const APP_VERSION = '0.3.0';
 const ROW_CAP = 300;
 const TABS = ['layers', 'fields'];
 const NOUNS = { polygon: 'plot', polyline: 'line', point: 'point', label: 'label', measure: 'measure', empty: 'object' };
@@ -1623,18 +1965,18 @@ async function openOnMap() {
     await putHandoff(handoffItem(s.bytes, s.fileName, Date.now()));
     location.href = `../planner/?${HANDOFF_PARAM}=1`;
   } catch (ex) {
-    openSheet({ title: 'Could not open the map', body: h('p', { class: 'note bad' }, `This browser did not let the app pass the project on (${ex?.message || 'no storage'}). Open the Field Trial Planner and add the file there instead.`) });
+    openSheet({ title: tx('Could not open the map'), body: h('p', { class: 'note bad' }, tx`This browser did not let the app pass the project on (${ex?.message || tx('no storage')}). Open the Field Trial Planner and add the file there instead.`) });
   }
 }
 
 async function openFile(file) {
   if (!file) return;
-  store.set({ busy: `Reading ${file.name}…` });
+  store.set({ busy: tx`Reading ${file.name}…` });
   try {
     openBytes(new Uint8Array(await file.arrayBuffer()), file.name);
   } catch (ex) {
-    const msg = ex instanceof ProjectError ? ex.message : `Could not read this file: ${ex.message}`;
-    if (S().project) openSheet({ title: 'Could not open the file', body: h('p', { class: 'note bad' }, `${file.name}: ${msg}`) });
+    const msg = ex instanceof ProjectError ? ex.message : tx`Could not read this file: ${ex.message}`;
+    if (S().project) openSheet({ title: tx('Could not open the file'), body: h('p', { class: 'note bad' }, `${file.name}: ${msg}`) });
     else { $('#home-error').textContent = `${file.name}: ${msg}`; $('#home-error').hidden = false; }
   } finally {
     store.set({ busy: '' });
@@ -1708,11 +2050,11 @@ function openGroup(key) {
 
 function layerRow(l, sel) {
   const on = sel.has(l.index);
-  const bits = [`${l.count} ${NOUNS[l.type] || 'object'}${l.count === 1 ? '' : 's'}`];
-  if (l.columns.length) bits.push(`${l.columns.length} column${l.columns.length === 1 ? '' : 's'}`);
+  const bits = [counted(l.count, NOUNS[l.type] || 'object')];
+  if (l.columns.length) bits.push(tx`${l.columns.length} column${l.columns.length === 1 ? '' : 's'}`);
   if (l.folder) bits.push(l.folder);
   return `<div class="lrow${on ? ' sel' : ''}" data-layer="${l.index}" data-hold>
-    <button class="check" role="checkbox" aria-checked="${on}" aria-label="Select ${esc(l.name)}"><span class="box">${on ? TICK : ''}</span></button>
+    <button class="check" role="checkbox" aria-checked="${on}" aria-label="${tx`Select ${esc(l.name)}`}"><span class="box">${on ? TICK : ''}</span></button>
     <button class="rowmain">${glyph(l.type)}<span class="grow"><div class="rname">${esc(l.name)}</div><div class="rsub">${esc(bits.join(' · '))}</div></span></button>
   </div>`;
 }
@@ -1721,9 +2063,9 @@ function groupRow(g, sel) {
   const n = g.layers.filter((l) => sel.has(l.index)).length;
   const state = n === 0 ? 'false' : n === g.layers.length ? 'true' : 'mixed';
   const objects = g.layers.reduce((s, l) => s + (l.type === 'polygon' ? l.count : 0), 0);
-  const sub = describeGroup(g.layers) + (objects ? ` · ${objects} plots` : '');
+  const sub = describeGroup(g.layers) + (objects ? tx` · ${objects} plots` : '');
   return `<div class="lrow${n ? ' sel' : ''}" data-group="${esc(g.key)}" data-hold>
-    <button class="check" role="checkbox" aria-checked="${state}" aria-label="Select all layers of ${esc(groupTitle(g))}"><span class="box">${state === 'true' ? TICK : state === 'mixed' ? DASH : ''}</span></button>
+    <button class="check" role="checkbox" aria-checked="${state}" aria-label="${tx`Select all layers of ${esc(groupTitle(g))}`}"><span class="box">${state === 'true' ? TICK : state === 'mixed' ? DASH : ''}</span></button>
     <button class="rowmain">${glyph('field')}<span class="grow"><div class="rname">${esc(groupTitle(g))}</div><div class="rsub">${esc(sub)}</div></span></button>
   </div>`;
 }
@@ -1745,13 +2087,13 @@ function render() {
   $('#btn-map').hidden = !s.project || !CAN_HAND_OVER;
   if (!s.project) {
     $('#title').textContent = 'MGIS2X Manager';
-    $('#subtitle').textContent = 'MiniGIS projects to My Maps';
+    $('#subtitle').textContent = tx('MiniGIS projects to My Maps');
     $('#selbar').hidden = true;
     return;
   }
   const info = epsgInfo(currentEpsg());
   $('#title').textContent = s.project.name || s.fileName;
-  $('#subtitle').textContent = [s.fileName, info ? info.name : (s.project.epsg ? `EPSG ${s.project.epsg} (not supported)` : 'coordinate system not set')].join(' · ');
+  $('#subtitle').textContent = [s.fileName, info ? info.name : (s.project.epsg ? tx`EPSG ${s.project.epsg} (not supported)` : tx('coordinate system not set'))].join(' · ');
   for (const t of document.querySelectorAll('[role="tab"]')) t.setAttribute('aria-selected', String(t.dataset.tab === s.tab));
 
   const inGroup = s.tab === 'fields' && !!s.group;
@@ -1762,18 +2104,18 @@ function render() {
     $('#banner-title').textContent = groupTitle(group);
     $('#banner-sub').textContent = describeGroup(group.layers);
     const all = group.layers.every((l) => s.selected.has(l.index));
-    $('#btn-group-select').textContent = all ? 'Unselect all' : 'Select all';
+    $('#btn-group-select').textContent = all ? tx('Unselect all') : tx('Select all');
   }
   $('#btn-sort').hidden = listingGroups;
-  $('#btn-sort').textContent = `Sort: ${SORTS.find((x) => x.key === s.sort).label}${s.desc ? ' ↓' : ''}`;
-  $('#search').placeholder = listingGroups ? 'Search fields' : 'Search names (use -word to leave out)';
+  $('#btn-sort').textContent = tx`Sort: ${SORTS.find((x) => x.key === s.sort).label}${s.desc ? ' ↓' : ''}`;
+  $('#search').placeholder = listingGroups ? tx('Search fields') : tx('Search names (use -word to leave out)');
   $('#search-clear').hidden = !s.query;
 
   $('#chips').hidden = listingGroups;
   $('#chips').innerHTML = TYPE_CHOICES.map((t) => chip(t.label, s.filters.types.includes(t.key), `data-type="${t.key}"`)).join('')
-    + '<span class="sep"></span>' + chip('With attributes', s.filters.attrs, 'data-flag="attrs"')
-    + (s.selected.size ? chip(`Selected (${s.selected.size})`, s.filters.selected, 'data-flag="selected"') : '')
-    + (filtersActive(s.filters) ? '<button class="chip" data-clear>Clear filters</button>' : '');
+    + '<span class="sep"></span>' + chip(tx('With attributes'), s.filters.attrs, 'data-flag="attrs"')
+    + (s.selected.size ? chip(tx`Selected (${s.selected.size})`, s.filters.selected, 'data-flag="selected"') : '')
+    + (filtersActive(s.filters) ? `<button class="chip" data-clear>${tx`Clear filters`}</button>` : '');
 
   let html = '', total = 0, shownCount = 0, outside = 0, noun = 'layer';
   if (listingGroups) {
@@ -1786,13 +2128,13 @@ function render() {
     shownCount = v.shown.length; outside = v.outside;
     const rows = s.showAll ? v.shown : v.shown.slice(0, ROW_CAP);
     html = rows.map((l) => layerRow(l, s.selected)).join('');
-    if (rows.length < v.shown.length) html += `<button class="btn more" data-more>Show all ${v.shown.length}</button>`;
+    if (rows.length < v.shown.length) html += `<button class="btn more" data-more>${tx`Show all ${v.shown.length}`}</button>`;
   }
-  if (!shownCount) html = `<div class="empty">${total ? 'Nothing matches. Change the search or the filters.' : 'This project has no layers.'}</div>`;
+  if (!shownCount) html = `<div class="empty">${total ? tx('Nothing matches. Change the search or the filters.') : tx('This project has no layers.')}</div>`;
   $('#list').innerHTML = html;
   $('#count').textContent = countText(shownCount, total, noun);
   $('#hint').hidden = !outside;
-  $('#hint-text').textContent = `${outside} more outside the filters`;
+  $('#hint-text').textContent = tx`${outside} more outside the filters`;
 
   // the export bar is always there once a project is open; with nothing ticked it works on what is shown
   $('#selbar').hidden = false;
@@ -1800,10 +2142,10 @@ function render() {
   const plots = target.filter((l) => l.type === 'polygon').length;
   $('#sel-clear').hidden = !any;
   $('#sel-count').textContent = any
-    ? `${s.selected.size} selected` + (plots !== s.selected.size ? ` (${plots} with plots)` : '')
-    : 'None ticked';
-  $('#sel-all').textContent = any ? 'All shown' : 'Select all';
-  $('#sel-export').textContent = any ? `Export ${s.selected.size}` : `Export all ${target.length}`;
+    ? tx`${s.selected.size} selected` + (plots !== s.selected.size ? tx` (${plots} with plots)` : '')
+    : tx('None ticked');
+  $('#sel-all').textContent = any ? tx('All shown') : tx('Select all');
+  $('#sel-export').textContent = any ? tx`Export ${s.selected.size}` : tx`Export all ${target.length}`;
   $('#sel-export').disabled = !target.length;
 }
 
@@ -1811,27 +2153,27 @@ function render() {
 
 function openDetail(layer) {
   const s = S(), feats = s.project.features(layer.index);
-  const facts = [['Type', layer.type], ['Objects', layer.count], ['Role', { plots: 'Plots', ab_lines: 'AB lines', lines: 'Lines', points: 'Points', other: 'Other' }[layerRole(layer)]]];
-  if (layer.folder) facts.push(['Folder', layer.folder]);
-  if (layer.sourceName !== layer.name) facts.push(['Name in the project', layer.sourceName]);
+  const facts = [[tx('Type'), layer.type], [tx('Objects'), layer.count], [tx('Role'), { plots: tx('Plots'), ab_lines: tx('AB lines'), lines: tx('Lines'), points: tx('Points'), other: tx('Other') }[layerRole(layer)]]];
+  if (layer.folder) facts.push([tx('Folder'), layer.folder]);
+  if (layer.sourceName !== layer.name) facts.push([tx('Name in the project'), layer.sourceName]);
   const body = [];
   const svg = previewSvg(feats, layer.type);
   if (svg) body.push(h('div', { html: svg }));
   body.push(h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, facts.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v)))))));
   const group = s.groups.find((g) => g.key === layer.group);
   if (group && group.layers.length > 1) {
-    body.push(h('button', { class: 'btn pick', onclick: () => { sheet.close(); openGroup(group.key); } }, `Field: ${groupTitle(group)} (${describeGroup(group.layers)})`));
+    body.push(h('button', { class: 'btn pick', onclick: () => { sheet.close(); openGroup(group.key); } }, tx`Field: ${groupTitle(group)} (${describeGroup(group.layers)})`));
   }
   if (layer.columns.length) {
     const sample = feats.slice(0, 5);
-    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, `Attributes: ${layer.rows} rows, first ${sample.length} shown`),
+    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, tx`Attributes: ${layer.rows} rows, first ${sample.length} shown`),
       h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {},
         h('tr', {}, layer.columns.map((c) => h('th', { title: c.type }, c.name))),
         sample.map((f) => h('tr', {}, layer.columns.map((c) => h('td', {}, f.attrs[c.name] === null || f.attrs[c.name] === undefined ? '' : String(f.attrs[c.name])))))))));
-  } else body.push(h('p', { class: 'muted' }, 'No attribute table.'));
+  } else body.push(h('p', { class: 'muted' }, tx('No attribute table.')));
   const on = s.selected.has(layer.index);
   const sheet = openSheet({ title: layer.name, body,
-    foot: [h('button', { class: 'btn primary', id: 'detail-select', onclick: () => { toggle([layer.index]); sheet.close(); } }, on ? 'Unselect' : 'Select')] });
+    foot: [h('button', { class: 'btn primary', id: 'detail-select', onclick: () => { toggle([layer.index]); sheet.close(); } }, on ? tx('Unselect') : tx('Select'))] });
 }
 
 function seg(label, options, value, onPick) {
@@ -1842,20 +2184,20 @@ function seg(label, options, value, onPick) {
 
 function pickEpsg(after) {
   const cur = currentEpsg();
-  const input = h('input', { type: 'text', inputmode: 'numeric', placeholder: 'e.g. 32634', 'aria-label': 'EPSG code', id: 'epsg-other' });
+  const input = h('input', { type: 'text', inputmode: 'numeric', placeholder: 'e.g. 32634', 'aria-label': tx('EPSG code'), id: 'epsg-other' });
   const err = h('span', { class: 'error', role: 'alert' });
   const apply = (code) => {
-    if (!epsgInfo(code)) { err.textContent = 'Supported: UTM zones (EPSG 258xx, 326xx, 327xx) and 4326 / 4258.'; return; }
+    if (!epsgInfo(code)) { err.textContent = tx('Supported: UTM zones (EPSG 258xx, 326xx, 327xx) and 4326 / 4258.'); return; }
     store.set({ epsgChoice: code, epsgOverride: code });
     savePref('epsg', code);
     sheet.close();
     after();
   };
-  const sheet = openSheet({ title: 'Coordinate system of the project', body: [
+  const sheet = openSheet({ title: tx('Coordinate system of the project'), body: [
     h('div', { role: 'radiogroup' }, EPSG_CHOICES.map((c) => h('button', { class: 'choice', role: 'radio', 'aria-checked': String(c === cur), 'data-key': c, onclick: () => apply(c) },
-      h('span', {}, h('div', {}, epsgInfo(c).name), h('div', { class: 'sub' }, `EPSG ${c}${c === S().project.epsg ? ' · stored in the project' : ''}`))))),
-    h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Another EPSG code'),
-      h('div', { class: 'row' }, h('label', { class: 'search' }, input), h('button', { class: 'btn', onclick: () => apply(Number(input.value.trim())) }, 'Use')), err),
+      h('span', {}, h('div', {}, epsgInfo(c).name), h('div', { class: 'sub' }, `EPSG ${c}${c === S().project.epsg ? tx(' · stored in the project') : ''}`))))),
+    h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Another EPSG code')),
+      h('div', { class: 'row' }, h('label', { class: 'search' }, input), h('button', { class: 'btn', onclick: () => apply(Number(input.value.trim())) }, tx('Use'))), err),
   ] });
 }
 
@@ -1864,41 +2206,41 @@ function openExport() {
   const draw = () => {
     const s = S(), o = s.exportOpts, layers = exportLayers(), epsg = currentEpsg(), info = epsgInfo(epsg);
     const setOpt = (patch) => { const next = { ...S().exportOpts, ...patch }; store.set({ exportOpts: next }); savePref('export', next); draw(); };
-    const body = [seg('What to export', EXPORT_MODES, o.mode, (mode) => setOpt({ mode })),
+    const body = [seg(tx('What to export'), EXPORT_MODES, o.mode, (mode) => setOpt({ mode })),
       h('p', { class: 'muted' }, EXPORT_MODES.find((m) => m.key === o.mode).help)];
     if (o.mode === 'outlines') {
-      body.push(seg('Outline shape', [{ key: 'corners', label: '4 corners' }, { key: 'hull', label: 'Hull (fields that are not rectangles)' }], o.method, (method) => setOpt({ method })));
+      body.push(seg(tx('Outline shape'), [{ key: 'corners', label: tx('4 corners') }, { key: 'hull', label: tx('Hull (fields that are not rectangles)') }], o.method, (method) => setOpt({ method })));
     }
     if (o.mode === 'plots') {
       const cols = nameColumns(layers);
-      const options = [{ key: 'label', label: 'Label in MiniGIS', sub: 'the text shown on each plot' },
-        { key: 'number', label: 'Layer name and number' }, ...cols.map((c) => ({ key: `attr:${c}`, label: `Column ${c}` }))];
+      const options = [{ key: 'label', label: tx('Label in MiniGIS'), sub: tx('the text shown on each plot') },
+        { key: 'number', label: tx('Layer name and number') }, ...cols.map((c) => ({ key: `attr:${c}`, label: tx`Column ${c}` }))];
       const cur = options.find((x) => x.key === o.nameFrom) || options[0];
-      body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Name each plot by'),
-        h('button', { class: 'btn pick', id: 'pick-name', onclick: () => chooseFrom({ title: 'Name each plot by', options, value: cur.key, onPick: (nameFrom) => setOpt({ nameFrom }) }) }, cur.label)));
+      body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Name each plot by')),
+        h('button', { class: 'btn pick', id: 'pick-name', onclick: () => chooseFrom({ title: tx('Name each plot by'), options, value: cur.key, onPick: (nameFrom) => setOpt({ nameFrom }) }) }, cur.label)));
     }
-    const toggles = [h('button', { class: 'chip', 'aria-pressed': String(o.stamp), id: 'opt-stamp', onclick: () => setOpt({ stamp: !o.stamp }) }, 'Export time in file names')];
-    if (o.mode === 'plots') toggles.push(h('button', { class: 'chip', 'aria-pressed': String(o.attrs), id: 'opt-attrs', onclick: () => setOpt({ attrs: !o.attrs }) }, 'Include attributes'));
-    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Options'), h('div', { class: 'seg' }, toggles)));
-    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Coordinate system of the project'),
-      h('button', { class: 'btn pick', id: 'pick-epsg', onclick: () => pickEpsg(draw) }, info ? `${info.name} (EPSG ${epsg})` : 'Choose…')));
+    const toggles = [h('button', { class: 'chip', 'aria-pressed': String(o.stamp), id: 'opt-stamp', onclick: () => setOpt({ stamp: !o.stamp }) }, tx('Export time in file names'))];
+    if (o.mode === 'plots') toggles.push(h('button', { class: 'chip', 'aria-pressed': String(o.attrs), id: 'opt-attrs', onclick: () => setOpt({ attrs: !o.attrs }) }, tx('Include attributes')));
+    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Options')), h('div', { class: 'seg' }, toggles)));
+    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Coordinate system of the project')),
+      h('button', { class: 'btn pick', id: 'pick-epsg', onclick: () => pickEpsg(draw) }, info ? `${info.name} (EPSG ${epsg})` : tx('Choose…'))));
     let fits = true;
     if (info) {
       const first = layers.map((l) => s.project.features(l.index).find((f) => f.coords.length)).find(Boolean);
       if (first) fits = coordsFit(epsg, first.coords[0][0], first.coords[0][1]);
     }
     if (!info) body.push(h('p', { class: 'note warn', id: 'epsg-note' }, s.project.epsg
-      ? `The project says EPSG ${s.project.epsg}, which this tool cannot convert. Choose the right one.`
-      : 'The project does not say which coordinate system it uses. Choose it to place the shapes on the map.'));
-    else if (!fits) body.push(h('p', { class: 'note warn', id: 'epsg-note' }, `The coordinates in this project do not look like ${info.name}. Check the coordinate system before exporting.`));
+      ? tx`The project says EPSG ${s.project.epsg}, which this tool cannot convert. Choose the right one.`
+      : tx('The project does not say which coordinate system it uses. Choose it to place the shapes on the map.')));
+    else if (!fits) body.push(h('p', { class: 'note warn', id: 'epsg-note' }, tx`The coordinates in this project do not look like ${info.name}. Check the coordinate system before exporting.`));
     body.push(h('p', { class: 'note', id: 'plan' }, exportPlan(layers, o.mode)));
-    const go = h('button', { class: 'btn primary', id: 'export-go', disabled: !info, onclick: () => run(layers, { ...o, epsg }) }, 'Export');
+    const go = h('button', { class: 'btn primary', id: 'export-go', disabled: !info, onclick: () => run(layers, { ...o, epsg }) }, tx('Export'));
     if (sheet) { sheet.body.replaceChildren(...body); sheet.el.querySelector('.sheet-foot').replaceChildren(go); }
-    else sheet = openSheet({ title: `Export ${layers.length} ${S().selected.size ? 'selected' : 'shown'} layer${layers.length === 1 ? '' : 's'}`, body, foot: [go] });
+    else sheet = openSheet({ title: tx`Export ${layers.length} ${S().selected.size ? 'selected' : 'shown'} layer${layers.length === 1 ? '' : 's'}`, body, foot: [go] });
   };
 
   const run = (layers, opts) => {
-    store.set({ busy: 'Exporting…' });
+    store.set({ busy: tx('Exporting…') });
     setTimeout(() => {
       let result = null, error = '';
       const now = new Date();
@@ -1920,32 +2262,41 @@ function openExport() {
       const n = result.files.length, feats = result.files.reduce((a, f) => a + f.features, 0);
       sheet.body.replaceChildren(
         h('p', { class: n ? 'note' : 'note warn', id: 'export-result' }, n
-          ? `${n} file${n === 1 ? '' : 's'} with ${feats} shape${feats === 1 ? '' : 's'}, saved to your downloads as ${saved}.${n > 1 ? ' Unzip it, then import each file in My Maps.' : ''}`
-          : 'Nothing to export: none of the selected layers has shapes for this kind of export.'),
-        ...[list('Check', result.warnings, true), list('Files', result.files.map((f) => `${f.name}: ${f.features}`), n <= 12), list('Left out', result.skipped, false)].filter(Boolean));
+          ? tx`${n} file${n === 1 ? '' : 's'} with ${feats} shape${feats === 1 ? '' : 's'}, saved to your downloads as ${saved}.${n > 1 ? tx(' Unzip it, then import each file in My Maps.') : ''}`
+          : tx('Nothing to export: none of the selected layers has shapes for this kind of export.')),
+        ...[list(tx('Check'), result.warnings, true), list(tx('Files'), result.files.map((f) => `${f.name}: ${f.features}`), n <= 12), list(tx('Left out'), result.skipped, false)].filter(Boolean));
       sheet.el.querySelector('.sheet-foot').replaceChildren(
-        ...(n ? [h('button', { class: 'btn', onclick: save }, 'Save again')] : []),
-        h('button', { class: 'btn', onclick: draw }, 'Change options'),
-        h('button', { class: 'btn primary', id: 'export-done', onclick: () => sheet.close() }, 'Done'));
+        ...(n ? [h('button', { class: 'btn', onclick: save }, tx('Save again'))] : []),
+        h('button', { class: 'btn', onclick: draw }, tx('Change options')),
+        h('button', { class: 'btn primary', id: 'export-done', onclick: () => sheet.close() }, tx('Done')));
     }, 30);
   };
   draw();
 }
 
+/** Open the app in the other language. The page loads again, so with a project open this is asked first. */
+function switchLanguage(v) {
+  if (v === lang) return;
+  const go = () => { if (chooseLanguage(v)) location.reload(); else openSheet({ title: tx('Settings'), body: h('p', {}, tx('This browser does not keep the choice of language.')) }); };
+  if (!S().project) { go(); return; }
+  const sheet = openSheet({ title: tx('Change the language?'), body: h('p', {}, tx('The page opens again in the other language. Then open the project file again.')),
+    foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, tx('Cancel')), h('button', { class: 'btn primary', id: 'language-go', onclick: go }, LANGUAGES.find((l) => l.key === v).label)] });
+}
 function openSettings() {
   const draw = () => {
     const s = S();
     const set = (key) => (value) => { store.set({ [key]: value }); savePref(key, value); applyLook(); draw(); };
     const body = [
-      seg('Theme', [{ key: 'device', label: 'As the device' }, { key: 'day', label: 'Day' }, { key: 'night', label: 'Night' }], s.theme, set('theme')),
-      seg('Size', [{ key: 'auto', label: 'Auto' }, { key: 'compact', label: 'Compact' }, { key: 'comfort', label: 'Comfort' }, { key: 'large', label: 'Large' }], s.size, set('size')),
-      seg('Movement', [{ key: 'full', label: 'Full' }, { key: 'device', label: 'As the device says' }, { key: 'off', label: 'Off' }], s.motion, set('motion')),
-      h('p', { class: 'note' }, 'Project files are read on this device. Nothing is uploaded; exports are saved to your downloads.'),
-      location.protocol === 'file:' ? h('p', { class: 'muted' }, 'This is the offline copy: one file that runs from disk.')
-        : h('p', {}, h('a', { href: 'mgis2x-offline.html', download: 'mgis2x-offline.html', class: 'btn' }, 'Save an offline copy'), h('span', { class: 'muted' }, '  One file. Double-click it to run with no internet.')),
-      h('p', { class: 'muted', id: 'about' }, `MGIS2X Manager web ${APP_VERSION}. Reads MiniGIS .mgis2x projects. KML for Google My Maps never includes AB lines.`),
+      seg('Språk / Language', LANGUAGES, lang, switchLanguage),
+      seg(tx('Theme'), [{ key: 'device', label: tx('As the device') }, { key: 'day', label: tx('Day') }, { key: 'night', label: tx('Night') }], s.theme, set('theme')),
+      seg(tx('Size'), [{ key: 'auto', label: tx('Auto') }, { key: 'compact', label: tx('Compact') }, { key: 'comfort', label: tx('Comfort') }, { key: 'large', label: tx('Large') }], s.size, set('size')),
+      seg(tx('Movement'), [{ key: 'full', label: tx('Full') }, { key: 'device', label: tx('As the device says') }, { key: 'off', label: tx('Off') }], s.motion, set('motion')),
+      h('p', { class: 'note' }, tx('Project files are read on this device. Nothing is uploaded; exports are saved to your downloads.')),
+      location.protocol === 'file:' ? h('p', { class: 'muted' }, tx('This is the offline copy: one file that runs from disk.'))
+        : h('p', {}, h('a', { href: 'mgis2x-offline.html', download: 'mgis2x-offline.html', class: 'btn' }, tx('Save an offline copy')), h('span', { class: 'muted' }, tx('  One file. Double-click it to run with no internet.'))),
+      h('p', { class: 'muted', id: 'about' }, tx`MGIS2X Manager web ${APP_VERSION}. Reads MiniGIS .mgis2x projects. KML for Google My Maps never includes AB lines.`),
     ];
-    if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: 'Settings', body });
+    if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: tx('Settings'), body });
   };
   let sheet = null;
   draw();
@@ -1987,8 +2338,8 @@ $('#hint-show').addEventListener('click', () => { store.set({ filters: { types: 
 $('#btn-sort').addEventListener('click', () => {
   const s = S();
   const options = SORTS.flatMap((x) => x.key === 'index' ? [{ key: 'index:0', label: x.label }]
-    : [{ key: `${x.key}:0`, label: `${x.label}, ${x.key === 'count' ? 'fewest first' : 'A to Z'}` }, { key: `${x.key}:1`, label: `${x.label}, ${x.key === 'count' ? 'most first' : 'Z to A'}` }]);
-  chooseFrom({ title: 'Sort layers by', options, value: `${s.sort}:${s.desc ? 1 : 0}`, onPick: (k) => {
+    : [{ key: `${x.key}:0`, label: `${x.label}, ${x.key === 'count' ? tx('fewest first') : tx('A to Z')}` }, { key: `${x.key}:1`, label: `${x.label}, ${x.key === 'count' ? tx('most first') : tx('Z to A')}` }]);
+  chooseFrom({ title: tx('Sort layers by'), options, value: `${s.sort}:${s.desc ? 1 : 0}`, onPick: (k) => {
     const [sort, d] = k.split(':');
     store.set({ sort, desc: d === '1' });
     savePref('sort', sort); savePref('desc', d === '1');
@@ -2005,6 +2356,8 @@ $('#sel-all').addEventListener('click', () => {
 });
 $('#sel-export').addEventListener('click', openExport);
 $('#btn-settings').addEventListener('click', openSettings);
+$('#btn-lang').textContent = otherLanguage.short; $('#btn-lang').title = otherLanguage.label; $('#btn-lang').lang = otherLanguage.key; $('#btn-lang').setAttribute('aria-label', otherLanguage.label);
+$('#btn-lang').addEventListener('click', () => switchLanguage(otherLanguage.key));
 $('#btn-pick').addEventListener('click', () => $('#file').click());
 $('#btn-open').addEventListener('click', () => $('#file').click());
 $('#btn-map').addEventListener('click', openOnMap);

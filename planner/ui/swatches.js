@@ -1,6 +1,7 @@
 // A small colour picker: circles of colour in a popup right above (or below) the button that opened it.
 // Resolves with the colour picked, '-' for "no colour of its own", or null when closed without a pick.
 
+import { tx } from '../../mgis2x/i18n.js';
 import { h } from '../../mgis2x/ui/dom.js';
 
 let openOne = null;
@@ -30,8 +31,8 @@ export function pickColour(o) {
       h('div', { class: 'swgrid', role: 'radiogroup', 'aria-label': o.title },
         o.none ? h('button', { class: `swdot none${!cur || cur === '-' ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(!cur || cur === '-'), 'aria-label': o.none, title: o.none, 'data-colour': '-', onclick: () => finish('-') }) : null,
         o.colours.map((c) => dot(c)),
-        o.custom !== false ? h('label', { class: 'swdot custom', title: 'Any colour' }, h('input', { type: 'color', 'aria-label': 'Any colour', value: /^#[0-9a-f]{6}$/i.test(cur) ? cur : '#888888', onchange: (e) => finish(e.target.value) })) : null),
-      o.none ? h('div', { class: 'swnote' }, `The crossed circle: ${o.none.toLowerCase()}.`) : null);
+        o.custom !== false ? h('label', { class: 'swdot custom', title: tx('Any colour') }, h('input', { type: 'color', 'aria-label': tx('Any colour'), value: /^#[0-9a-f]{6}$/i.test(cur) ? cur : '#888888', onchange: (e) => finish(e.target.value) })) : null),
+      o.none ? h('div', { class: 'swnote' }, tx`The crossed circle: ${o.none.toLowerCase()}.`) : null);
     document.body.append(pop);
     function place() {
       const pw = pop.offsetWidth, ph = pop.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;

@@ -6,12 +6,14 @@
 // steps of one blue, light to dark. A value is never shown by colour alone: the legend names every
 // colour and the plot can show the value as its label.
 
+import { tx } from '../mgis2x/i18n.js';
+
 /** Eight colours that stay apart for colour-blind readers when used in this order. */
 export const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 /** One blue, light to dark, for numbers. */
 export const STEPS = ['#b6d5f8', '#6aabf1', '#257de0', '#1757ac', '#0e3d7e'];
 export const OTHER = '#8a8a8a';
-export const CATEGORY_NAMES = { research: 'Research plots', border: 'Border plots', other: 'Other plots' };
+export const CATEGORY_NAMES = { research: tx('Research plots'), border: tx('Border plots'), other: tx('Other plots') };
 
 /** The value a plot is coloured by: source '' (none), 'category', or 'attr:<column>'. '' when it has none. */
 export function valueOf(feature, source) {
@@ -40,7 +42,7 @@ export function colourScale(values, source = '') {
     const n = Array(STEPS.length).fill(0);
     for (const [v, c] of counts) n[step(v)] += c;
     return { kind: 'numbers', colourOf: (v) => (v === '' || !isNumber(v) ? null : STEPS[step(v)]),
-      legend: STEPS.map((colour, i) => ({ colour, label: `${short(min + i * width)} to ${short(min + (i + 1) * width)}`, count: n[i] })) };
+      legend: STEPS.map((colour, i) => ({ colour, label: tx`${short(min + i * width)} to ${short(min + (i + 1) * width)}`, count: n[i] })) };
   }
   const natural = (a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
   let kept = distinct;
@@ -50,9 +52,9 @@ export function colourScale(values, source = '') {
   const colour = new Map(kept.map((v, i) => [v, SERIES[i]]));
   const legend = kept.map((v) => ({ colour: colour.get(v), label: source === 'category' ? CATEGORY_NAMES[v] : v, count: counts.get(v) }));
   const rest = distinct.length - kept.length;
-  if (rest > 0) legend.push({ colour: OTHER, label: `Other (${rest} values)`, count: [...counts].filter(([v]) => !colour.has(v)).reduce((a, [, c]) => a + c, 0) });
+  if (rest > 0) legend.push({ colour: OTHER, label: tx`Other (${rest} values)`, count: [...counts].filter(([v]) => !colour.has(v)).reduce((a, [, c]) => a + c, 0) });
   return { kind: 'categories', colourOf: (v) => (v === '' ? null : colour.get(v) || OTHER), legend };
 }
 
 /** What a colour-by source is called: 'Category', or the column's name. */
-export const sourceName = (source) => (source === 'category' ? 'Kind of plot' : source.startsWith('attr:') ? source.slice(5) : '');
+export const sourceName = (source) => (source === 'category' ? tx('Kind of plot') : source.startsWith('attr:') ? source.slice(5) : '');

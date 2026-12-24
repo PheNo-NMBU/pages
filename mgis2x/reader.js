@@ -1,6 +1,7 @@
 // Read .mgis2x projects in the browser. No server, no MiniGIS program files.
 // Field numbers are those the MiniGIS serialiser reports for its own format.
 
+import { tx } from './i18n.js';
 import { BYTES, FIXED64, VARINT, WireError, doubleAt, fields, hex8, text } from './pbwire.js';
 
 export class ProjectError extends Error {}
@@ -183,7 +184,7 @@ export function readProject(bytes, fileName = '') {
         if (key !== null) folders.set(key, val);
       }
     }
-    if (!mapRange) throw new ProjectError('This is not a MiniGIS project file (.mgis2x).');
+    if (!mapRange) throw new ProjectError(tx('This is not a MiniGIS project file (.mgis2x).'));
     let epsg = null;
     const ranges = [];
     for (const [num, wt, p, q] of fields(buf, mapRange[0], mapRange[1])) {
@@ -210,7 +211,7 @@ export function readProject(bytes, fileName = '') {
     };
     return { name: name || fileName.replace(/\.mgis2x$/i, ''), epsg, layers, features };
   } catch (ex) {
-    if (ex instanceof WireError) throw new ProjectError('This file is damaged or is not a MiniGIS project (.mgis2x).');
+    if (ex instanceof WireError) throw new ProjectError(tx('This file is damaged or is not a MiniGIS project (.mgis2x).'));
     throw ex;
   }
 }

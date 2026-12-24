@@ -1,12 +1,13 @@
 // The workspace: season groups, their fields and styles. Pure functions; each returns a new
 // workspace and never changes the one it was given. Shapes themselves are kept apart (by field id).
 
+import { tx } from '../mgis2x/i18n.js';
 import { assignGroups, layerRole } from '../mgis2x/groups.js';
 
 export const PALETTE = ['#0f766e', '#e65100', '#1565c0', '#c2185b', '#f9a825', '#6a1b9a', '#2e7d32', '#00acc1', '#d84315', '#5d4037', '#9e9d24', '#3949ab'];
 export const TYPE_SWITCHES = [
-  { key: 'plots', label: 'Plots' }, { key: 'lines', label: 'Lines' }, { key: 'ab', label: 'AB lines' },
-  { key: 'points', label: 'Points' }, { key: 'labels', label: 'Labels' },
+  { key: 'plots', label: tx('Plots') }, { key: 'lines', label: tx('Lines') }, { key: 'ab', label: tx('AB lines') },
+  { key: 'points', label: tx('Points') }, { key: 'labels', label: tx('Labels') },
 ];
 export const POINT_SHAPES = ['circle', 'square', 'triangle'];
 export const WORKSPACE_SCHEMA = 'pheno-planner-workspace';
@@ -21,13 +22,13 @@ export function emptyWorkspace() {
 
 /** Line types for lines, AB lines and the outlines of areas. `dash` is in line widths; null is an unbroken line. */
 export const LINE_TYPES = [
-  { key: 'solid', label: 'Solid', dash: null },
-  { key: 'dashed', label: 'Dashed', dash: [4, 3] },
-  { key: 'long', label: 'Long dashes', dash: [8, 4] },
-  { key: 'short', label: 'Short dashes', dash: [2, 2] },
-  { key: 'dotted', label: 'Dotted', dash: [0.1, 2.5], round: true },
-  { key: 'dashdot', label: 'Dash and dot', dash: [5, 2.5, 0.1, 2.5], round: true },
-  { key: 'dashdotdot', label: 'Dash and two dots', dash: [5, 2.5, 0.1, 2.5, 0.1, 2.5], round: true },
+  { key: 'solid', label: tx('Solid'), dash: null },
+  { key: 'dashed', label: tx('Dashed'), dash: [4, 3] },
+  { key: 'long', label: tx('Long dashes'), dash: [8, 4] },
+  { key: 'short', label: tx('Short dashes'), dash: [2, 2] },
+  { key: 'dotted', label: tx('Dotted'), dash: [0.1, 2.5], round: true },
+  { key: 'dashdot', label: tx('Dash and dot'), dash: [5, 2.5, 0.1, 2.5], round: true },
+  { key: 'dashdotdot', label: tx('Dash and two dots'), dash: [5, 2.5, 0.1, 2.5, 0.1, 2.5], round: true },
 ];
 
 /** The line type of a saved value; older files hold true (dashed) or false (solid). */
@@ -79,9 +80,9 @@ export function resetStyle(ws, id) {
 
 /** Looks that come with the app. They hold no colour: a season keeps its own. */
 export const BUILT_IN_PRESETS = [
-  { id: 'builtin:outline', name: 'Outlines only', sub: 'No fill, a thicker outline', patch: { polygon: { fill: false, width: 3 } } },
-  { id: 'builtin:light', name: 'Light', sub: 'Thin lines and a faint fill', patch: { polygon: { fill: true, opacity: 10, width: 1 }, line: { width: 1 }, ab: { width: 1 } } },
-  { id: 'builtin:dotted', name: 'Dotted outlines', sub: 'Dotted plot outlines, AB lines dash and dot', patch: { polygon: { dash: 'dotted' }, ab: { dash: 'dashdot' } } },
+  { id: 'builtin:outline', name: tx('Outlines only'), sub: tx('No fill, a thicker outline'), patch: { polygon: { fill: false, width: 3 } } },
+  { id: 'builtin:light', name: tx('Light'), sub: tx('Thin lines and a faint fill'), patch: { polygon: { fill: true, opacity: 10, width: 1 }, line: { width: 1 }, ab: { width: 1 } } },
+  { id: 'builtin:dotted', name: tx('Dotted outlines'), sub: tx('Dotted plot outlines, AB lines dash and dot'), patch: { polygon: { dash: 'dotted' }, ab: { dash: 'dashdot' } } },
 ];
 
 const cloneStyle = (style) => JSON.parse(JSON.stringify(style));
@@ -142,7 +143,7 @@ export function nextColor(ws) {
 }
 
 const uniqueName = (name, taken) => {
-  const base = (name || '').trim() || 'Season';
+  const base = (name || '').trim() || tx('Season');
   if (!taken.includes(base)) return base;
   let n = 2;
   while (taken.includes(`${base} (${n})`)) n++;
@@ -254,7 +255,7 @@ export function copyField(field, name = field.name, id = newId('f')) {
 export function freeFieldName(ws, groupId, name) {
   const g = ws.groups.find((x) => x.id === groupId), taken = new Set((g?.fields || []).map((f) => ws.fields[f]?.name));
   if (!taken.has(name)) return name;
-  for (let k = 1; ; k++) { const n = `${name} copy${k > 1 ? ` ${k}` : ''}`; if (!taken.has(n)) return n; }
+  for (let k = 1; ; k++) { const n = tx`${name} copy${k > 1 ? ` ${k}` : ''}`; if (!taken.has(n)) return n; }
 }
 
 export function removeField(ws, fieldId) {
@@ -440,9 +441,9 @@ export function fieldFromLayers(name, parsed, sourceName = '') {
 export function summary(ws, images = []) {
   const on = ws.groups.filter((g) => g.visible).length;
   const parts = [];
-  if (ws.groups.length) parts.push(`${on} of ${ws.groups.length} season${ws.groups.length === 1 ? '' : 's'}`);
-  if (images.length) parts.push(`${images.filter((i) => i.visible).length} of ${images.length} image${images.length === 1 ? '' : 's'}`);
-  return parts.join(', ') || 'Nothing added yet';
+  if (ws.groups.length) parts.push(tx`${on} of ${ws.groups.length} season${ws.groups.length === 1 ? '' : 's'}`);
+  if (images.length) parts.push(tx`${images.filter((i) => i.visible).length} of ${images.length} image${images.length === 1 ? '' : 's'}`);
+  return parts.join(', ') || tx('Nothing added yet');
 }
 
 /** The workspace as a file: groups, styles, fields and their shapes. Images are not included. */
@@ -455,9 +456,9 @@ export function serializeWorkspace(ws, shapesById, when = new Date()) {
 /** @returns {{workspace: object, shapes: object}} or throws Error with a plain message */
 export function parseWorkspace(text) {
   let d;
-  try { d = JSON.parse(text); } catch { throw new Error('This is not a workspace file.'); }
-  if (d?.schema !== WORKSPACE_SCHEMA || !d.workspace || !Array.isArray(d.workspace.groups)) throw new Error('This is not a workspace file.');
-  if (d.version !== 1) throw new Error(`This workspace file is from a newer version (${d.version}).`);
+  try { d = JSON.parse(text); } catch { throw new Error(tx('This is not a workspace file.')); }
+  if (d?.schema !== WORKSPACE_SCHEMA || !d.workspace || !Array.isArray(d.workspace.groups)) throw new Error(tx('This is not a workspace file.'));
+  if (d.version !== 1) throw new Error(tx`This workspace file is from a newer version (${d.version}).`);
   const ws = { ...emptyWorkspace(), ...d.workspace };
   for (const g of ws.groups) {
     g.fields = g.fields.filter((f) => ws.fields[f] && (d.shapes?.[f] || ws.fields[f].trial));

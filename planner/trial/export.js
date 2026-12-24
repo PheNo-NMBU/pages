@@ -6,6 +6,7 @@
 // Places without a plot are left out. Plots can be trimmed (inset) on export; the stored trial is
 // not changed by that.
 
+import { tx } from '../../mgis2x/i18n.js';
 import { epsgInfo, utmToLonLat } from '../../mgis2x/utm.js';
 import { kmlChunk, kmlPlacemark, kmlStyle } from '../../mgis2x/kml.js';
 import { safeFileName, timeStamp } from '../../mgis2x/exporter.js';
@@ -14,11 +15,11 @@ import { TrialError } from './design.js';
 import { METHOD, exportPlots, frameOf } from './record.js';
 
 export const FORMATS = [
-  { key: 'geojson_utm', name: 'GeoJSON, UTM metres', help: 'For GIS programs and scripts. Coordinates in the trial\'s UTM zone, which the file names.' },
-  { key: 'geojson_lonlat', name: 'GeoJSON, longitude and latitude', help: 'For web maps and drone software.' },
-  { key: 'kml', name: 'KML', help: 'For Google My Maps and Google Earth.' },
-  { key: 'shp', name: 'Shapefile', help: 'For QGIS, ArcGIS and older programs. Four files; column names are cut to 10 characters.' },
-  { key: 'mgis2x', name: 'Trial file for MiniGIS', help: 'MGIS2X Manager on the PC puts it into a copy of a MiniGIS project, as a plot layer and a line layer. Always the whole plots and all guidance lines. Not tried yet: opening the new project in MiniGIS.' },
+  { key: 'geojson_utm', name: tx('GeoJSON, UTM metres'), help: tx('For GIS programs and scripts. Coordinates in the trial\'s UTM zone, which the file names.') },
+  { key: 'geojson_lonlat', name: tx('GeoJSON, longitude and latitude'), help: tx('For web maps and drone software.') },
+  { key: 'kml', name: 'KML', help: tx('For Google My Maps and Google Earth.') },
+  { key: 'shp', name: 'Shapefile', help: tx('For QGIS, ArcGIS and older programs. Four files; column names are cut to 10 characters.') },
+  { key: 'mgis2x', name: tx('Trial file for MiniGIS'), help: tx('MGIS2X Manager on the PC puts it into a copy of a MiniGIS project, as a plot layer and a line layer. Always the whole plots and all guidance lines. Not tried yet: opening the new project in MiniGIS.') },
 ];
 export const TRIAL_FILE_SCHEMA = 'pheno-trial-file';
 const BUILT_IN = ['||', 'ROW', 'COL', 'DATE', 'TIME', 'ID', 'NAME', 'AREA', 'NUMBER', 'BLOCK'];
@@ -35,7 +36,7 @@ const round = (v, d) => Number(v.toFixed(d));
 
 function lonLat(zone) {
   const info = epsgInfo(zone);
-  if (info?.kind !== 'utm') throw new TrialError('The trial is not in a UTM zone, so it cannot be written as longitude and latitude.');
+  if (info?.kind !== 'utm') throw new TrialError(tx('The trial is not in a UTM zone, so it cannot be written as longitude and latitude.'));
   return ([x, y]) => utmToLonLat(x, y, info.zone, info.south);
 }
 
@@ -65,7 +66,7 @@ export function kml(name, items, zone, colour = '#0f766e', all = false) {
 /** The .prj text (ESRI WKT) of a UTM zone on ETRS89 or WGS 84. */
 export function prjText(zone) {
   const info = epsgInfo(zone);
-  if (info?.kind !== 'utm') throw new TrialError('The trial is not in a UTM zone, so a shapefile cannot name its coordinates.');
+  if (info?.kind !== 'utm') throw new TrialError(tx('The trial is not in a UTM zone, so a shapefile cannot name its coordinates.'));
   const etrs = zone >= 25828 && zone <= 25838;
   const geo = etrs ? 'GEOGCS["GCS_ETRS_1989",DATUM["D_ETRS_1989",SPHEROID["GRS_1980",6378137.0,298.257222101]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]'
     : 'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]';
@@ -194,11 +195,11 @@ export function trialFile(t, trial, design, now = new Date()) {
  */
 export function buildTrialExport(t, trial, o) {
   const formats = (o.formats || []).filter((k) => FORMATS.some((f) => f.key === k));
-  if (!formats.length) throw new TrialError('Choose at least one kind of file.');
+  if (!formats.length) throw new TrialError(tx('Choose at least one kind of file.'));
   const now = o.now || new Date(), zone = t.record.zone, enc = new TextEncoder(), notes = [];
   const { plots, summary, collapsed } = exportPlots(t, o.inset || {});
-  if (!plots.length) throw new TrialError('The trial has no plots to export.');
-  if (collapsed) notes.push(`${collapsed} plot${collapsed === 1 ? '' : 's'} left out: the inset leaves nothing of ${collapsed === 1 ? 'it' : 'them'}.`);
+  if (!plots.length) throw new TrialError(tx('The trial has no plots to export.'));
+  if (collapsed) notes.push(tx`${collapsed} plot${collapsed === 1 ? '' : 's'} left out: the inset leaves nothing of ${collapsed === 1 ? 'it' : 'them'}.`);
   const items = plots.map((f) => ({ kind: 'plot', coords: f.coords, properties: plotProperties(f, trial.id, trial.name) }));
   const frame = o.frame ? [{ kind: 'plot', coords: frameOf(t), properties: { id: `${trial.id}:frame`, trial: trial.name, method: METHOD, category: 'frame', label: trial.name } }] : [];
   const lines = o.lines ? t.lines.map((f, i) => ({ kind: 'line', coords: f.coords, properties: { id: `${trial.id}:line${i + 1}`, trial: trial.name, line_type: t.lineTypes[i], line_number: i + 1 } })) : [];
@@ -215,8 +216,8 @@ export function buildTrialExport(t, trial, o) {
     } else if (key === 'kml') {
       const docs = kml(trial.name, [...frame, ...items], zone, o.colour);
       docs.forEach((d, i) => add(`${stem}${docs.length > 1 ? `_part${i + 1}` : ''}.kml`, d.text));
-      if (docs.length > 1) notes.push(`The KML is in ${docs.length} files to stay under the My Maps limits.`);
-      if (lines.length) notes.push('Guidance lines are not written to KML.');
+      if (docs.length > 1) notes.push(tx`The KML is in ${docs.length} files to stay under the My Maps limits.`);
+      if (lines.length) notes.push(tx('Guidance lines are not written to KML.'));
     } else {
       for (const [what, list] of [['plots', items], ['frame', frame], ['lines', lines]]) {
         if (!list.length) continue;

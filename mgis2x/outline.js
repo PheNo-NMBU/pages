@@ -1,6 +1,8 @@
 // Field outlines: one polygon around all plots of a layer. Computed in the project's
 // own coordinates (metres) before conversion, so a rectangle stays a rectangle on the ground.
 
+import { tx } from './i18n.js';
+
 /** Absolute area of a ring (closed or not). */
 export function polygonArea(pts) {
   const n = pts.length;
@@ -81,6 +83,6 @@ export function fieldOutline(features, method = 'corners', fitRatio = 1.5) {
   if (ring.length < 3) return null;
   const area = polygonArea(ring), ratio = plotArea > 0 ? area / plotArea : null;
   const warning = ratio !== null && ratio > fitRatio
-    ? `outline is ${ratio.toFixed(1)}x the plot area: check for stray plots${method === 'corners' ? ' or use Hull' : ''}` : '';
+    ? tx`outline is ${ratio.toFixed(1)}x the plot area: check for stray plots${method === 'corners' ? tx(' or use Hull') : ''}` : '';
   return { ring, method, plots, area, plotArea, ratio, warning };
 }

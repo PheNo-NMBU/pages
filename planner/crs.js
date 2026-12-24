@@ -2,6 +2,7 @@
 // converted to it. Uses the same projection code as MGIS2X Manager web (../mgis2x/utm.js).
 // Needs the global `ol` (vendor/ol.js).
 
+import { tx } from '../mgis2x/i18n.js';
 import { epsgInfo, lonLatToUtm, utmToLonLat } from '../mgis2x/utm.js';
 
 export const ZONE_CHOICES = [25832, 25833, 25835, 32632, 32633];
@@ -76,4 +77,4 @@ export function transformer(from, to) {
   return ol.proj.getTransform(a, b);
 }
 
-export const zoneName = (epsg) => epsgInfo(epsg)?.name || (epsg ? `EPSG ${epsg}` : 'not set');
+export const zoneName = (epsg) => epsgInfo(epsg)?.name || (epsg ? `EPSG ${epsg}` : tx('not set'));

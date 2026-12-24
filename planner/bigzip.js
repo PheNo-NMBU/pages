@@ -2,6 +2,7 @@
 // small headers between them (stored, no packing; ZIP64, so a picture may be larger than 4 GB). Reading one
 // back gives each entry as a slice of the archive, again without reading it all.
 
+import { tx } from '../mgis2x/i18n.js';
 import { crc32 } from '../mgis2x/zip.js';
 
 const enc = new TextEncoder();
@@ -40,7 +41,7 @@ export async function zipBlob(entries, onProgress = () => {}, when = new Date())
   let offset = 0;
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i], name = enc.encode(e.name), size = e.blob.size;
-    const crc = await blobCrc(e.blob, (n) => onProgress(`Checking ${e.name}: ${Math.round((100 * n) / Math.max(1, size))} % (file ${i + 1} of ${entries.length})`));
+    const crc = await blobCrc(e.blob, (n) => onProgress(tx`Checking ${e.name}: ${Math.round((100 * n) / Math.max(1, size))} % (file ${i + 1} of ${entries.length})`));
     // local header with a ZIP64 field for the sizes
     const [lh, lv] = header(30 + name.length + 20);
     lv.setUint32(0, 0x04034b50, true); u16(lv, [4, 45]); u16(lv, [6, 0x0800]); u16(lv, [8, 0]); u16(lv, [10, time]); u16(lv, [12, date]);
@@ -74,7 +75,7 @@ export async function readZip(file) {
   const tailFrom = Math.max(0, file.size - 65557), tail = new Uint8Array(await file.slice(tailFrom).arrayBuffer()), tv = new DataView(tail.buffer);
   let at = -1;
   for (let i = tail.length - 22; i >= 0; i--) if (tv.getUint32(i, true) === 0x06054b50) { at = i; break; }
-  if (at < 0) throw new Error('This is not a ZIP file.');
+  if (at < 0) throw new Error(tx('This is not a ZIP file.'));
   let count = tv.getUint16(at + 10, true), cdSize = tv.getUint32(at + 12, true), cdAt = tv.getUint32(at + 16, true);
   const num = (v, o) => v.getUint32(o, true) + v.getUint32(o + 4, true) * 0x100000000;
   if (at >= 20 && tv.getUint32(at - 20, true) === 0x07064b50) {

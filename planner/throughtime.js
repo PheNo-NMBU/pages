@@ -4,6 +4,7 @@
 // before it. It is a way of looking only: the list of images and its switches are left as they are.
 // Pure: no DOM, no storage.
 
+import { tx } from '../mgis2x/i18n.js';
 import { parseOrthoName } from './orthonames.js';
 
 /** The flight date of an orthomosaic: the date at the start of its name, or '' when there is none. */
@@ -47,7 +48,7 @@ export function passSpan(images, today = new Date()) {
   return { from: iso(from), to: iso(today) };
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS = [tx('Jan'), tx('Feb'), tx('Mar'), tx('Apr'), tx('May'), tx('Jun'), tx('Jul'), tx('Aug'), tx('Sep'), tx('Oct'), tx('Nov'), tx('Dec')];
 /** '14 Jun 2026' */
 export const dayName = (date) => `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`;
 
@@ -56,7 +57,7 @@ export function stopText(stops, i) {
   const s = stops[i];
   if (!s) return '';
   const parts = [dayName(s.date)], n = s.orthoIds.length, p = passAt(stops, i);
-  if (n) parts.push(`${n} orthomosaic${n === 1 ? '' : 's'}`);
-  if (p) parts.push(p.date === s.date ? `Sentinel-2${p.cloud == null ? '' : `, ${Math.round(p.cloud)} % cloud`}` : `Sentinel-2 of ${dayName(p.date)}`);
+  if (n) parts.push(tx`${n} orthomosaic${n === 1 ? '' : 's'}`);
+  if (p) parts.push(p.date === s.date ? tx`Sentinel-2${p.cloud == null ? '' : tx`, ${Math.round(p.cloud)} % cloud`}` : tx`Sentinel-2 of ${dayName(p.date)}`);
   return parts.join(' · ');
 }

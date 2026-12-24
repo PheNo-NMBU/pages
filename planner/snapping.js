@@ -2,17 +2,19 @@
 // the extension of a line, the foot of a right angle, and the direction parallel or square to a line nearby.
 // Pure: no DOM, no map. Coordinates are metres in one system.
 
+import { tx } from '../mgis2x/i18n.js';
+
 export const SNAP_KINDS = [
-  { key: 'ends', label: 'Ends and corners', sub: 'The end of a line, the corner of a plot or an area' },
-  { key: 'cross', label: 'Crossings', sub: 'Where two lines or edges cross' },
-  { key: 'mids', label: 'Midpoints', sub: 'The middle of an edge or a line piece' },
-  { key: 'edges', label: 'Edges and lines', sub: 'The nearest point on a line or an edge' },
-  { key: 'extend', label: 'Extensions', sub: 'Straight on past the end of a line' },
-  { key: 'right', label: 'Right angle', sub: 'Square onto a line, and square to a line nearby while drawing' },
-  { key: 'parallel', label: 'Parallel', sub: 'The same direction as a line nearby while drawing' },
+  { key: 'ends', label: tx('Ends and corners'), sub: tx('The end of a line, the corner of a plot or an area') },
+  { key: 'cross', label: tx('Crossings'), sub: tx('Where two lines or edges cross') },
+  { key: 'mids', label: tx('Midpoints'), sub: tx('The middle of an edge or a line piece') },
+  { key: 'edges', label: tx('Edges and lines'), sub: tx('The nearest point on a line or an edge') },
+  { key: 'extend', label: tx('Extensions'), sub: tx('Straight on past the end of a line') },
+  { key: 'right', label: tx('Right angle'), sub: tx('Square onto a line, and square to a line nearby while drawing') },
+  { key: 'parallel', label: tx('Parallel'), sub: tx('The same direction as a line nearby while drawing') },
 ];
 export const SNAP_DEFAULT = { on: true, ends: true, cross: true, mids: true, edges: true, extend: true, right: true, parallel: true };
-export const SNAP_NAMES = { end: 'end or corner', cross: 'crossing', mid: 'midpoint', edge: 'on the line', extend: 'extension', foot: 'right angle', parallel: 'parallel', square: 'right angle' };
+export const SNAP_NAMES = { end: tx('end or corner'), cross: tx('crossing'), mid: tx('midpoint'), edge: tx('on the line'), extend: tx('extension'), foot: tx('right angle'), parallel: tx('parallel'), square: tx('right angle') };
 const ANGLE = 3 * Math.PI / 180;       // how near a direction must be to be taken for parallel or square
 const EXTEND_MIN = 60;                 // metres a line is extended at least, and
 const EXTEND_FACTOR = 3;               // at most this many times its own length past each end

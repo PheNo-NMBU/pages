@@ -1,6 +1,8 @@
 // Tractors kept in the workspace (ws.tractors), so everyone who shares it has the same list: a name, the working
 // width and sections of what it pulls, and the way it needs between plot rows (its track, or empty). Pure.
 
+import { tx } from '../mgis2x/i18n.js';
+
 const num = (v) => { const n = Number(String(v ?? '').trim().replace(',', '.')); return Number.isFinite(n) ? n : NaN; };
 
 /** A clean list: each with a name and a working width above 0; sections a whole number from 1; way 0 or more, or null. */
@@ -22,9 +24,9 @@ export function tractorForm(t) {
 
 /** Problems with a row being typed, as text, or ''. */
 export function tractorProblem(t, others = []) {
-  if (!String(t.name ?? '').trim()) return 'Give the tractor a name.';
-  if (!(num(t.width) > 0)) return 'The working width is a number of metres above 0.';
-  if (String(t.way ?? '').trim() && !(num(t.way) >= 0)) return 'The way is a number of metres, or empty.';
-  if (others.some((o) => o.name.toLowerCase() === String(t.name).trim().toLowerCase())) return 'There is a tractor of that name already.';
+  if (!String(t.name ?? '').trim()) return tx('Give the tractor a name.');
+  if (!(num(t.width) > 0)) return tx('The working width is a number of metres above 0.');
+  if (String(t.way ?? '').trim() && !(num(t.way) >= 0)) return tx('The way is a number of metres, or empty.');
+  if (others.some((o) => o.name.toLowerCase() === String(t.name).trim().toLowerCase())) return tx('There is a tractor of that name already.');
   return '';
 }

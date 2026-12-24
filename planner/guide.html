@@ -18,6 +18,7 @@
   .top { display: flex; gap: 12px; align-items: center; margin-bottom: 18px; }
   .open { display: inline-block; padding: 9px 16px; border-radius: 10px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
   @media (prefers-color-scheme: dark) { .open { color: #06211d; } }
+  .lang { margin-left: auto; }
   nav ol { columns: 2; column-gap: 28px; padding-left: 1.3em; } @media (max-width: 520px) { nav ol { columns: 1; } }
   b.ui { font-weight: 600; white-space: nowrap; }
   figure { margin: 1em 0; } figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
@@ -31,10 +32,10 @@
 </style>
 </head>
 <body>
-<div class="top"><img src="icon.svg" alt="" width="40" height="40"><a class="open" href="./">Open the planner</a></div>
+<div class="top"><img src="icon.svg" alt="" width="40" height="40"><a class="open" href="./">Open the planner</a><a class="lang" id="other-language" href="guide.nb.html" lang="nb" hreflang="nb">Norsk</a></div>
 <h1>Field Trial Planner: a short guide for MiniGIS users</h1>
 <p class="lead">The planner does what you did in MiniGIS before sowing: draw a trial, put it in the right place in the field, and make the files for the tractor or the plot seeder. It runs in a web browser on a PC, a tablet or a phone. Your files stay on your own device.</p>
-<p>This guide follows one trial from plan to field. It was brought up to date for version 0.34. In the planner, the <b class="ui">?</b> button in the top bar opens this guide.</p>
+<p>This guide follows one trial from plan to field. In the planner, the <b class="ui">?</b> button in the top bar opens this guide. The <b class="ui">NO</b> button beside it changes the planner to Norwegian; the choice is also under <b class="ui">Settings</b>, <b class="ui">Språk / Language</b>, and goes along with your preferences in the backup.</p>
 
 <nav aria-label="Contents">
 <ol>
@@ -63,7 +64,7 @@
 <tr><td>Saved patterns</td><td><b>Starter designs</b> and your own saved designs.</td></tr>
 <tr><td>Machine tab</td><td>The <b>Machine</b> part of the builder: working width and sections.</td></tr>
 <tr><td>Maintenance ways</td><td><b>Maintenance lines</b> in the builder.</td></tr>
-<tr><td>Typing a position and angle for the experiment</td><td><b class="ui">Move and turn… (or Move on the bar of the selected trial)</b>, or drag and turn the trial on the map.</td></tr>
+<tr><td>Typing a position and angle for the experiment</td><td><b class="ui">Move and turn…</b> (or <b class="ui">Move</b> on the bar of the selected trial), or drag and turn the trial on the map.</td></tr>
 <tr><td>Placing against AB lines</td><td><b>Guide lines</b> and <b class="ui">Along one line…</b>. Lines from a Trimble display can be read in.</td></tr>
 <tr><td>Import of a plan or seeder file</td><td><b>Plot data</b> in the builder: paste from a spreadsheet, or pick a FielDHub, Schlingmann, Haldrup, piaf or WINTERSTEIGER file.</td></tr>
 <tr><td>Export to WINTERSTEIGER or Trimble</td><td><b class="ui">Export…</b> or <b class="ui">Files for a machine…</b> in the trial's menu.</td></tr>
@@ -109,7 +110,7 @@
 <p>The imported field keeps its shapes. It is only switched off in the list, so you can switch it on again to compare. Undo takes the trial away. The plots must be rectangles in straight rows and columns; when one is not, you are told which. A place without a plot stays a place without a plot. Guidance lines the builder does not know stay in the imported field.</p>
 
 <h2 id="place">4. Put it in the right place</h2>
-<p>Open <b class="ui">Move and turn… (or Move on the bar of the selected trial)</b> in the trial's menu. A frame appears around the trial.</p>
+<p>Open <b class="ui">Move and turn…</b> (or <b class="ui">Move</b> on the bar of the selected trial) in the trial's menu. A frame appears around the trial.</p>
 <ul>
   <li><b>Move:</b> drag inside the frame.</li>
   <li><b>Turn:</b> drag a corner. The trial turns around the marked corner (the filled dot), like a gate on its hinge.</li>
@@ -118,7 +119,7 @@
   <li><b>Keyboard:</b> arrow keys move 1 m, comma and full stop turn 1°. Hold Alt for small steps and Shift for big ones.</li>
   <li><b>Regret:</b> <b class="ui">Undo</b>, <b class="ui">Redo</b> and <b class="ui">Cancel changes</b> are in the same sheet. <b class="ui">History…</b> keeps every version.</li>
 </ul>
-<figure><img src="guide/move.png" width="1366" height="800" loading="lazy" alt="A trial on the map with a frame and four corner dots, and the position sheet with east, north, bearing and turn buttons."><figcaption>Drag inside the frame to move, drag a corner to turn around the filled dot.</figcaption></figure>
+<figure><img src="guide/move.png" width="1366" height="800" loading="lazy" alt="A trial on the map with a frame and four corner dots, and the position sheet with arrows, a dial and the step to move and turn by."><figcaption>Drag inside the frame to move, drag a corner to turn around the filled dot.</figcaption></figure>
 
 <p><b>Along a line.</b> This is usually the quickest way to get a trial straight.</p>
 <ol>
@@ -133,7 +134,7 @@
 <p>Three more helpers are in the trial's menu:</p>
 <ul>
   <li><b class="ui">Fill the field…</b> makes the trial as large as fits inside the field outline, with a headland left free. First tap a boundary on the map and choose <b class="ui">Use as the field outline</b>.</li>
-  <li><b class="ui">Check against the machine?…</b> checks plot widths, ways and headlands against your machine. It gives advice and stops nothing.</li>
+  <li><b class="ui">Check against the machine…</b> checks plot widths, ways and headlands against your machine. It gives advice and stops nothing.</li>
   <li>When the trial is right, mark it as <b>final</b> in the position sheet. It then cannot be moved by accident.</li>
 </ul>
 
@@ -156,7 +157,7 @@
 <p><b class="ui">Labels and plot kinds…</b> in the trial's menu lets you tap a plot on the map to change its label, make it a border plot, or take it out. <b class="ui">Outer plots are border plots</b> does the whole edge in one step.</p>
 <p>To see varieties or treatments as colours, open the season's menu, choose <b class="ui">Colours and labels…</b> and colour by a column. A legend appears on the map.</p>
 <p>The same sheet sets the line type (solid, dashed, dotted and more) and the width of plot outlines, lines and AB lines. AB lines get a colour apart from the plots of their season by themselves; turn that off to choose one. <b class="ui">Use these line types and widths in every season</b> gives all seasons the same. <b class="ui">Reset to default</b> brings back the look of a new season and keeps its colour. <b class="ui">Presets…</b> saves the look under a name and applies it to another season; saved presets are part of the workspace, so they go along in its backup and in a shared folder. A colour is picked from a small set of coloured circles that opens right above its button; the last circle opens the full colour chooser.</p>
-<figure><img src="guide/labels.png" width="1366" height="800" loading="lazy" alt="The labels sheet: 22 research plots, 24 border plots, 1 other and 1 place without a plot; border plots are hatched on the map."><figcaption>Border plots are drawn with lines across.</figcaption></figure>
+<figure><img src="guide/labels.png" width="1366" height="800" loading="lazy" alt="The labels sheet: 40 research plots and 32 border plots; border plots are hatched on the map."><figcaption>Border plots are drawn with lines across.</figcaption></figure>
 
 <h2 id="copy">6. Next year: copy to a new season</h2>
 <p>Open the trial's menu and choose <b class="ui">Copy to a season…</b>. Pick a season or make a new one. The copy lies in the same place, with the same design and plot data, and can be moved and changed on its own. The planner offers a name with the new year: <i>Oats 2026</i> becomes <i>Oats 2027</i>.</p>
@@ -179,6 +180,7 @@
 </table>
 </div>
 <p>You can trim each plot on every side, for example 0.25 m, to keep clear of the edges. The frame around the trial and the guidance lines can come along.</p>
+<p>The files are the same whichever language you use. Names that machines and MiniGIS read, such as <code>Alley</code> and <code>Way</code>, are in English in both.</p>
 <figure><img src="guide/machine-files.png" width="1366" height="800" loading="lazy" alt="The sheet for machine files with Trimble display chosen, fields for client, farm, field and work, and options for the TMX-2050."><figcaption>Files for a Trimble display, with the options for a TMX-2050.</figcaption></figure>
 
 <p><b>Back into MiniGIS.</b></p>
@@ -195,8 +197,8 @@
 <p><b>Set out with GPS.</b> Open the planner on a phone in the field and choose <b class="ui">Set out with GPS…</b> in the trial's menu. It tells you how far to walk and in which direction, to a corner of the trial or to the nearest plot corner. It also says how good the position is. A phone alone is several metres off: fine for finding the field, not for plot corners. For plot corners the phone needs a receiver with RTK correction.</p>
 <p><b>Check after sowing.</b> When the plants are up, fly the drone, add the picture, and choose <b class="ui">Compare with a drone picture…</b>. The planner measures the green in every planned plot, names thin plots, and tells you if the sown plots lie a little beside the plan. If they do, <b class="ui">Move the trial onto the sown plots</b> slides the plan onto what was really sown, so later drone flights measure the right ground. The trial is slid, not turned, and undo brings it back.</p>
 <div class="pair">
-<figure class="phone"><img src="guide/set-out.png" width="390" height="800" loading="lazy" alt="Phone screen: 19.4 m to go towards north-east to the corner of plot 8, with a warning that the position is good to about 4.6 m."><figcaption>Walking to a plot corner.</figcaption></figure>
-<figure class="phone"><img src="guide/after-sowing.png" width="390" height="800" loading="lazy" alt="Phone screen: green cover per plot, one thin plot named, and a note that the sown plots lie 0.29 m east of the plan."><figcaption>The check after sowing.</figcaption></figure>
+<figure class="phone"><img src="guide/set-out.png" width="390" height="800" loading="lazy" alt="Phone screen: 15.0 m to go towards north-east to the corner of plot 1, with a warning that the position is good to about 4.6 m."><figcaption>Walking to a plot corner.</figcaption></figure>
+<figure class="phone"><img src="guide/after-sowing.png" width="390" height="800" loading="lazy" alt="Phone screen: green cover per plot, one thin plot named, and a note that the sown plots lie 0.30 m north of the plan."><figcaption>The check after sowing.</figcaption></figure>
 </div>
 <p>After one visit with a connection the planner also opens without one. The background map needs the internet, your own layers and images do not.</p>
 <h3 id="satellite">Satellite pictures and what the map sources see</h3>
@@ -255,5 +257,6 @@
 <p>And once more: the planner keeps your seasons in the browser on this device. Clearing the browser's site data removes them. Use <b class="ui">Add</b>, <b class="ui">Save a workspace file</b> now and then to keep a copy.</p>
 
 <footer>Field Trial Planner, part of the PheNo tools. The longer list of what the planner does, and what was and was not checked, is in the <a href="https://github.com/pheno-nmbu/pages/blob/main/planner/README.md">README</a>.</footer>
+<script data-start>document.getElementById('other-language').addEventListener('click', (e) => { e.currentTarget.href = 'guide.nb.html' + location.hash; });</script>
 </body>
 </html>

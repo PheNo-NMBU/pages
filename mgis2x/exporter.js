@@ -1,13 +1,14 @@
 // Build export files from selected layers. Pure: returns file contents, writes nothing.
 
+import { tx } from './i18n.js';
 import { kmlChunk, kmlPlacemark, kmlStyle } from './kml.js';
 import { fieldOutline } from './outline.js';
 import { toLonLat } from './utm.js';
 
 export const EXPORT_MODES = [
-  { key: 'plots', label: 'Plots', help: 'One KML per field with every plot. Each file becomes one My Maps layer.' },
-  { key: 'outlines', label: 'Field outlines', help: 'One KML with one polygon per field, named after its layer.' },
-  { key: 'geojson', label: 'GeoJSON', help: 'One GeoJSON file per layer (WGS 84), any layer type.' },
+  { key: 'plots', label: tx('Plots'), help: tx('One KML per field with every plot. Each file becomes one My Maps layer.') },
+  { key: 'outlines', label: tx('Field outlines'), help: tx('One KML with one polygon per field, named after its layer.') },
+  { key: 'geojson', label: 'GeoJSON', help: tx('One GeoJSON file per layer (WGS 84), any layer type.') },
 ];
 export const MY_MAPS_LAYER_LIMIT = 10;
 const PLOT_COLOUR = '#1565C0', OUTLINE_COLOUR = '#E65100';
@@ -49,17 +50,17 @@ export function exportPlan(layers, mode) {
   if (mode === 'geojson') {
     const n = layers.filter((l) => l.count && ['polygon', 'polyline', 'point'].includes(l.type)).length;
     const rest = layers.length - n;
-    return `${n} GeoJSON file${n === 1 ? '' : 's'}, one per layer.` + (rest ? ` ${rest} label or empty layer${rest === 1 ? '' : 's'} left out.` : '');
+    return tx`${n} GeoJSON file${n === 1 ? '' : 's'}, one per layer.` + (rest ? tx` ${rest} label or empty layer${rest === 1 ? '' : 's'} left out.` : '');
   }
   const polys = layers.filter((l) => l.type === 'polygon').length;
   const lines = layers.filter((l) => l.type === 'polyline').length;
   const other = layers.length - polys - lines;
   let s = mode === 'plots'
-    ? `${polys} KML file${polys === 1 ? '' : 's'}, one per field, with every plot.`
-    : `1 KML file with ${polys} field outline${polys === 1 ? '' : 's'}.`;
-  if (lines) s += ` ${lines} line layer${lines === 1 ? '' : 's'} left out: AB lines never go to KML.`;
-  if (other) s += ` ${other} point or other layer${other === 1 ? '' : 's'} left out.`;
-  if (mode === 'plots' && polys > MY_MAPS_LAYER_LIMIT) s += ` My Maps allows about ${MY_MAPS_LAYER_LIMIT} layers per map.`;
+    ? tx`${polys} KML file${polys === 1 ? '' : 's'}, one per field, with every plot.`
+    : tx`1 KML file with ${polys} field outline${polys === 1 ? '' : 's'}.`;
+  if (lines) s += tx` ${lines} line layer${lines === 1 ? '' : 's'} left out: AB lines never go to KML.`;
+  if (other) s += tx` ${other} point or other layer${other === 1 ? '' : 's'} left out.`;
+  if (mode === 'plots' && polys > MY_MAPS_LAYER_LIMIT) s += tx` My Maps allows about ${MY_MAPS_LAYER_LIMIT} layers per map.`;
   return s;
 }
 
@@ -72,7 +73,7 @@ export function exportPlan(layers, mode) {
 export function buildExport(project, layers, opts) {
   const { mode, epsg, method = 'corners', nameFrom = 'label', attrs = true, stamp = true, now = new Date() } = opts;
   const conv = toLonLat(epsg);
-  if (!conv) throw new Error('Choose the coordinate system of this project first.');
+  if (!conv) throw new Error(tx('Choose the coordinate system of this project first.'));
   const tail = stamp ? `_${timeStamp(now)}` : '';
   const projectName = safeFileName(project.name || 'project');
   const used = new Set();
@@ -81,7 +82,7 @@ export function buildExport(project, layers, opts) {
 
   if (mode === 'geojson') {
     for (const l of layers) {
-      if (!['polygon', 'polyline', 'point'].includes(l.type)) { out.skipped.push(`${l.name}: ${l.type} layer`); continue; }
+      if (!['polygon', 'polyline', 'point'].includes(l.type)) { out.skipped.push(tx`${l.name}: ${l.type} layer`); continue; }
       const feats = [];
       for (const f of project.features(l.index)) {
         const c = ll(f.coords);
@@ -93,10 +94,10 @@ export function buildExport(project, layers, opts) {
         else if (l.type === 'point' && c.length) geometry = { type: 'Point', coordinates: c[0] };
         if (geometry) feats.push({ type: 'Feature', geometry, properties: { ...f.attrs, _label: f.label } });
       }
-      if (!feats.length) { out.skipped.push(`${l.name}: nothing to draw`); continue; }
+      if (!feats.length) { out.skipped.push(tx`${l.name}: nothing to draw`); continue; }
       const text = JSON.stringify({ type: 'FeatureCollection', name: l.name, features: feats });
       out.files.push({ name: uniqueName(`${projectName}_${safeFileName(l.name)}${tail}`, '.geojson', used), text, features: feats.length });
-      out.done.push(`${l.name}: ${feats.length} objects`);
+      out.done.push(tx`${l.name}: ${feats.length} objects`);
     }
     return out;
   }
@@ -104,7 +105,7 @@ export function buildExport(project, layers, opts) {
   const polys = [];
   for (const l of layers) {
     if (l.type === 'polygon') polys.push(l);
-    else out.skipped.push(`${l.name}: ${l.type === 'polyline' ? 'line layer, AB lines never go to KML' : `${l.type} layer, only polygons go to My Maps`}`);
+    else out.skipped.push(`${l.name}: ${l.type === 'polyline' ? tx('line layer, AB lines never go to KML') : tx`${l.type} layer, only polygons go to My Maps`}`);
   }
 
   if (mode === 'plots') {
@@ -118,16 +119,16 @@ export function buildExport(project, layers, opts) {
         const data = attrs ? { ...f.attrs, layer: l.name, ...(l.group ? { field: l.group } : {}) } : null;
         pms.push(kmlPlacemark(plotName(f, i, l, nameFrom), ll(f.coords), 'plot', { description: f.label, data }));
       }
-      if (!pms.length) { out.skipped.push(`${l.name}: no plots to draw`); continue; }
+      if (!pms.length) { out.skipped.push(tx`${l.name}: no plots to draw`); continue; }
       const docs = kmlChunk(pms, l.name, styles);
       const stem = `${projectName}_${safeFileName(l.name)}${tail}`;
       docs.forEach((d, k) => out.files.push({
         name: uniqueName(stem + (docs.length > 1 ? `_part${k + 1}` : ''), '.kml', used), text: d.text, features: d.count,
       }));
-      out.done.push(`${l.name}: ${pms.length} plots`);
-      if (docs.length > 1) out.warnings.push(`${l.name}: split into ${docs.length} files to stay under the My Maps limits`);
+      out.done.push(tx`${l.name}: ${pms.length} plots`);
+      if (docs.length > 1) out.warnings.push(tx`${l.name}: split into ${docs.length} files to stay under the My Maps limits`);
     }
-    if (out.files.length > MY_MAPS_LAYER_LIMIT) out.warnings.push(`${out.files.length} files: My Maps allows about ${MY_MAPS_LAYER_LIMIT} layers per map`);
+    if (out.files.length > MY_MAPS_LAYER_LIMIT) out.warnings.push(tx`${out.files.length} files: My Maps allows about ${MY_MAPS_LAYER_LIMIT} layers per map`);
     return out;
   }
 
@@ -136,11 +137,11 @@ export function buildExport(project, layers, opts) {
   const pms = [];
   for (const l of polys) {
     const o = fieldOutline(project.features(l.index), method);
-    if (!o) { out.skipped.push(`${l.name}: no plots to draw`); continue; }
+    if (!o) { out.skipped.push(tx`${l.name}: no plots to draw`); continue; }
     const data = { plots: o.plots, area_ha: Math.round(o.area / 10000 * 10000) / 10000, method: o.method, project: project.name,
       ...(l.group ? { field: l.group } : {}), ...(o.ratio !== null ? { outline_to_plot_area: Math.round(o.ratio * 100) / 100 } : {}) };
     pms.push(kmlPlacemark(l.name, ll(o.ring), 'outline', { data }));
-    out.done.push(`${l.name}: ${o.plots} plots, ${(o.area / 10000).toFixed(2)} ha`);
+    out.done.push(tx`${l.name}: ${o.plots} plots, ${(o.area / 10000).toFixed(2)} ha`);
     if (o.warning) out.warnings.push(`${l.name}: ${o.warning}`);
   }
   if (pms.length) {

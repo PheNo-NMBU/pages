@@ -8,6 +8,8 @@
 // Shapes are the planner's plain features: {coords: [[x, y], ...], label, attrs}; a plot's
 // coords are its four corners (top-left, top-right, bottom-right, bottom-left), not closed.
 
+import { tx } from '../../mgis2x/i18n.js';
+
 export class TrialError extends Error {}
 
 export const DESIGN_SCHEMA = 'trial-design';
@@ -65,7 +67,7 @@ export function normalizePattern(d = {}) {
 export function expandValues(pat, n) {
   const seq = [];
   for (const cv of pat.counts_and_values) for (let i = 0; i < Math.max(0, cv.count); i++) seq.push(Number(cv.value));
-  if (!seq.length) throw new TrialError(`Pattern "${pat.name}" has no values.`);
+  if (!seq.length) throw new TrialError(tx`Pattern "${pat.name}" has no values.`);
   return Array.from({ length: n }, (_, i) => seq[i % seq.length]);
 }
 
@@ -78,18 +80,18 @@ const fmt = (v) => String(Number(Number(v).toPrecision(6)));
  */
 export function valuesFromText(text, name = '') {
   const parts = String(text ?? '').replace(/;/g, ' ').split(/\s+/).filter(Boolean);
-  if (!parts.length) throw new TrialError('Type a size in metres.');
+  if (!parts.length) throw new TrialError(tx('Type a size in metres.'));
   const pairs = [];
   for (const part of parts) {
     let count = '1', value = part;
     const low = part.toLowerCase(), i = low.indexOf('x');
     if (i >= 0) { count = low.slice(0, i); value = low.slice(i + 1); }
-    if (!/^[+-]?\d+$/.test(count)) throw new TrialError(`"${part}": write a repeat as 3x1.5.`);
+    if (!/^[+-]?\d+$/.test(count)) throw new TrialError(tx`"${part}": write a repeat as 3x1.5.`);
     const n = Number(count);
-    if (n < 1) throw new TrialError(`"${part}": the count must be at least 1.`);
+    if (n < 1) throw new TrialError(tx`"${part}": the count must be at least 1.`);
     const v = /^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(value) ? Number(value.replace(',', '.')) : NaN;
-    if (!Number.isFinite(v)) throw new TrialError(`"${part}" is not a number.`);
-    if (v < 0) throw new TrialError(`"${part}": sizes cannot be negative.`);
+    if (!Number.isFinite(v)) throw new TrialError(tx`"${part}" is not a number.`);
+    if (v < 0) throw new TrialError(tx`"${part}": sizes cannot be negative.`);
     pairs.push({ count: n, value: v, active: true });
   }
   if (pairs.length === 1 && pairs[0].count === 1) return pairs[0].value;
@@ -107,7 +109,7 @@ export const machineOf = (p) => (p.use_machine_pattern ? p.machine_pattern : nul
 
 /** Plot width a machine dictates: working width / sections, 2 decimals. */
 export function requiredPlotWidth(machine) {
-  if (machine.section_count < 1) throw new TrialError('The section count must be at least 1.');
+  if (machine.section_count < 1) throw new TrialError(tx('The section count must be at least 1.'));
   return Math.round((machine.working_width / machine.section_count) * 100) / 100;
 }
 
@@ -122,34 +124,34 @@ export function machineWidthMismatch(p) {
 /** Problems that stop a build, as messages for the user. Empty = fine. */
 export function validate(p) {
   const out = [];
-  const rng = (label, v, lo, hi) => { if (!(lo <= v && v <= hi)) out.push(`${label} must be between ${fmt(lo)} and ${fmt(hi)}.`); };
+  const rng = (label, v, lo, hi) => { if (!(lo <= v && v <= hi)) out.push(tx`${label} must be between ${fmt(lo)} and ${fmt(hi)}.`); };
   const adv = p.advanced_mode;
-  rng('Rows', p.rows, 1, LIMITS.rows);
-  rng('Columns', p.cols, 1, LIMITS.cols);
-  if (!(adv && p.use_parcel_width_pattern)) rng('Plot width', p.parcel_width, LIMITS.minPlot, LIMITS.maxPlot);
-  if (!(adv && p.use_parcel_length_pattern)) rng('Plot length', p.parcel_length, LIMITS.minPlot, LIMITS.maxPlot);
-  if (!p.use_way_width_pattern) rng('Way between rows', p.way_width, 0, LIMITS.maxGap);
-  if (adv && !p.use_base_width_pattern) rng('Path between columns', p.base_width, 0, LIMITS.maxGap);
+  rng(tx('Rows'), p.rows, 1, LIMITS.rows);
+  rng(tx('Columns'), p.cols, 1, LIMITS.cols);
+  if (!(adv && p.use_parcel_width_pattern)) rng(tx('Plot width'), p.parcel_width, LIMITS.minPlot, LIMITS.maxPlot);
+  if (!(adv && p.use_parcel_length_pattern)) rng(tx('Plot length'), p.parcel_length, LIMITS.minPlot, LIMITS.maxPlot);
+  if (!p.use_way_width_pattern) rng(tx('Way between rows'), p.way_width, 0, LIMITS.maxGap);
+  if (adv && !p.use_base_width_pattern) rng(tx('Path between columns'), p.base_width, 0, LIMITS.maxGap);
   for (const [used, pat, label] of [
-    [adv && p.use_parcel_width_pattern, p.parcel_width_pattern, 'plot width'], [adv && p.use_parcel_length_pattern, p.parcel_length_pattern, 'plot length'],
+    [adv && p.use_parcel_width_pattern, p.parcel_width_pattern, tx('plot width')], [adv && p.use_parcel_length_pattern, p.parcel_length_pattern, tx('plot length')],
     [p.use_way_width_pattern, p.way_width_pattern, 'way'], [adv && p.use_base_width_pattern, p.base_width_pattern, 'path']]) {
     if (!used) continue;
-    if (!pat) out.push(`Give a ${label} sequence.`);
-    else if (!pat.counts_and_values.some((cv) => cv.count > 0)) out.push(`The ${label} sequence "${pat.name}" has no values.`);
+    if (!pat) out.push(tx`Give a ${label} sequence.`);
+    else if (!pat.counts_and_values.some((cv) => cv.count > 0)) out.push(tx`The ${label} sequence "${pat.name}" has no values.`);
   }
   if (p.irrigation_experiment) {
-    rng('Run-in', p.irrigation_pre_bed_start, 0, LIMITS.maxGap);
-    rng('Run-out', p.irrigation_pre_bed_end, 0, LIMITS.maxGap);
-    rng('Lane distance', p.irrigation_distance_to_swath, 0, LIMITS.maxGap);
+    rng(tx('Run-in'), p.irrigation_pre_bed_start, 0, LIMITS.maxGap);
+    rng(tx('Run-out'), p.irrigation_pre_bed_end, 0, LIMITS.maxGap);
+    rng(tx('Lane distance'), p.irrigation_distance_to_swath, 0, LIMITS.maxGap);
   }
   if (p.use_machine_pattern) {
-    if (!p.machine_pattern) out.push('Give a machine.');
+    if (!p.machine_pattern) out.push(tx('Give a machine.'));
     else {
-      rng('Machine width', p.machine_pattern.working_width, 0.01, LIMITS.maxMachineWidth);
-      rng('Sections', p.machine_pattern.section_count, 1, LIMITS.maxSections);
+      rng(tx('Machine width'), p.machine_pattern.working_width, 0.01, LIMITS.maxMachineWidth);
+      rng(tx('Sections'), p.machine_pattern.section_count, 1, LIMITS.maxSections);
     }
   }
-  if (p.maintenance_ways) rng('Distance to plots', p.maintenance_ways_distance_to_parcels, 0, LIMITS.maxGap);
+  if (p.maintenance_ways) rng(tx('Distance to plots'), p.maintenance_ways_distance_to_parcels, 0, LIMITS.maxGap);
   return out;
 }
 
@@ -164,20 +166,20 @@ export function dimensions(p, overrides = {}) {
     if (given && given.length) {
       const vals = given.map(Number);
       if (spare && vals.length === n - 1) vals.push(vals[0]);
-      if (vals.length < n) throw new TrialError(`${label}: ${vals.length} values given, ${n} needed.`);
+      if (vals.length < n) throw new TrialError(tx`${label}: ${vals.length} values given, ${n} needed.`);
       return vals.slice(0, n);
     }
     if (usePattern) {
-      if (!pat) throw new TrialError(`Give a ${label.toLowerCase()} sequence.`);
+      if (!pat) throw new TrialError(tx`Give a ${label.toLowerCase()} sequence.`);
       return expandValues(pat, n);
     }
     return Array(n).fill(Number(fixed));
   };
   return {
-    parcel_widths: resolve(overrides.parcel_widths, cols, adv && p.use_parcel_width_pattern, p.parcel_width_pattern, p.parcel_width, 'Plot width', false),
-    base_widths: resolve(overrides.base_widths, cols, adv && p.use_base_width_pattern, p.base_width_pattern, adv ? p.base_width : 0, 'Path', false),
-    parcel_lengths: resolve(overrides.parcel_lengths, rows + 1, adv && p.use_parcel_length_pattern, p.parcel_length_pattern, p.parcel_length, 'Plot length', true),
-    way_widths: resolve(overrides.way_widths, rows + 1, p.use_way_width_pattern, p.way_width_pattern, p.way_width, 'Way', true),
+    parcel_widths: resolve(overrides.parcel_widths, cols, adv && p.use_parcel_width_pattern, p.parcel_width_pattern, p.parcel_width, tx('Plot width'), false),
+    base_widths: resolve(overrides.base_widths, cols, adv && p.use_base_width_pattern, p.base_width_pattern, adv ? p.base_width : 0, tx('Path'), false),
+    parcel_lengths: resolve(overrides.parcel_lengths, rows + 1, adv && p.use_parcel_length_pattern, p.parcel_length_pattern, p.parcel_length, tx('Plot length'), true),
+    way_widths: resolve(overrides.way_widths, rows + 1, p.use_way_width_pattern, p.way_width_pattern, p.way_width, tx('Way'), true),
   };
 }
 
@@ -301,10 +303,10 @@ export function serializeDesigns(designs, when = new Date()) {
 /** @returns {{pattern, category: string, description: string}[]} or throws TrialError with a plain message */
 export function parseDesigns(text) {
   let d;
-  try { d = JSON.parse(text); } catch { throw new TrialError('This is not a trial design file.'); }
-  if (d?.schema !== DESIGN_SCHEMA || !Array.isArray(d.designs)) throw new TrialError('This is not a trial design file.');
-  if (d.version !== 1) throw new TrialError(`This design file is from a newer version (${d.version}).`);
+  try { d = JSON.parse(text); } catch { throw new TrialError(tx('This is not a trial design file.')); }
+  if (d?.schema !== DESIGN_SCHEMA || !Array.isArray(d.designs)) throw new TrialError(tx('This is not a trial design file.'));
+  if (d.version !== 1) throw new TrialError(tx`This design file is from a newer version (${d.version}).`);
   const out = d.designs.filter((x) => x && typeof x.pattern === 'object' && x.pattern).map((x) => ({ pattern: normalizePattern(x.pattern), category: String(x.category || ''), description: String(x.description || '') }));
-  if (!out.length) throw new TrialError('This design file holds no designs.');
+  if (!out.length) throw new TrialError(tx('This design file holds no designs.'));
   return out;
 }

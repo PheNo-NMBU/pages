@@ -141,6 +141,10 @@ details summary { cursor: pointer; min-height: calc(var(--ctl) * .8); display: f
 .btn.withicon[hidden] { display: none; }
 .btn.withicon svg { width: 20px; height: 20px; flex: none; }
 @media (max-width: 560px) {
+  #btn-open:not([hidden]) ~ #btn-lang { display: none; }      /* the project name needs the room; the choice is under Settings too */
   .btn.withicon { padding-inline: 10px; }
   .btn.withicon span { display: none; }
 }
+
+/* the page before its words are translated, see index.html */
+.untranslated body { visibility: hidden; }

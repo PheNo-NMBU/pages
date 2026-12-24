@@ -1,6 +1,7 @@
 // A backup of everything in this app, to carry to another computer: seasons, layers, styles, guide lines,
 // the list of orthomosaics with how they are shown, and the settings. The picture files themselves are copied
 // next to it as they are; they are too large to pack into one file. Pure: no DOM, no storage.
+import { tx } from '../mgis2x/i18n.js';
 import { parseWorkspace, serializeWorkspace } from './model.js';
 
 export const BACKUP_SCHEMA = 'planner-backup';
@@ -38,12 +39,12 @@ export function serializeBackup(ws, shapesById, images = [], prefs = {}, app = '
  */
 export function parseBackup(text) {
   let d;
-  try { d = JSON.parse(text); } catch { throw new Error('This is not a backup of the planner.'); }
+  try { d = JSON.parse(text); } catch { throw new Error(tx('This is not a backup of the planner.')); }
   if (d?.schema !== BACKUP_SCHEMA) {
     const w = parseWorkspace(text);       // throws its own plain message
     return { ...w, images: [], prefs: {}, saved: d.saved || '', plain: true };
   }
-  if (d.version !== 1) throw new Error(`This backup is from a newer version (${d.version}).`);
+  if (d.version !== 1) throw new Error(tx`This backup is from a newer version (${d.version}).`);
   const w = parseWorkspace(JSON.stringify(d.workspace));
   const images = (Array.isArray(d.images) ? d.images : []).filter((r) => r && typeof r.name === 'string' && Number.isFinite(r.size));
   return { ...w, images, prefs: d.prefs && typeof d.prefs === 'object' ? d.prefs : {}, saved: d.saved || '', plain: false };

@@ -1,6 +1,7 @@
 // Where am I: the device's position on the map, how good it is (a phone alone, or a receiver with RTK correction
 // that gives its fix to the browser), and which layer and plot it stands in.
 
+import { tx } from '../../mgis2x/i18n.js';
 import { h } from '../../mgis2x/ui/dom.js';
 import { accuracyNote } from '../stakeout.js';
 import { pointInPolygon } from '../trial/record.js';
@@ -8,10 +9,10 @@ import { transformer } from '../crs.js';
 
 /** What kind of fix an accuracy (m) speaks of: an RTK receiver gives centimetres, a phone alone metres. */
 export function fixKind(accuracy) {
-  if (!(accuracy > 0)) return 'Unknown';
-  if (accuracy <= 0.05) return 'RTK fix';
-  if (accuracy <= 0.5) return 'RTK float or corrected';
-  return 'GPS only';
+  if (!(accuracy > 0)) return tx('Unknown');
+  if (accuracy <= 0.05) return tx('RTK fix');
+  if (accuracy <= 0.5) return tx('RTK float or corrected');
+  return tx('GPS only');
 }
 
 export function setupHere({ mapview, toast, S, shapes, beforeStart = () => {} }) {
@@ -38,7 +39,7 @@ export function setupHere({ mapview, toast, S, shapes, beforeStart = () => {} })
           if (f.layers[n].kind !== 'plots') continue;
           for (const ft of all[id]?.[n]?.features || []) {
             if (ft.removed || !Array.isArray(ft.coords) || ft.coords.length < 3) continue;
-            if (pointInPolygon(p, ft.coords)) return `${f.name}${ft.label ? `, plot ${ft.label}` : ''}`;
+            if (pointInPolygon(p, ft.coords)) return `${f.name}${ft.label ? tx`, plot ${ft.label}` : ''}`;
           }
         }
       }
@@ -46,12 +47,12 @@ export function setupHere({ mapview, toast, S, shapes, beforeStart = () => {} })
     return '';
   }
   function start() {
-    if (!('geolocation' in navigator)) { toast('This browser gives no position.', 'bad'); return; }
+    if (!('geolocation' in navigator)) { toast(tx('This browser gives no position.'), 'bad'); return; }
     beforeStart();
-    const fix = h('div', { class: 'stake-dist', id: 'here-fix' }, 'Waiting for a position…'), acc = h('div', { class: 'stake-acc', id: 'here-acc' }), inside = h('div', { id: 'here-in' }), at = h('div', { class: 'muted', id: 'here-at' });
-    const follow = h('button', { class: 'chip', id: 'here-follow', 'aria-pressed': 'true', onclick: () => { st.follow = !st.follow; follow.setAttribute('aria-pressed', String(st.follow)); if (st.follow) draw(); } }, 'Keep me in view');
-    const panel = h('div', { class: 'stake', id: 'here', role: 'status' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, 'Where am I'), h('button', { class: 'btn', id: 'here-stop', onclick: stop }, 'Stop')), fix, acc, inside, at,
-      h('div', { class: 'row' }, follow), h('p', { class: 'muted small' }, 'An RTK receiver on the phone (set as its location source, for example with a mock-location app) gives centimetres; the phone alone gives metres.'));
+    const fix = h('div', { class: 'stake-dist', id: 'here-fix' }, tx('Waiting for a position…')), acc = h('div', { class: 'stake-acc', id: 'here-acc' }), inside = h('div', { id: 'here-in' }), at = h('div', { class: 'muted', id: 'here-at' });
+    const follow = h('button', { class: 'chip', id: 'here-follow', 'aria-pressed': 'true', onclick: () => { st.follow = !st.follow; follow.setAttribute('aria-pressed', String(st.follow)); if (st.follow) draw(); } }, tx('Keep me in view'));
+    const panel = h('div', { class: 'stake', id: 'here', role: 'status' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, tx('Where am I')), h('button', { class: 'btn', id: 'here-stop', onclick: stop }, tx('Stop'))), fix, acc, inside, at,
+      h('div', { class: 'row' }, follow), h('p', { class: 'muted small' }, tx('An RTK receiver on the phone (set as its location source, for example with a mock-location app) gives centimetres; the phone alone gives metres.')));
     st = { panel, watch: null, last: null, follow: true };
     const me = st;
     function draw() {
@@ -62,7 +63,7 @@ export function setupHere({ mapview, toast, S, shapes, beforeStart = () => {} })
       const note = accuracyNote(p.accuracy);
       acc.textContent = note.text; acc.dataset.level = note.level;
       const where = standingIn([p.lon, p.lat]);
-      inside.textContent = where ? `You stand in ${where}.` : 'Not inside a plot or area of a shown layer.';
+      inside.textContent = where ? tx`You stand in ${where}.` : tx('Not inside a plot or area of a shown layer.');
       at.textContent = `${p.lat.toFixed(7)}, ${p.lon.toFixed(7)}${p.altitude != null ? ` · ${p.altitude.toFixed(1)} m` : ''}`;
       mapview.setPosition({ at: here, accuracy: p.accuracy });
       if (me.follow) mapview.centerOn?.(here);
@@ -76,7 +77,7 @@ export function setupHere({ mapview, toast, S, shapes, beforeStart = () => {} })
       draw();
     }, (err) => {
       if (st !== me) return;
-      fix.textContent = err.code === 1 ? 'The position is not allowed for this page. Allow it in the browser and start again.' : 'No position yet. Stand under open sky.';
+      fix.textContent = err.code === 1 ? tx('The position is not allowed for this page. Allow it in the browser and start again.') : tx('No position yet. Stand under open sky.');
     }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
   }
   const toggle = () => (st ? stop() : start());

@@ -2,6 +2,8 @@
 // (overviews) a file may carry, and one block (strip or tile) at a time as RGBA. Nothing here loads the whole file.
 // Supported: 8-bit grey, RGB and RGBA; no compression, LZW, Deflate, PackBits, JPEG.
 
+import { tx } from '../mgis2x/i18n.js';
+
 export class TiffError extends Error {}
 
 const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4, 16: 8, 17: 8, 18: 8 };
@@ -12,7 +14,7 @@ const TAG = {
   pixelScale: 33550, tiepoint: 33922, transformation: 34264, geoKeys: 34735, nodata: 42113,
 };
 const COMPRESSION_NAMES = { 1: 'none', 5: 'LZW', 7: 'JPEG', 8: 'Deflate', 32946: 'Deflate', 32773: 'PackBits' };
-const UNSUPPORTED = { 6: 'old-style JPEG', 34712: 'JPEG 2000', 34887: 'LERC', 50000: 'ZSTD', 50001: 'WebP', 34925: 'LZMA' };
+const UNSUPPORTED = { 6: tx('old-style JPEG'), 34712: 'JPEG 2000', 34887: 'LERC', 50000: 'ZSTD', 50001: 'WebP', 34925: 'LZMA' };
 /** A decoded block may not need more memory than this (one strip holding a whole large image cannot be read in parts). */
 export const MAX_BLOCK_BYTES = 1024 * 1024 * 1024;
 
@@ -41,17 +43,17 @@ function readValue(view, off, type, little) {
  * @param {{decodeJpeg?: (bytes: Uint8Array, w: number, h: number) => Promise<Uint8ClampedArray>}} [opts]
  */
 export async function openTiff(read, fileSize, opts = {}) {
-  if (fileSize < 16) throw new TiffError('This is not a TIFF image.');
+  if (fileSize < 16) throw new TiffError(tx('This is not a TIFF image.'));
   const head = await read(0, 16);
   const order = String.fromCharCode(head[0], head[1]);
-  if (order !== 'II' && order !== 'MM') throw new TiffError('This is not a TIFF image.');
+  if (order !== 'II' && order !== 'MM') throw new TiffError(tx('This is not a TIFF image.'));
   const little = order === 'II';
   const hv = new DataView(head.buffer, head.byteOffset, head.byteLength);
   const magic = hv.getUint16(2, little);
-  if (magic !== 42 && magic !== 43) throw new TiffError('This is not a TIFF image.');
+  if (magic !== 42 && magic !== 43) throw new TiffError(tx('This is not a TIFF image.'));
   const big = magic === 43;
   const ifdOffset = big ? Number(hv.getBigUint64(8, little)) : hv.getUint32(4, little);
-  if (ifdOffset <= 0 || ifdOffset >= fileSize) throw new TiffError('The image file is damaged (its directory lies outside the file).');
+  if (ifdOffset <= 0 || ifdOffset >= fileSize) throw new TiffError(tx('The image file is damaged (its directory lies outside the file).'));
 
   const entrySize = big ? 20 : 12, valueSize = big ? 8 : 4, nextSize = big ? 8 : 4;
   const wanted = new Set(Object.values(TAG));
@@ -61,7 +63,7 @@ export async function openTiff(read, fileSize, opts = {}) {
     const countBytes = await read(at, big ? 8 : 2);
     const cv = new DataView(countBytes.buffer, countBytes.byteOffset, countBytes.byteLength);
     const count = big ? Number(cv.getBigUint64(0, little)) : cv.getUint16(0, little);
-    if (count < 1 || count > 4096) throw new TiffError('The image file is damaged (bad directory).');
+    if (count < 1 || count > 4096) throw new TiffError(tx('The image file is damaged (bad directory).'));
     const start = at + (big ? 8 : 2), wantLen = count * entrySize + nextSize;
     const dir = await read(start, Math.min(wantLen, fileSize - start));
     const dv = new DataView(dir.buffer, dir.byteOffset, dir.byteLength);
@@ -84,7 +86,7 @@ export async function openTiff(read, fileSize, opts = {}) {
       let view, base;
       if (t.inline) { view = dv; base = t.at; }
       else {
-        if (t.at + t.size > fileSize) throw new TiffError('The image file is damaged or cut short.');
+        if (t.at + t.size > fileSize) throw new TiffError(tx('The image file is damaged or cut short.'));
         const b = await read(t.at, t.size);
         view = new DataView(b.buffer, b.byteOffset, b.byteLength); base = 0;
       }
@@ -107,28 +109,28 @@ export async function openTiff(read, fileSize, opts = {}) {
   function makeImage(values) {
     const one = (tag, fallback) => (values.has(tag) ? values.get(tag)[0] : fallback);
     const width = one(TAG.width), height = one(TAG.height);
-    if (!width || !height) throw new TiffError('The image file has no size.');
+    if (!width || !height) throw new TiffError(tx('The image file has no size.'));
     const spp = one(TAG.samples, 1), bitsAll = values.get(TAG.bits) || [1];
     const compression = one(TAG.compression, 1), photometric = one(TAG.photometric, spp >= 3 ? 2 : 1);
-    if (UNSUPPORTED[compression]) throw new TiffError(`This image is packed with ${UNSUPPORTED[compression]}, which cannot be read here. Export it as a GeoTIFF with LZW, Deflate or JPEG.`);
-    if (!COMPRESSION_NAMES[compression]) throw new TiffError(`This image uses a packing method (${compression}) that cannot be read here.`);
-    if (bitsAll.some((b) => b !== 8)) throw new TiffError(`This is a ${bitsAll[0]}-bit image. Export an 8-bit RGB orthomosaic.`);
-    if (one(TAG.sampleFormat, 1) !== 1) throw new TiffError('This image holds measured values, not colours. Export an 8-bit RGB orthomosaic.');
-    if (photometric === 3) throw new TiffError('This image uses a colour table. Export an RGB orthomosaic.');
-    if (photometric === 5) throw new TiffError('This image is in print colours (CMYK). Export an RGB orthomosaic.');
-    if (spp === 2) throw new TiffError('This image has two bands. Export an RGB orthomosaic.');
-    if (spp > 1 && one(TAG.planar, 1) !== 1) throw new TiffError('This image stores each band separately. Export it with the bands together (pixel interleaved).');
+    if (UNSUPPORTED[compression]) throw new TiffError(tx`This image is packed with ${UNSUPPORTED[compression]}, which cannot be read here. Export it as a GeoTIFF with LZW, Deflate or JPEG.`);
+    if (!COMPRESSION_NAMES[compression]) throw new TiffError(tx`This image uses a packing method (${compression}) that cannot be read here.`);
+    if (bitsAll.some((b) => b !== 8)) throw new TiffError(tx`This is a ${bitsAll[0]}-bit image. Export an 8-bit RGB orthomosaic.`);
+    if (one(TAG.sampleFormat, 1) !== 1) throw new TiffError(tx('This image holds measured values, not colours. Export an 8-bit RGB orthomosaic.'));
+    if (photometric === 3) throw new TiffError(tx('This image uses a colour table. Export an RGB orthomosaic.'));
+    if (photometric === 5) throw new TiffError(tx('This image is in print colours (CMYK). Export an RGB orthomosaic.'));
+    if (spp === 2) throw new TiffError(tx('This image has two bands. Export an RGB orthomosaic.'));
+    if (spp > 1 && one(TAG.planar, 1) !== 1) throw new TiffError(tx('This image stores each band separately. Export it with the bands together (pixel interleaved).'));
 
     const tiled = values.has(TAG.tileOffsets);
     const blockW = tiled ? one(TAG.tileWidth) : width;
     const blockH = tiled ? one(TAG.tileHeight) : Math.min(one(TAG.rowsPerStrip, height), height);
     const offsets = values.get(tiled ? TAG.tileOffsets : TAG.stripOffsets);
     const counts = values.get(tiled ? TAG.tileCounts : TAG.stripCounts);
-    if (!offsets || !counts || !blockW || !blockH) throw new TiffError('The image file is damaged (no image data listed).');
+    if (!offsets || !counts || !blockW || !blockH) throw new TiffError(tx('The image file is damaged (no image data listed).'));
     const across = Math.ceil(width / blockW), down = Math.ceil(height / blockH);
-    if (offsets.length < across * down) throw new TiffError('The image file is damaged (image data missing).');
+    if (offsets.length < across * down) throw new TiffError(tx('The image file is damaged (image data missing).'));
     if (blockW * blockH * Math.max(spp, 4) > MAX_BLOCK_BYTES) {
-      throw new TiffError('This image is stored as one piece and is too large to read in parts. Export it tiled (most programs call this "tiled" or "cloud optimised").');
+      throw new TiffError(tx('This image is stored as one piece and is too large to read in parts. Export it tiled (most programs call this "tiled" or "cloud optimised").'));
     }
 
     const extra = values.get(TAG.extraSamples) || [];
@@ -136,13 +138,13 @@ export async function openTiff(read, fileSize, opts = {}) {
     const nodataText = values.get(TAG.nodata);
     const nodata = !hasAlpha && nodataText !== undefined && nodataText.trim() !== '' && Number.isFinite(Number(nodataText)) ? Number(nodataText) : null;
     const predictor = one(TAG.predictor, 1);
-    if (predictor !== 1 && predictor !== 2) throw new TiffError('This image uses a number format for measured values. Export an 8-bit RGB orthomosaic.');
+    if (predictor !== 1 && predictor !== 2) throw new TiffError(tx('This image uses a number format for measured values. Export an 8-bit RGB orthomosaic.'));
     const jpegTables = values.get(TAG.jpegTables) || null;
 
     const info = {
       width, height, samples: spp, compression: COMPRESSION_NAMES[compression], tiled, blockW, blockH, across, down,
       hasAlpha, nodata, bigTiff: big, subfile: one(TAG.subfile, 0),
-      notes: spp > 4 ? [`${spp} bands: the first three are shown as red, green and blue`] : [],
+      notes: spp > 4 ? [tx`${spp} bands: the first three are shown as red, green and blue`] : [],
       /** x, y, width and height (in pixels) that block i really covers */
       blockRect(i) {
         const bx = i % across, by = Math.floor(i / across);
@@ -159,10 +161,10 @@ export async function openTiff(read, fileSize, opts = {}) {
         const r = info.blockRect(i), w = r.fullW, h = r.fullH;
         const n = counts[i], off = offsets[i];
         if (!n) return { data: new Uint8ClampedArray(w * h * 4), w, h };  // sparse file: empty block
-        if (off + n > fileSize) throw new TiffError('The image file is cut short: part of the picture is missing.');
+        if (off + n > fileSize) throw new TiffError(tx('The image file is cut short: part of the picture is missing.'));
         if (!raw) raw = await read(off, n);
         if (compression === 7) {
-          if (!opts.decodeJpeg) throw new TiffError('JPEG-packed images cannot be read in this browser.');
+          if (!opts.decodeJpeg) throw new TiffError(tx('JPEG-packed images cannot be read in this browser.'));
           const rgba = await opts.decodeJpeg(joinJpeg(jpegTables, raw, photometric === 2 && spp === 3), w, h);
           if (nodata !== null) applyNodata(rgba, nodata);
           return { data: rgba, w, h };
@@ -233,11 +235,11 @@ function readGeo(values) {
     geo.originX = tie[3] - tie[0] * scale[0];
     geo.originY = tie[4] + tie[1] * scale[1];
   } else if (m && m.length >= 8) {
-    if (Math.abs(m[1]) > 1e-12 || Math.abs(m[4]) > 1e-12) { geo.problem = 'The image is stored turned (rotated). Export it north up.'; return geo; }
+    if (Math.abs(m[1]) > 1e-12 || Math.abs(m[4]) > 1e-12) { geo.problem = tx('The image is stored turned (rotated). Export it north up.'); return geo; }
     geo.resX = m[0]; geo.resY = -m[5]; geo.originX = m[3]; geo.originY = m[7];
-    if (!(geo.resX > 0 && geo.resY > 0)) { geo.resX = geo.resY = geo.originX = geo.originY = null; geo.problem = 'The image is stored mirrored. Export it north up.'; return geo; }
+    if (!(geo.resX > 0 && geo.resY > 0)) { geo.resX = geo.resY = geo.originX = geo.originY = null; geo.problem = tx('The image is stored mirrored. Export it north up.'); return geo; }
   } else {
-    geo.problem = 'The image file does not say where on the ground it lies.';
+    geo.problem = tx('The image file does not say where on the ground it lies.');
     return geo;
   }
   if (pixelIsPoint) { geo.originX -= geo.resX / 2; geo.originY += geo.resY / 2; }
@@ -265,7 +267,7 @@ export function lzwDecode(src, expected) {
     if (code === 257) break;
     if (code === 256) { next = 258; bits = 9; old = -1; continue; }
     if (old === -1) {
-      if (code > 255) throw new TiffError('The image data is damaged (LZW).');
+      if (code > 255) throw new TiffError(tx('The image data is damaged (LZW).'));
       if (op < expected) out[op] = code;
       op++; old = code;
       continue;
@@ -277,7 +279,7 @@ export function lzwDecode(src, expected) {
     } else if (code === next) {
       prefix[next] = old; suffix[next] = first[old]; first[next] = first[old]; len[next] = len[old] + 1;
       l = len[code];
-    } else throw new TiffError('The image data is damaged (LZW).');
+    } else throw new TiffError(tx('The image data is damaged (LZW).'));
     if (op + l <= expected) {
       let c = code;
       for (let k = op + l - 1; k >= op; k--) { out[k] = suffix[c]; c = prefix[c]; }
@@ -310,7 +312,7 @@ async function inflate(bytes) {
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
     return new Uint8Array(await new Response(stream).arrayBuffer());
   } catch {
-    throw new TiffError('The image data is damaged (Deflate).');
+    throw new TiffError(tx('The image data is damaged (Deflate).'));
   }
 }
 

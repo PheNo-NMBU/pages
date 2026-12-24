@@ -1,5 +1,6 @@
 """The app opens with no connection after one visit, and the one-file copy runs from disk."""
 import os
+import re
 import subprocess
 
 from common import ROOT, browser, finish, open_page, server
@@ -11,7 +12,8 @@ with server() as url, browser() as b:
     # saved by the service worker on the first visit
     ctx, page = open_page(b, 'phone', url, errors)
     page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=15000)
-    listed = set(page.evaluate("caches.open('mgis2x-v4').then(c => c.keys()).then(ks => ks.map(k => new URL(k.url).pathname))"))
+    cache = re.search(r"const CACHE = '([^']+)'", open(os.path.join(ROOT, 'sw.js')).read()).group(1)      # the cache of this version of sw.js
+    listed = set(page.evaluate(f"caches.open('{cache}').then(c => c.keys()).then(ks => ks.map(k => new URL(k.url).pathname))"))
     on_disk = {'/' + os.path.relpath(os.path.join(d, f), ROOT).replace(os.sep, '/')
                for d, _, fs in os.walk(ROOT) for f in fs
                if '/dev' not in d.replace(os.sep, '/') and '/tests' not in d.replace(os.sep, '/')

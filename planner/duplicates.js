@@ -1,6 +1,9 @@
 // Layers that are there twice: the same shapes under any name, or the same name twice in one season.
 // Pure: no DOM, no map.
 
+import { tx, shownText } from '../mgis2x/i18n.js';
+
+const KINDS = { plots: tx('plots'), ab: tx('AB lines'), lines: tx('lines'), points: tx('points'), labels: tx('labels') };
 const norm = (name) => String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
 /**
@@ -8,6 +11,7 @@ const norm = (name) => String(name || '').trim().toLowerCase().replace(/\s+/g, '
  * (to the centimetre), whatever their names, labels, columns and the order of the shapes.
  * @param {number} epsg @param {{features: {coords: number[][]}[]}[]} layers @param {{kind: string}[]} meta
  */
+
 export function shapeSignature(epsg, layers, meta = []) {
   const parts = [];
   (layers || []).forEach((l, n) => {
@@ -109,9 +113,9 @@ export function extras(set) {
 
 /** The rules, in words for the sheet: when layers count as doubles, and what can still differ between them. */
 export const RULES = {
-  same: 'The same shapes: every shape lies at the same place to the centimetre, in the same coordinate system, and there are as many of them. The order of the shapes, where a plot ring starts and which end a line starts from do not count.',
-  name: 'The same name: two layers in one season have the same name (capitals and spaces do not count), but their shapes are not the same.',
-  differ: 'Layers with the same shapes can still differ in: their names, their season, the labels of the shapes, the columns and the values in them, the names of their parts, their colour and category, whether they are a trial made here, and whether they are locked. Compare them before you remove one.',
+  same: tx('The same shapes: every shape lies at the same place to the centimetre, in the same coordinate system, and there are as many of them. The order of the shapes, where a plot ring starts and which end a line starts from do not count.'),
+  name: tx('The same name: two layers in one season have the same name (capitals and spaces do not count), but their shapes are not the same.'),
+  differ: tx('Layers with the same shapes can still differ in: their names, their season, the labels of the shapes, the columns and the values in them, the names of their parts, their colour and category, whether they are a trial made here, and whether they are locked. Compare them before you remove one.'),
 };
 
 const shapeKey = (kind, coords) => {
@@ -129,7 +133,7 @@ const shapeKey = (kind, coords) => {
  */
 export function compareLayers(ws, shapesById, ids) {
   const fields = ids.map((id) => ws.fields[id]), groupOf = (id) => ws.groups.find((g) => g.fields.includes(id));
-  const parts = (f) => (f?.layers || []).map((l) => `${l.name} (${l.kind}, ${l.count ?? 0})`).join('; ');
+  const parts = (f) => (f?.layers || []).map((l) => `${l.name} (${KINDS[l.kind] || l.kind}, ${l.count ?? 0})`).join('; ');
   const cols = (f) => [...new Set((f?.layers || []).flatMap((l) => l.columns || []))].join(', ');
   const count = (id) => (shapesById[id] || []).reduce((a, l) => a + (l.features || []).filter((x) => !x.removed).length, 0);
   // each shape of each layer, by where it lies
@@ -151,20 +155,20 @@ export function compareLayers(ws, shapesById, ids) {
   });
   const row = (key, label, values) => ({ key, label, values, differ: new Set(values).size > 1 });
   const rows = [
-    row('name', 'Name', fields.map((f) => f?.name || '')),
-    row('season', 'Season', ids.map((id) => groupOf(id)?.name || '')),
-    row('epsg', 'Coordinate system', fields.map((f) => `EPSG ${f?.epsg ?? '?'}`)),
-    row('shapes', 'Shapes', ids.map((id) => String(count(id)))),
-    row('parts', 'Parts', fields.map(parts)),
-    row('columns', 'Columns', fields.map((f) => cols(f) || '-')),
-    row('labels', 'Labels that differ', ids.map(() => String(labels))),
-    row('values', 'Shapes whose values differ', ids.map(() => String(values))),
-    row('missing', 'Shapes not in every layer', ids.map(() => String(missing))),
-    row('trial', 'A trial made here', fields.map((f) => (f?.trial ? 'yes' : 'no'))),
-    row('colour', 'Own colour', fields.map((f) => f?.style?.color || '-')),
-    row('category', 'Category', fields.map((f) => f?.category || '-')),
-    row('locked', 'Locked', fields.map((f) => (f?.protected ? 'yes' : 'no'))),
-    row('source', 'From file', fields.map((f) => f?.source || '-')),
+    row('name', tx('Name'), fields.map((f) => f?.name || '')),
+    row('season', tx('Season'), ids.map((id) => groupOf(id)?.name || '')),
+    row('epsg', tx('Coordinate system'), fields.map((f) => `EPSG ${f?.epsg ?? '?'}`)),
+    row('shapes', tx('Shapes'), ids.map((id) => String(count(id)))),
+    row('parts', tx('Parts'), fields.map(parts)),
+    row('columns', tx('Columns'), fields.map((f) => cols(f) || '-')),
+    row('labels', tx('Labels that differ'), ids.map(() => String(labels))),
+    row('values', tx('Shapes whose values differ'), ids.map(() => String(values))),
+    row('missing', tx('Shapes not in every layer'), ids.map(() => String(missing))),
+    row('trial', tx('A trial made here'), fields.map((f) => (f?.trial ? tx('yes') : tx('no')))),
+    row('colour', tx('Own colour'), fields.map((f) => f?.style?.color || '-')),
+    row('category', tx('Category'), fields.map((f) => f?.category || '-')),
+    row('locked', tx('Locked'), fields.map((f) => (f?.protected ? tx('yes') : tx('no')))),
+    row('source', tx('From file'), fields.map((f) => shownText(f?.source || '-'))),
   ];
   for (const r of rows) if (['labels', 'values', 'missing'].includes(r.key)) r.differ = Number(r.values[0]) > 0;
   return { rows, shapes, differing: { labels, values, missing } };
@@ -175,22 +179,22 @@ export const EXPECTED = new Set(['season', 'source']);
 
 // how each point of a set reads on its chip: when it is the same, and when it differs
 const FACETS = [
-  ['shapes', 'Same shapes', 'Different shapes'],
-  ['epsg', 'Same coordinate system', 'Other coordinate system'],
-  ['name', 'Same name', 'Different names'],
-  ['labels', 'Same labels', (n) => (n === 1 ? '1 label differs' : `${n} labels differ`)],
-  ['values', 'Same values', (n) => `Values differ in ${n} shape${n === 1 ? '' : 's'}`],
-  ['columns', 'Same columns', 'Different columns'],
-  ['parts', 'Same parts', 'Different parts'],
-  ['trial', 'Both trials or neither', 'Only some are trials made here'],
-  ['colour', 'Same colour', 'Different colours'],
-  ['category', 'Same category', 'Different categories'],
-  ['locked', 'Same lock', 'Only some are locked'],
-  ['season', 'Same season', 'Different seasons'],
-  ['source', 'Same file', 'Different files'],
+  ['shapes', tx('Same shapes'), tx('Different shapes')],
+  ['epsg', tx('Same coordinate system'), tx('Other coordinate system')],
+  ['name', tx('Same name'), tx('Different names')],
+  ['labels', tx('Same labels'), (n) => (n === 1 ? tx('1 label differs') : tx`${n} labels differ`)],
+  ['values', tx('Same values'), (n) => tx`Values differ in ${n} shape${n === 1 ? '' : 's'}`],
+  ['columns', tx('Same columns'), tx('Different columns')],
+  ['parts', tx('Same parts'), tx('Different parts')],
+  ['trial', tx('Both trials or neither'), tx('Only some are trials made here')],
+  ['colour', tx('Same colour'), tx('Different colours')],
+  ['category', tx('Same category'), tx('Different categories')],
+  ['locked', tx('Same lock'), tx('Only some are locked')],
+  ['season', tx('Same season'), tx('Different seasons')],
+  ['source', tx('Same file'), tx('Different files')],
 ];
 // the words for a group of sets, without the counts of one set
-const GENERIC = { labels: 'Labels differ', values: 'Values differ' };
+const GENERIC = { labels: tx('Labels differ'), values: tx('Values differ') };
 // shown when they are the same as well; the rest only when they differ
 const ALWAYS = new Set(['shapes', 'name', 'labels', 'values', 'columns']);
 

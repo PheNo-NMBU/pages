@@ -5,8 +5,17 @@
 // With every release: add one entry AT THE TOP. `date` is the time of the release (UTC, ISO 8601).
 // `items` are one to four short sentences about what the user can now do, not about the code;
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
+// Every sentence needs its Norwegian in lang/nb-releases.js.
+
+import { locale } from '../mgis2x/i18n.js';
 
 export const RELEASES = [
+  { version: '0.99.0', date: '2026-12-24T15:30:00Z', items: [
+    { text: 'The planner and the guide are now in Norwegian too. Change with NO or EN in the top bar, or under Settings.', guide: '' },
+    { text: 'Your choice goes along in your backup. A new browser starts in Norwegian; one already in use stays in English until you change it.', guide: '' },
+    { text: 'Files for MiniGIS, the tractor and the seeder are the same in both languages.', guide: 'export' },
+    { text: 'The pictures in the guide show the planner as it looks today.', guide: 'build' },
+  ] },
   { version: '0.98.0', date: '2026-12-24T00:50:00Z', items: [
     { text: 'Open an imported MiniGIS field in the trial builder: its plots and AB lines become a design you can change.', guide: 'fromfield' },
     { text: 'You see first how closely the trial fits the field. The imported field stays as it is and is only switched off.', guide: 'fromfield' },
@@ -334,8 +343,8 @@ export function newsSince(seen, hasData, list = RELEASES, fallback = 3) {
 }
 
 /** "15 December 2026, 18:30" in the user's own time zone and language settings. */
-export function releaseTime(iso, locale) {
+export function releaseTime(iso, where = locale()) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString(locale, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString(where, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }

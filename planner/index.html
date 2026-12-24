@@ -13,6 +13,10 @@
 <link rel="stylesheet" href="../mgis2x/styles.css">
 <link rel="stylesheet" href="planner.css">
 <link rel="stylesheet" href="redesign.css">
+<script data-start>
+  // in Norwegian the page is shown once its words are translated; after three seconds it is shown anyway
+  try { if (localStorage.getItem('mgis2x.lang') !== '"en"') { document.documentElement.classList.add('untranslated'); setTimeout(() => document.documentElement.classList.remove('untranslated'), 3000); } } catch { /* shown in English first */ }
+</script>
 </head>
 <body>
 <header class="top">
@@ -24,6 +28,7 @@
   <div class="statusgroup" id="status-group" role="group" aria-label="Where your work is kept"></div>
   <button id="btn-add" class="btn primary" title="Add a trial, layers, orthomosaics or the sample">Add</button>
   <button id="btn-layers" class="btn" aria-haspopup="dialog">Layers</button>
+  <button id="btn-lang" class="btn lang">EN</button>
   <a id="btn-help" class="btn icon help" href="guide.html" target="_blank" rel="noopener" aria-label="Help" title="Help: the guide, a tour, and what is new (Ctrl+click opens the guide in a tab)">?</a>
   <button id="btn-settings" class="btn icon" aria-label="Settings" title="Settings">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M6 14.5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -43,7 +48,7 @@
         <button id="btn-newtrial" class="startcard"><span class="sc-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 14v6M13.5 17h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><b>Start a trial</b><small>Rows, columns, plot sizes and the machine</small></span></button>
         <button id="btn-add2" class="startcard"><span class="sc-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><b>Open my files</b><small>A MiniGIS project, GeoJSON, KML, shapefiles, orthomosaics</small></span></button>
       </div>
-      <p class="startfoot"><button id="btn-tour" class="linkbtn">Take the one-minute tour</button><span>Your files stay on this device.</span></p>
+      <p class="startfoot"><button id="btn-tour" class="linkbtn">Take the one-minute tour</button><button id="btn-lang2" class="linkbtn">English</button><span>Your files stay on this device.</span></p>
     </div>
     <div id="ctl-view" class="mapctl ctl-view" role="group" aria-label="View">
       <button id="btn-fit" class="btn" title="Show everything" aria-label="Show everything">

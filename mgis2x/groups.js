@@ -1,10 +1,12 @@
 // Field groups: which layers belong to the same field, and each layer's role in it.
 // A field's plots and its AB lines share a name apart from a role word ("X" and "X_AB").
 
+import { tx } from './i18n.js';
+
 export const AB_TOKENS = ['ab', 'abline', 'ablines', 'ablinje', 'ablinjer'];
 export const ROLE_TOKENS = [...AB_TOKENS, 'line', 'lines', 'linje', 'linjer', 'plot', 'plots', 'rute', 'ruter',
   'polygon', 'polygons', 'poly', 'grense', 'grenser', 'boundary', 'kant', 'points', 'punkt', 'punkter'];
-export const ROLE_LABELS = { plots: 'Plots', ab_lines: 'AB lines', lines: 'Lines', points: 'Points', other: 'Other' };
+export const ROLE_LABELS = { plots: tx('Plots'), ab_lines: tx('AB lines'), lines: tx('Lines'), points: tx('Points'), other: tx('Other') };
 
 /** Lower case, no .shp, runs of space - . ( ) as one underscore. */
 export function normalise(name) {

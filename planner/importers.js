@@ -1,11 +1,12 @@
 // Read layer files into plain features: {coords: [[x, y], ...], label, attrs}.
 // Layers are split by shape type. Files are only read, never changed.
 
+import { tx } from '../mgis2x/i18n.js';
 import { readDbf, readShp, readZip } from './tractor.js';
 
 export class ImportError extends Error {}
 
-const LABEL_KEYS = ['name', 'Name', 'NAME', 'id', 'ID', 'plot_id', 'PLOT', 'label', '_label'];
+const LABEL_KEYS = ['name', tx('Name'), 'NAME', 'id', 'ID', 'plot_id', 'PLOT', 'label', '_label'];
 
 function crsCode(crs) {
   const name = crs?.properties?.name;
@@ -22,14 +23,14 @@ function crsCode(crs) {
  */
 export function parseGeoJSON(text, name = 'layer') {
   let d;
-  try { d = JSON.parse(text); } catch { throw new ImportError('This file is not valid GeoJSON.'); }
+  try { d = JSON.parse(text); } catch { throw new ImportError(tx('This file is not valid GeoJSON.')); }
   let feats;
   if (d?.type === 'FeatureCollection' && Array.isArray(d.features)) feats = d.features;
   else if (d?.type === 'Feature') feats = [d];
   else if (d?.type && d.coordinates) feats = [{ type: 'Feature', geometry: d, properties: {} }];
-  else throw new ImportError('This file is not GeoJSON with features.');
+  else throw new ImportError(tx('This file is not GeoJSON with features.'));
   const epsg = d.crs ? crsCode(d.crs) : 4326;
-  if (d.crs && !epsg) throw new ImportError('This GeoJSON names a coordinate system that could not be read.');
+  if (d.crs && !epsg) throw new ImportError(tx('This GeoJSON names a coordinate system that could not be read.'));
   const by = { plots: [], lines: [], points: [] };
   const columns = new Set();
   let skipped = 0;
@@ -63,10 +64,10 @@ export function parseGeoJSON(text, name = 'layer') {
     } catch { skipped++; }
   }
   const cols = [...columns];
-  const suffix = { plots: '', lines: ' (lines)', points: ' (points)' };
+  const suffix = { plots: '', lines: tx(' (lines)'), points: tx(' (points)') };
   const kinds = Object.keys(by).filter((k) => by[k].length);
   const layers = kinds.map((kind) => ({ name: name + (kinds.length > 1 ? suffix[kind] : ''), kind, columns: cols, features: by[kind] }));
-  if (!layers.length) throw new ImportError('No shapes found in this file.');
+  if (!layers.length) throw new ImportError(tx('No shapes found in this file.'));
   return { epsg, layers, skipped };
 }
 
@@ -75,7 +76,7 @@ export function parseGeoJSON(text, name = 'layer') {
  * @param {Document} doc parsed XML (DOMParser in the browser)
  */
 export function parseKML(doc, name = 'layer') {
-  if (!doc || doc.getElementsByTagName('parsererror').length || !doc.getElementsByTagName('kml').length) throw new ImportError('This file is not valid KML.');
+  if (!doc || doc.getElementsByTagName('parsererror').length || !doc.getElementsByTagName('kml').length) throw new ImportError(tx('This file is not valid KML.'));
   const by = { plots: [], lines: [], points: [] };
   const columns = new Set();
   const coordsOf = (el) => (el.textContent || '').trim().split(/\s+/).filter(Boolean).map((t) => t.split(',').slice(0, 2).map(Number)).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
@@ -103,17 +104,17 @@ export function parseKML(doc, name = 'layer') {
     }
   }
   const cols = [...columns];
-  const suffix = { plots: '', lines: ' (lines)', points: ' (points)' };
+  const suffix = { plots: '', lines: tx(' (lines)'), points: tx(' (points)') };
   const kinds = Object.keys(by).filter((k) => by[k].length);
   const layers = kinds.map((kind) => ({ name: name + (kinds.length > 1 ? suffix[kind] : ''), kind, columns: cols, features: by[kind] }));
-  if (!layers.length) throw new ImportError('No shapes found in this file.');
+  if (!layers.length) throw new ImportError(tx('No shapes found in this file.'));
   return { epsg: 4326, layers, skipped: 0 };
 }
 
-const SUFFIX = { plots: '', lines: ' (lines)', points: ' (points)' };
+const SUFFIX = { plots: '', lines: tx(' (lines)'), points: tx(' (points)') };
 function asLayers(by, columns, name) {
   const kinds = Object.keys(by).filter((k) => by[k].length);
-  if (!kinds.length) throw new ImportError('No shapes found in this file.');
+  if (!kinds.length) throw new ImportError(tx('No shapes found in this file.'));
   return kinds.map((kind) => ({ name: name + (kinds.length > 1 ? SUFFIX[kind] : ''), kind, columns, features: by[kind] }));
 }
 
@@ -179,7 +180,7 @@ export function parseShapefile(set, name = 'layer') {
  * @param {Document} doc parsed XML
  */
 export function parseGPX(doc, name = 'layer') {
-  if (!doc || doc.getElementsByTagName('parsererror').length || !doc.getElementsByTagName('gpx').length) throw new ImportError('This file is not valid GPX.');
+  if (!doc || doc.getElementsByTagName('parsererror').length || !doc.getElementsByTagName('gpx').length) throw new ImportError(tx('This file is not valid GPX.'));
   const by = { plots: [], lines: [], points: [] };
   const at = (el) => [Number(el.getAttribute('lon')), Number(el.getAttribute('lat'))];
   const ok = ([x, y]) => Number.isFinite(x) && Number.isFinite(y);
@@ -215,7 +216,7 @@ export async function gatherLayerFiles(files) {
       let inner;
       try { inner = await readZip(f.bytes); } catch (e) { throw new ImportError(`${f.name}: ${e.message}`); }
       const known = inner.filter((x) => ['shp', 'dbf', 'prj', 'kml', 'geojson', 'json', 'gpx', 'mgis2x'].includes(extOf(x.name)));
-      if (!known.length) throw new ImportError(`${f.name}: nothing in it that this app reads.`);
+      if (!known.length) throw new ImportError(tx`${f.name}: nothing in it that this app reads.`);
       for (const x of known) flat.push({ name: ext === 'kmz' && extOf(x.name) === 'kml' ? `${baseOf(f.name)}.kml` : x.name.replace(/^.*[\\/]/, ''), bytes: x.bytes, dir: f.name + '/' + x.name.replace(/[^\\/]*$/, '') });
     } else flat.push({ name: f.name, bytes: f.bytes, dir: '' });
   }
@@ -230,7 +231,7 @@ export async function gatherLayerFiles(files) {
   }
   for (const set of sets.values()) {
     if (set.shp) out.push({ name: `${set.name}.shp`, ext: 'shp', set });
-    else throw new ImportError(`${set.name}: the .shp file is missing. Pick the .shp together with its .dbf and .prj.`);
+    else throw new ImportError(tx`${set.name}: the .shp file is missing. Pick the .shp together with its .dbf and .prj.`);
   }
   return out;
 }

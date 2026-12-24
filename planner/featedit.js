@@ -1,6 +1,8 @@
 // Selecting the shapes of one layer and changing them: the rules, without the page (ui/featedit.js is the page).
 // One layer can be changed at a time, and only after the user allowed it; everything else stays locked.
 
+import { tx, phrase } from '../mgis2x/i18n.js';
+
 /**
  * The rows selected after a tap on row i. A plain tap selects that row alone; with `multi` (Ctrl, Shift,
  * or "Select many") the row is added, or taken out when it was selected already.
@@ -57,12 +59,12 @@ export function editBlock({ readOnly = false, trial = false, master = false, pro
 
 const NOUN = { plots: 'area', lines: 'line', ab: 'line', points: 'point', labels: 'label' };
 /** "3 lines", "1 area". */
-export function countText(count, kind) { return `${count} ${NOUN[kind] || 'shape'}${count === 1 ? '' : 's'}`; }
+export function countText(count, kind) { return phrase`${count} ${NOUN[kind] || 'shape'}${count === 1 ? '' : 's'}`; }
 
 /** The shapes of a change as the history names them: "area 107" for one with a label, "3 areas" for more. */
 export function shapesText(features, rows, kind) {
   const list = [...rows], label = list.length === 1 ? String(features[list[0]]?.label || '').trim().replace(/"/g, "'") : '';
-  return label ? `${NOUN[kind] || 'shape'} ${label}` : countText(list.length, kind);
+  return label ? phrase`${NOUN[kind] || 'shape'} ${label}` : countText(list.length, kind);
 }
 
 /**
@@ -72,19 +74,19 @@ export function shapesText(features, rows, kind) {
  * @returns {{key?: string, label?: string, sub?: string, head?: string, danger?: boolean}[]}
  */
 export function menuOptions({ count, kind, layerName, block = '', editing = false }) {
-  const one = count === 1, them = one ? 'it' : 'them', out = [{ head: 'View' }];
-  if (one) out.push({ key: 'details', label: 'Details…', sub: 'Its values and size, and the tools for one shape' });
-  out.push({ key: 'zoom', label: 'Zoom to' }, { key: 'table', label: 'Show in the table…', sub: 'The table of the layer, with the selected rows ticked' });
-  if (block !== 'view' && block !== 'trial') out.push({ key: 'copy', label: 'Copy to a layer…', sub: `The layer ${one ? 'it is' : 'they are'} in stays as it is` });
+  const one = count === 1, them = one ? 'it' : 'them', out = [{ head: tx('View') }];
+  if (one) out.push({ key: 'details', label: tx('Details…'), sub: tx('Its values and size, and the tools for one shape') });
+  out.push({ key: 'zoom', label: tx('Zoom to') }, { key: 'table', label: tx('Show in the table…'), sub: tx('The table of the layer, with the selected rows ticked') });
+  if (block !== 'view' && block !== 'trial') out.push({ key: 'copy', label: tx('Copy to a layer…'), sub: tx`The layer ${one ? 'it is' : 'they are'} in stays as it is` });
   if (!block || block === 'protected' || block === 'master') {
-    out.push({ head: `Change (${editing ? 'the layer is open for changes' : 'asks first'})` });
-    out.push({ key: 'drag', label: one ? 'Move it on the map' : 'Move them on the map', sub: `Drag ${them} to another place` });
-    out.push({ key: 'moveby', label: 'Move by a distance…', sub: 'So many metres east and north' });
-    out.push({ key: 'move', label: 'Move to a layer…', sub: `Takes ${them} out of this layer` });
-    out.push({ key: 'delete', label: 'Delete…', danger: true });
+    out.push({ head: tx`Change (${editing ? tx('the layer is open for changes') : tx('asks first')})` });
+    out.push({ key: 'drag', label: one ? tx('Move it on the map') : tx('Move them on the map'), sub: tx`Drag ${them} to another place` });
+    out.push({ key: 'moveby', label: tx('Move by a distance…'), sub: tx('So many metres east and north') });
+    out.push({ key: 'move', label: tx('Move to a layer…'), sub: tx`Takes ${them} out of this layer` });
+    out.push({ key: 'delete', label: tx('Delete…'), danger: true });
   }
-  out.push({ head: 'Selection' }, { key: 'clear', label: 'Select nothing' });
-  out.push({ head: 'The layer' }, { key: 'layer', label: `${layerName}…`, sub: 'The menu of the whole layer' });
+  out.push({ head: tx('Selection') }, { key: 'clear', label: tx('Select nothing') });
+  out.push({ head: tx('The layer') }, { key: 'layer', label: `${layerName}…`, sub: tx('The menu of the whole layer') });
   return out;
 }
 

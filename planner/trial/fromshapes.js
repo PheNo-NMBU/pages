@@ -6,6 +6,7 @@
 // plots it came from. Plots that are not one grid are refused, with a reason that names the plot.
 // Sizes are metres of the map grid (`ground: false`), which is what MiniGIS uses.
 
+import { tx, logged, locale } from '../../mgis2x/i18n.js';
 import { SPRAY_COLUMNS, TrialError, build, normalizePattern } from './design.js';
 import { MAX_PLOTS, DEFAULT_NUMBERING, effectivePattern, makeRecord, normalizeDesign, numbering, plotId, trialFromRecord } from './record.js';
 import { CORNERS, norm } from './place.js';
@@ -17,7 +18,7 @@ const SAME_LINE = 0.05;
 /** Columns the trial makes itself: never carried over, or only (as NAME_1) when they say something else. */
 const DROPPED = new Set(['||', 'DATE', 'TIME', 'ID']);
 const OWN = new Set(['ROW', 'COL', 'AREA', 'NUMBER', 'BLOCK', 'NAME']);
-const NO_GRID = 'The plots do not lie in straight rows and columns, or they are more than one trial.';
+const NO_GRID = tx('The plots do not lie in straight rows and columns, or they are more than one trial.');
 const LABEL_COLUMNS = ['NAME', 'PLOT', 'PLOT_ID', 'PLOTID', 'LABEL'];
 
 const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI;
@@ -249,19 +250,19 @@ function numberingOf(cells, rows, cols) {
  *          numbering rule; labels: how many labels are kept as text instead
  * Throws TrialError with a reason for the user when the plots are not one grid.
  */
-export function trialFromShapes({ plots, lines = [], columns = [], zone, name = 'Trial' }) {
-  if (!plots?.length) throw new TrialError('There are no plots in this layer.');
-  if (plots.length > MAX_PLOTS) throw new TrialError(`A trial can have at most ${MAX_PLOTS.toLocaleString('en')} plots; this layer has ${plots.length.toLocaleString('en')}.`);
+export function trialFromShapes({ plots, lines = [], columns = [], zone, name = tx('Trial') }) {
+  if (!plots?.length) throw new TrialError(tx('There are no plots in this layer.'));
+  if (plots.length > MAX_PLOTS) throw new TrialError(tx`A trial can have at most ${MAX_PLOTS.toLocaleString(locale('en'))} plots; this layer has ${plots.length.toLocaleString(locale('en'))}.`);
   let labels = plots.map((f) => text(f.label));
   const labelColumn = labels.some(Boolean) ? null : LABEL_COLUMNS.map((k) => columns.find((c) => c.toUpperCase() === k)).find((c) => c && plots.some((f) => text(f.attrs?.[c])));
   if (labelColumn) labels = plots.map((f) => text(f.attrs?.[labelColumn]));
-  const called = (i) => (labels[i] ? `Plot "${labels[i]}"` : `Plot ${i + 1} of the layer`);
+  const called = (i) => (labels[i] ? tx`Plot "${labels[i]}"` : tx`Plot ${i + 1} of the layer`);
 
   const rings = plots.map((f) => cornersOf(f.coords)), odd = rings.findIndex((r) => r.length !== 4);
-  if (odd >= 0) throw new TrialError(`${called(odd)} is not a rectangle${rings.filter((r) => r.length !== 4).length > 1 ? ', and it is not the only one' : ''}. A trial has rectangular plots only.`);
+  if (odd >= 0) throw new TrialError(tx`${called(odd)} is not a rectangle${rings.filter((r) => r.length !== 4).length > 1 ? tx(', and it is not the only one') : ''}. A trial has rectangular plots only.`);
   const drawn = lines.filter((f) => f.coords?.length >= 2);
   let angle = readFrom(sideAngle(rings), rings, plots, labels, drawn), g = gridAt(rings, rings[0][0], angle);
-  if (Math.min(...[...g.x, ...g.y].map(([a, b]) => b - a)) < 0.01) throw new TrialError('A plot in this layer has no width.');
+  if (Math.min(...[...g.x, ...g.y].map(([a, b]) => b - a)) < 0.01) throw new TrialError(tx('A plot in this layer has no width.'));
   const more = drift(g);
   if (Math.abs(more) > 1e-9 && Math.abs(more) < 1) { const again = gridAt(rings, rings[0][0], angle + more); if (again.cols.spread + again.rows.spread <= g.cols.spread + g.rows.spread + 1e-9) { g = again; angle += more; } }
 
@@ -272,11 +273,11 @@ export function trialFromShapes({ plots, lines = [], columns = [], zone, name = 
     const id = plotId(g.rows.at[i] + 1, g.cols.at[i] + 1);
     const j = cells.get(id);
     if (j !== undefined && Math.hypot(mean(g.x[i]) - mean(g.x[j]), mean(g.y[i]) - mean(g.y[j])) > 0.2 * Math.min(g.x[i][1] - g.x[i][0], g.y[i][1] - g.y[i][0])) throw new TrialError(NO_GRID);
-    if (j !== undefined) throw new TrialError(`${called(i)} lies on the same place as ${called(j).replace('Plot', 'plot')}.`);
+    if (j !== undefined) throw new TrialError(tx`${called(i)} lies on the same place as ${called(j).replace(/^\p{L}/u, (c) => c.toLowerCase())}.`);
     cells.set(id, i);
   });
   const gaps = (edges) => edges.slice(1).map((e, i) => e[0] - edges[i][1]);
-  for (const [edges, what] of [[g.cols.edges, 'columns'], [g.rows.edges, 'rows']]) if (gaps(edges).some((v) => v < -0.05)) throw new TrialError(`The plots do not lie in one grid: some ${what} overlap.`);
+  for (const [edges, what] of [[g.cols.edges, 'columns'], [g.rows.edges, 'rows']]) if (gaps(edges).some((v) => v < -0.05)) throw new TrialError(tx`The plots do not lie in one grid: some ${what} overlap.`);
 
   // the sizes, as simply as they can be said
   const p = { name, rows, cols }, sizes = (edges) => period(alike(edges.map(([a, b]) => b - a), spread));
@@ -327,7 +328,7 @@ export function trialFromShapes({ plots, lines = [], columns = [], zone, name = 
     const d = Math.min(...other.map((r) => Math.hypot(q[0] - r[0], q[1] - r[1])));
     if (d > off) { off = d; worst = i; }
   }
-  if (off > MAX_OFF) throw new TrialError(`The plots do not lie in one grid: ${called(worst).replace('Plot', 'plot')} is ${off.toFixed(2)} m away from where its row and column put it.`);
+  if (off > MAX_OFF) throw new TrialError(tx`The plots do not lie in one grid: ${called(worst).replace(/^\p{L}/u, (c) => c.toLowerCase())} is ${off.toFixed(2)} m away from where its row and column put it.`);
 
   // plot data: labels the numbering does not give, the columns, and places without a plot
   const same = (col) => [...cells].every(([id, i]) => {
@@ -342,7 +343,7 @@ export function trialFromShapes({ plots, lines = [], columns = [], zone, name = 
     let k2 = 1; while (columns.includes(`${col}_${k2}`)) k2++;
     names.set(col, `${col}_${k2}`);
   }
-  const data = { columns: [...names.values()], plots: {}, source: 'the imported layer' };
+  const data = { columns: [...names.values()], plots: {}, source: logged('the imported layer') };
   let missing = 0;
   for (let row = 1; row <= rows; row++) for (let col = 1; col <= cols; col++) {
     const id = plotId(row, col), i = cells.get(id);
@@ -360,15 +361,15 @@ export function trialFromShapes({ plots, lines = [], columns = [], zone, name = 
 /** What was found, as lines for the user to check before a trial is made. */
 export function foundText(found) {
   const { rows, cols, plots, missing, off, lines } = found, s = (n) => (n === 1 ? '' : 's');
-  const out = [`${rows} row${s(rows)} of ${cols} plot${s(cols)}: ${plots} plot${s(plots)}${missing ? `, ${missing} place${s(missing)} without a plot` : ''}.`,
-    off < 0.0015 ? 'Every plot comes out at the same place.' : `Every plot comes out within ${off < 0.01 ? `${Math.ceil(off * 1000)} mm` : `${Math.ceil(off * 100)} cm`} of where it is now.`];
+  const out = [tx`${rows} row${s(rows)} of ${cols} plot${s(cols)}: ${plots} plot${s(plots)}${missing ? tx`, ${missing} place${s(missing)} without a plot` : ''}.`,
+    off < 0.0015 ? tx('Every plot comes out at the same place.') : tx`Every plot comes out within ${off < 0.01 ? `${Math.ceil(off * 1000)} mm` : `${Math.ceil(off * 100)} cm`} of where it is now.`];
   if (lines.total) {
     const kept = lines.total - lines.lost;
-    out.push(lines.lost ? `${kept} of ${lines.total} AB lines come out on the same line; ${lines.lost} do${lines.lost === 1 ? 'es' : ''} not belong to a trial design and stay${lines.lost === 1 ? 's' : ''} in the imported field.` : `All ${lines.total} AB lines come out on the same line${lines.uneven ? `; ${lines.uneven} of them end${lines.uneven === 1 ? 's' : ''} at another place` : ''}.`);
+    out.push(lines.lost ? tx`${kept} of ${lines.total} AB lines come out on the same line; ${lines.lost} do${lines.lost === 1 ? 'es' : ''} not belong to a trial design and stay${lines.lost === 1 ? 's' : ''} in the imported field.` : tx`All ${lines.total} AB lines come out on the same line${lines.uneven ? tx`; ${lines.uneven} of them end${lines.uneven === 1 ? 's' : ''} at another place` : ''}.`);
   }
-  if (lines.added) out.push(`The builder adds ${lines.added} guidance line${s(lines.added)} of its own.`);
-  if (found.numbered) out.push('The plot numbers follow a rule the builder knows, so new plots get numbers too.');
-  else if (found.labels) out.push('Every plot keeps its label.');
-  if (found.columns.length) out.push(`Plot data kept: ${found.columns.join(', ')}.`);
+  if (lines.added) out.push(tx`The builder adds ${lines.added} guidance line${s(lines.added)} of its own.`);
+  if (found.numbered) out.push(tx('The plot numbers follow a rule the builder knows, so new plots get numbers too.'));
+  else if (found.labels) out.push(tx('Every plot keeps its label.'));
+  if (found.columns.length) out.push(tx`Plot data kept: ${found.columns.join(', ')}.`);
   return out;
 }

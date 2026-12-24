@@ -1,6 +1,8 @@
 // Orthomosaics are named "yyyymmdd location drone ...". The date, the season (its year), the place and the
 // drone are read from the name, so pictures can be listed and switched by season. Pure: no DOM, no storage.
 
+import { tx } from '../mgis2x/i18n.js';
+
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 export const OTHER = '-';
 
@@ -22,11 +24,11 @@ export function parseOrthoName(name) {
 export const seasonOf = (rec) => String(rec.season || parseOrthoName(rec.name)?.year || OTHER);
 
 export const GROUPINGS = [
-  { key: 'season', label: 'By season', sub: 'The year at the start of the name' },
-  { key: 'area', label: 'By area', sub: 'Pictures that cover the same ground, named after the field under them' },
-  { key: 'location', label: 'By location', sub: 'The word after the date' },
-  { key: 'drone', label: 'By drone', sub: 'The second word after the date' },
-  { key: 'list', label: 'One list', sub: 'In the order they are drawn; drag to change it' },
+  { key: 'season', label: tx('By season'), sub: tx('The year at the start of the name') },
+  { key: 'area', label: tx('By area'), sub: tx('Pictures that cover the same ground, named after the field under them') },
+  { key: 'location', label: tx('By location'), sub: tx('The word after the date') },
+  { key: 'drone', label: tx('By drone'), sub: tx('The second word after the date') },
+  { key: 'list', label: tx('One list'), sub: tx('In the order they are drawn; drag to change it') },
 ];
 
 /**
@@ -41,7 +43,7 @@ export function groupImages(images, by = 'season', opts = {}) {
     const p = parseOrthoName(r.name);
     const key = by === 'season' ? seasonOf(r) : by === 'location' ? (p?.location || OTHER) : (p?.drone || OTHER);
     const k = key.toLowerCase();
-    if (!groups.has(k)) groups.set(k, { key: k, label: key === OTHER ? (by === 'season' ? 'No date in the name' : by === 'location' ? 'No location in the name' : 'No drone in the name') : key, items: [] });
+    if (!groups.has(k)) groups.set(k, { key: k, label: key === OTHER ? (by === 'season' ? tx('No date in the name') : by === 'location' ? tx('No location in the name') : tx('No drone in the name')) : key, items: [] });
     groups.get(k).items.push(r);
   }
   const out = [...groups.values()];
@@ -74,7 +76,7 @@ export function sortedByDate(images) {
 export function nameFacts(name) {
   const p = parseOrthoName(name);
   if (!p) return '';
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const months = [tx('Jan'), tx('Feb'), tx('Mar'), tx('Apr'), tx('May'), tx('Jun'), tx('Jul'), tx('Aug'), tx('Sep'), tx('Oct'), tx('Nov'), tx('Dec')];
   return [`${Number(p.date.slice(8))} ${months[Number(p.date.slice(5, 7)) - 1]} ${p.year}`, p.location, p.drone].filter(Boolean).join(' · ');
 }
 
@@ -110,13 +112,13 @@ export function groupByArea(images, { extentOf = () => null, nameOf = () => '' }
     const places = new Map();
     for (const r of c.items) { const p = parseOrthoName(r.name)?.location; if (p) places.set(p, (places.get(p) || 0) + 1); }
     const place = [...places.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
-    const label = nameOf(c.extent) || place || `Area at ${Math.round((c.extent[0] + c.extent[2]) / 2)} E, ${Math.round((c.extent[1] + c.extent[3]) / 2)} N`;
+    const label = nameOf(c.extent) || place || tx`Area at ${Math.round((c.extent[0] + c.extent[2]) / 2)} E, ${Math.round((c.extent[1] + c.extent[3]) / 2)} N`;
     return { key: `area:${label.toLowerCase()}`, label, items: c.items, extent: c.extent };
   });
   out.sort((a, b) => byName.compare(a.label, b.label));
   const seen = new Map();
   for (const g of out) { const n = (seen.get(g.key) || 0) + 1; seen.set(g.key, n); if (n > 1) { g.key += `#${n}`; g.label += ` (${n})`; } }
-  if (lost.length) out.push({ key: OTHER, label: 'Place not known', items: lost, extent: null });
+  if (lost.length) out.push({ key: OTHER, label: tx('Place not known'), items: lost, extent: null });
   for (const g of out) g.items.sort((a, b) => when(b).localeCompare(when(a)) || byName.compare(a.name, b.name));
   return out;
 }

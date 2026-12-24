@@ -44,8 +44,16 @@ def browser():
             b.close()
 
 
-def open_page(b, device, url, errors, **extra):
+def in_language(ctx, lang='en'):
+    """The app opens in this language. The checks read the English words, so that is what they ask for; a new browser starts in Norwegian."""
+    ctx.add_init_script(f"try {{ if (!localStorage.getItem('mgis2x.lang')) localStorage.setItem('mgis2x.lang', JSON.stringify({lang!r})); }} catch {{}}")
+    return ctx
+
+
+def open_page(b, device, url, errors, lang='en', **extra):
     ctx = b.new_context(accept_downloads=True, **DEVICES[device], **extra)
+    if lang:
+        in_language(ctx, lang)
     page = ctx.new_page()
     page.on('pageerror', lambda e: errors.append(f'{device}: {e}'))
     page.on('console', lambda m: errors.append(f'{device} console: {m.text}') if m.type == 'error' else None)

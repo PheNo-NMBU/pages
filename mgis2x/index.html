@@ -10,6 +10,10 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="styles.css">
+<script data-start>
+  // in Norwegian the page is shown once its words are translated; after three seconds it is shown anyway
+  try { if (localStorage.getItem('mgis2x.lang') !== '"en"') { document.documentElement.classList.add('untranslated'); setTimeout(() => document.documentElement.classList.remove('untranslated'), 3000); } } catch { /* shown in English first */ }
+</script>
 </head>
 <body>
 <header class="top">
@@ -22,6 +26,7 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>On map</span>
   </button>
   <button id="btn-open" class="btn" hidden>Open…</button>
+  <button id="btn-lang" class="btn lang">EN</button>
   <button id="btn-settings" class="btn icon" aria-label="Settings" title="Settings">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4.5v5M6 14.5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   </button>

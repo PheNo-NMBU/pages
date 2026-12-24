@@ -9,6 +9,7 @@
 //
 // The layouts follow what MiniGIS V2 writes. They have not been tried on a machine from here.
 
+import { tx } from '../../mgis2x/i18n.js';
 import { epsgInfo, utmToLonLat } from '../../mgis2x/utm.js';
 import { safeFileName } from '../../mgis2x/exporter.js';
 import { TrialError } from './design.js';
@@ -25,7 +26,7 @@ const BUILT_IN = ['||', 'ROW', 'COL', 'DATE', 'TIME', 'ID', 'NAME', 'AREA', 'NUM
 
 function lonLatOf(zone) {
   const info = epsgInfo(zone);
-  if (info?.kind !== 'utm') throw new TrialError('The trial is not in a UTM zone, so it cannot be written for a machine.');
+  if (info?.kind !== 'utm') throw new TrialError(tx('The trial is not in a UTM zone, so it cannot be written for a machine.'));
   return (coords) => coords.map(([x, y]) => utmToLonLat(x, y, info.zone, info.south));
 }
 const live = (t) => t.plots.filter((f) => !f.removed);
@@ -54,7 +55,7 @@ export function wintersteigerFiles(trials, now = new Date()) {
     const ll = lonLatOf(t.record.zone);
     for (const f of live(t)) { shapes.push(ll(closed(f.coords))); rows.push([f.attrs.ROW, f.attrs.COL, nameOf(f), ...extra.map((k) => f.attrs[k] ?? '')]); }
   }
-  if (!shapes.length) throw new TrialError('There are no plots to write.');
+  if (!shapes.length) throw new TrialError(tx('There are no plots to write.'));
   const s = writeShapefile('polygon', shapes, [INT('ROW'), INT('COL'), TEXT('NAME'), ...names.map(TEXT)], rows, now), enc = new TextEncoder();
   return { zipName: `${stem}.zip`, plots: shapes.length, files: [{ name: `${stem}.shp`, bytes: s.shp }, { name: `${stem}.shx`, bytes: s.shx }, { name: `${stem}.dbf`, bytes: s.dbf }, { name: `${stem}.prj`, bytes: enc.encode(PRJ_WGS84) }] };
 }
@@ -107,10 +108,10 @@ export function aggpsFiles(t, trial, o = {}, now = new Date()) {
   const folder = `AgGPS/Data/${plainName(o.client, 'Client')}/${plainName(o.farm, 'Farm')}/${plainName(o.field || trial.name, 'Field')}`;
   const files = [], add = (name, s) => { for (const ext of ['shp', 'shx', 'dbf']) files.push({ name: `${folder}/${name}.${ext}`, bytes: s[ext] }); };
   let plots = live(t).map((f) => ({ coords: f.coords, plot: f })), extraLines = [], extraName = '';
-  if (!plots.length) throw new TrialError('There are no plots to write.');
+  if (!plots.length) throw new TrialError(tx('There are no plots to write.'));
   if (o.tmx) {
     const passes = machinePasses(t);
-    if (!passes) throw new TrialError('The TMX-2050 layout needs a machine in the design: its working width and sections.');
+    if (!passes) throw new TrialError(tx('The TMX-2050 layout needs a machine in the design: its working width and sections.'));
     plots = passes.areas; extraLines = passes.sections; extraName = 'Parcel_TMX';
   } else if (o.outlines) { extraLines = plots.map((p) => closed(p.coords)); extraName = 'Parcel'; }
 
@@ -135,7 +136,7 @@ export function aggpsFiles(t, trial, o = {}, now = new Date()) {
   if (t.lines.length || extraLines.length) {
     add('LineFeature', writeShapefile('line', [...t.lines.map((f) => ll(f.coords)), ...extraLines.map(ll)], lineFields,
       [...lineRows, ...extraLines.map(() => [date, time, TRIMBLE_IDS.lineParcel, extraName, 0, '', 0, 0])], now));
-  } else notes.push('The design has no guidance lines, so no LineFeature file was written.');
+  } else notes.push(tx('The design has no guidance lines, so no LineFeature file was written.'));
   if (o.swaths && t.lines.length) add('Swaths', writeShapefile('line', t.lines.map((f) => ll(f.coords)), lineFields, lineRows.map((r, i) => [r[0], r[1], t.lines[i].coords.length > 2 ? 1 : 0, ...r.slice(3)]), now));
   if (o.firstPoint) {
     const c = plots[0].plot.coords, mid = ll([[(c[0][0] + c[2][0]) / 2, (c[0][1] + c[2][1]) / 2]])[0];

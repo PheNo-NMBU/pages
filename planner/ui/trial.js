@@ -1,6 +1,7 @@
 // The trial builder and the sheets around a placed trial (position, history, bin).
 // All rules live in ../trial/*.js and ../trials.js; this file reads controls and shows results.
 
+import { tx, logged, shownText, locale } from '../../mgis2x/i18n.js';
 import { $, download, h } from '../../mgis2x/ui/dom.js';
 import { chooseFrom, openSheet, topSheet } from '../../mgis2x/ui/sheet.js';
 import { timeStamp } from '../../mgis2x/exporter.js';
@@ -33,10 +34,10 @@ import { makeZip } from '../../mgis2x/zip.js';
 import { build } from '../trial/design.js';
 
 // corners by row and column, not by left and right: a turned trial has no left and right of its own
-const ANCHOR_NAMES = { bl: 'row 1, column 1', br: 'row 1, last column', tr: 'last row, last column', tl: 'last row, column 1' };
-const CORNER_NAMES = { bl: 'Row 1, column 1 (start)', br: 'Row 1, last column', tr: 'Last row, last column', tl: 'Last row, column 1' };
-const MY_DESIGNS = 'My designs';
-const SIZE_HELP = 'One number for all, or a sequence that repeats: "8 4" alternates 8 m and 4 m; "3x1.5 6" is three of 1.5 m, then one of 6 m.';
+const ANCHOR_NAMES = { bl: tx('row 1, column 1'), br: tx('row 1, last column'), tr: tx('last row, last column'), tl: tx('last row, column 1') };
+const CORNER_NAMES = { bl: tx('Row 1, column 1 (start)'), br: tx('Row 1, last column'), tr: tx('Last row, last column'), tl: tx('Last row, column 1') };
+const MY_DESIGNS = 'My designs';      // kept in the design; shown in the language of the page
+const SIZE_HELP = tx('One number for all, or a sequence that repeats: "8 4" alternates 8 m and 4 m; "3x1.5 6" is three of 1.5 m, then one of 6 m.');
 
 /**
  * @param app {{S, store, setWs, shapes: () => object, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, closeLayerSheet, dbGet, dbPut}}
@@ -70,6 +71,8 @@ export function setupTrials(app) {
     const { deleted, ...back } = d;
     setMine([...mine().filter((x) => x.pattern.name !== name), back], { designBin: S().ws.designBin.filter((x) => x !== d) });
   }
+  /** A starter design is known by its English name; what is shown, and the trial made from it, are in the language of the page. */
+  const shownName = (d) => (d.builtin ? tx(d.pattern.name) : d.pattern.name);
   const allDesigns = () => [...STARTER_DESIGNS.map((d) => ({ ...d, builtin: true })), ...mine()];
 
   /** Put a changed workspace and a trial's new shapes on the map. */
@@ -100,35 +103,35 @@ export function setupTrials(app) {
       const cell = (t, key, label, mode = 'decimal') => h('label', { class: 'trcell' }, h('span', { class: 'trlab' }, label),
         h('input', { class: 'textfield', type: 'text', inputmode: mode, value: String(t[key] ?? ''), 'aria-label': label, placeholder: label, 'data-key': key, oninput: (e) => { t[key] = e.target.value; err.textContent = ''; } }));
       const paint = () => box.replaceChildren(
-        h('div', { class: 'trrow trhead' }, h('span', {}, 'Name'), h('span', {}, 'Working width (m)'), h('span', {}, 'Sections'), h('span', {}, 'Way between rows (m)'), h('span', {})),
-        ...list.map((t, i) => h('div', { class: 'trrow', 'data-i': String(i) }, cell(t, 'name', 'Name', 'text'), cell(t, 'width', 'Working width (m)'), cell(t, 'sections', 'Sections', 'numeric'), cell(t, 'way', 'Way between rows (m)'),
-          h('button', { class: 'iconbtn', 'aria-label': `Remove ${t.name || 'this tractor'}`, onclick: () => { list.splice(i, 1); paint(); } }, '✕'))));
+        h('div', { class: 'trrow trhead' }, h('span', {}, tx('Name')), h('span', {}, tx('Working width (m)')), h('span', {}, tx('Sections')), h('span', {}, tx('Way between rows (m)')), h('span', {})),
+        ...list.map((t, i) => h('div', { class: 'trrow', 'data-i': String(i) }, cell(t, 'name', tx('Name'), 'text'), cell(t, 'width', tx('Working width (m)')), cell(t, 'sections', tx('Sections'), 'numeric'), cell(t, 'way', tx('Way between rows (m)')),
+          h('button', { class: 'iconbtn', 'aria-label': tx`Remove ${t.name || tx('this tractor')}`, onclick: () => { list.splice(i, 1); paint(); } }, '✕'))));
       paint();
       const save = () => {
-        for (let i = 0; i < list.length; i++) { const p = tractorProblem(list[i], list.slice(0, i).map((x) => ({ name: String(x.name).trim() }))); if (p) { err.textContent = `${list[i].name || `Row ${i + 1}`}: ${p}`; return; } }
+        for (let i = 0; i < list.length; i++) { const p = tractorProblem(list[i], list.slice(0, i).map((x) => ({ name: String(x.name).trim() }))); if (p) { err.textContent = `${list[i].name || tx`Row ${i + 1}`}: ${p}`; return; } }
         const clean = normalizeTractors(list);
         if (JSON.stringify(clean) !== JSON.stringify(normalizeTractors(S().ws.tractors))) setWs({ ...S().ws, tractors: clean });
         sheet.close();
       };
-      const sheet = openSheet({ title: 'Tractors', onClose: () => resolve(),
-        body: [h('p', { class: 'muted' }, 'Kept with the seasons, so everyone who shares them has the same list. The way between rows is set from the tractor when it is given, for example its track.'), box, err,
-          h('button', { class: 'btn', id: 'tr-add', onclick: () => { list.push({ name: '', width: '', sections: '1', way: '' }); paint(); box.querySelector('.trrow:last-child input')?.focus(); } }, 'Add a tractor')],
-        foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'tr-save', onclick: save }, 'Save')] });
+      const sheet = openSheet({ title: tx('Tractors'), onClose: () => resolve(),
+        body: [h('p', { class: 'muted' }, tx('Kept with the seasons, so everyone who shares them has the same list. The way between rows is set from the tractor when it is given, for example its track.')), box, err,
+          h('button', { class: 'btn', id: 'tr-add', onclick: () => { list.push({ name: '', width: '', sections: '1', way: '' }); paint(); box.querySelector('.trrow:last-child input')?.focus(); } }, tx('Add a tractor'))],
+        foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, tx('Cancel')), h('button', { class: 'btn primary', id: 'tr-save', onclick: save }, tx('Save'))] });
     });
   }
 
   function openBuilder(fieldId = null, where = {}) {
     const editing = fieldId ? S().ws.fields[fieldId] : null;
     // the season a new trial goes to: chosen here, shown all the time, so placing asks nothing
-    const NEW_SEASON = `Season ${new Date().getFullYear()}`;
+    const NEW_SEASON = tx`Season ${new Date().getFullYear()}`;
     const seasonChoices = () => { const g = S().ws.groups.filter((x) => !x.protected); return [...g.filter((x) => !x.permanent), ...g.filter((x) => x.permanent)]; };
     const ownGroup = (id) => S().ws.groups.find((g) => g.fields.includes(id));
     // usually a new trial is for the latest season; a season whose menu was used wins
     const startSeason = () => { const list = seasonChoices(), has = (id) => id && list.some((g) => g.id === id); return has(where.groupId) ? where.groupId : M.latestSeason(S().ws) || '+new'; };
-    const seasonSel = editing ? null : h('select', { class: 'textfield', id: 'tb-season', 'aria-label': 'Season the trial goes to' },
-      seasonChoices().map((g) => h('option', { value: g.id }, g.permanent ? `${g.name} (not tied to a season)` : g.name)), h('option', { value: '+new' }, `New season: ${NEW_SEASON}`));
+    const seasonSel = editing ? null : h('select', { class: 'textfield', id: 'tb-season', 'aria-label': tx('Season the trial goes to') },
+      seasonChoices().map((g) => h('option', { value: g.id }, g.permanent ? tx`${g.name} (not tied to a season)` : g.name)), h('option', { value: '+new' }, tx`New season: ${NEW_SEASON}`));
     if (seasonSel) seasonSel.value = startSeason();
-    const seasonEl = h('label', { class: 'field tb-f wide', id: 'tb-season-field' }, h('span', { class: 'lab' }, editing ? 'Season' : 'Goes to the season'),
+    const seasonEl = h('label', { class: 'field tb-f wide', id: 'tb-season-field' }, h('span', { class: 'lab' }, editing ? tx('Season') : tx('Goes to the season')),
       editing ? h('div', { id: 'tb-season-now' }, ownGroup(fieldId)?.name || '-') : seasonSel);
     // a new trial starts from the values of the last one made or typed here, not from the first starter design
     const LAST_KEY = 'planner-trial-last';
@@ -161,16 +164,16 @@ export function setupTrials(app) {
     };
     const section = (title, note, ...kids) => h('section', { class: 'tb-sec' }, h('h3', {}, title), note ? h('p', { class: 'muted' }, note) : null, ...kids);
 
-    const machineBox = h('div', { class: 'tb-grid' }), maintBox = h('div', { class: 'tb-grid' }), gcpBox = h('div', { class: 'tb-grid' }), sprayBox = section('Spray lane', 'The lane the sprayer drives in, beside the plots.'), blockBox = h('div', { class: 'tb-grid' });
-    const fitBtn = h('button', { class: 'btn small', id: 'tb-fit', hidden: true, onclick: () => { const need = machineWidthMismatch(design.pattern); if (need !== null) { form.width = valuesToText(need); els.width.el.value = form.width; update(); } } }, 'Set the plot width to fit');
+    const machineBox = h('div', { class: 'tb-grid' }), maintBox = h('div', { class: 'tb-grid' }), gcpBox = h('div', { class: 'tb-grid' }), sprayBox = section(tx('Spray lane'), tx('The lane the sprayer drives in, beside the plots.')), blockBox = h('div', { class: 'tb-grid' });
+    const fitBtn = h('button', { class: 'btn small', id: 'tb-fit', hidden: true, onclick: () => { const need = machineWidthMismatch(design.pattern); if (need !== null) { form.width = valuesToText(need); els.width.el.value = form.width; update(); } } }, tx('Set the plot width to fit'));
     const machineNote = h('div', { class: 'pwarn', id: 'tb-machine-note' });
     const drawing = h('div', { class: 'tb-draw', id: 'tb-drawing' }), preview = h('div', { class: 'tb-prev', id: 'tb-preview' }, drawing), summary = h('div', { class: 'tb-sum', id: 'tb-summary' }), message = h('div', { class: 'note bad', id: 'tb-message', hidden: true });
     const legend = h('div', { class: 'tb-legend', id: 'tb-legend' });
     const gallery = h('div', { class: 'tb-designs', id: 'tb-designs' });
 
     const dataStatus = h('div', { class: 'tb-sum', id: 'tb-data-status' });
-    const dataBtn = h('button', { class: 'btn', id: 'tb-data-open', onclick: () => dataSheet() }, 'Add plot data…');
-    const dataOff = h('button', { class: 'btn', id: 'tb-data-remove', hidden: true, onclick: () => { plotData = null; sizes = null; lock(); update(); } }, 'Remove the plot data');
+    const dataBtn = h('button', { class: 'btn', id: 'tb-data-open', onclick: () => dataSheet() }, tx('Add plot data…'));
+    const dataOff = h('button', { class: 'btn', id: 'tb-data-remove', hidden: true, onclick: () => { plotData = null; sizes = null; lock(); update(); } }, tx('Remove the plot data'));
 
     /** Plot data fixes the number of rows and columns, and the sizes its file gave. */
     function lock() {
@@ -181,27 +184,27 @@ export function setupTrials(app) {
       els.length.el.disabled = !!sizes?.parcel_lengths;
       els.way.el.disabled = els.blockGap.el.disabled = !!sizes?.way_widths;
       dataOff.hidden = !plotData;
-      dataBtn.textContent = plotData ? 'Replace the plot data…' : 'Add plot data…';
-      if (!plotData) { dataStatus.textContent = 'No plot data. Plots get their number as label.'; return; }
+      dataBtn.textContent = plotData ? tx('Replace the plot data…') : tx('Add plot data…');
+      if (!plotData) { dataStatus.textContent = tx('No plot data. Plots get their number as label.'); return; }
       const all = Object.values(plotData.plots), n = all.filter((d) => !d.removed).length, gone = all.length - n, from = sizesText(sizes);
-      dataStatus.textContent = [`${n} plot${n === 1 ? '' : 's'} from ${plotData.source || 'plot data'}`, fixed ? `${plotData.rows} rows x ${plotData.cols} columns, set by the data` : null,
-        gone ? `${gone} place${gone === 1 ? '' : 's'} without a plot` : null, plotData.columns?.length ? `attributes: ${plotData.columns.join(', ')}` : null,
-        from ? `${from} come from the file` : null].filter(Boolean).join(' · ');
+      dataStatus.textContent = [tx`${n} plot${n === 1 ? '' : 's'} from ${shownText(plotData.source || 'plot data')}`, fixed ? tx`${plotData.rows} rows x ${plotData.cols} columns, set by the data` : null,
+        gone ? tx`${gone} place${gone === 1 ? '' : 's'} without a plot` : null, plotData.columns?.length ? tx`attributes: ${plotData.columns.join(', ')}` : null,
+        from ? tx`${from} come from the file` : null].filter(Boolean).join(' · ');
     }
 
     function dataSheet() {
-      let key = 'auto', own = { ...OWN_DEFAULT }, source = 'pasted text';
-      const area = h('textarea', { class: 'textfield tb-area', id: 'data-text', rows: 8, 'aria-label': 'Plot data', spellcheck: 'false', placeholder: 'Paste cells copied from a spreadsheet, or the lines of a file' });
+      let key = 'auto', own = { ...OWN_DEFAULT }, source = logged('pasted text');
+      const area = h('textarea', { class: 'textfield tb-area', id: 'data-text', rows: 8, 'aria-label': tx('Plot data'), spellcheck: 'false', placeholder: tx('Paste cells copied from a spreadsheet, or the lines of a file') });
       const help = h('p', { class: 'muted', id: 'data-help' }), err = h('div', { class: 'note bad', id: 'data-err', hidden: true });
       const pick = (id, label, options, value, set) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label),
         h('select', { class: 'textfield', id, onchange: (e) => { set(e.target.value); draw(); } }, options.map(([k, text]) => h('option', { value: k, selected: k === value }, text))));
       const col = (k, label) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', id: `data-own-${k}`, value: own[k], autocomplete: 'off', oninput: (e) => { own[k] = e.target.value; } }));
-      const headBtn = h('button', { class: 'chip', id: 'data-own-header', 'aria-pressed': 'true', onclick: () => { own.header = !own.header; headBtn.setAttribute('aria-pressed', String(own.header)); } }, 'First line is a header');
-      const ownBox = h('div', { id: 'data-own', hidden: true }, h('p', { class: 'muted' }, 'For each column type its header name, or its position counted from 1. Row and column are needed; leave the rest empty when the file does not have it.'),
-        h('div', { class: 'tb-grid' }, pick('data-own-sep', 'Separator', [['semicolon', 'Semicolon'], ['comma', 'Comma'], ['tab', 'Tab'], ['space', 'Space']], own.separator, (v) => { own.separator = v; }),
-          h('div', { class: 'seg' }, headBtn), col('row', 'Row number'), col('col', 'Column number'), col('label', 'Plot label'),
-          pick('data-own-unit', 'Sizes are in', Object.keys({ m: 1, cm: 1, dm: 1, mm: 1 }).map((u) => [u, u]), own.unit, (v) => { own.unit = v; }),
-          col('width', 'Plot width'), col('length', 'Plot length'), col('way', 'Way between rows'), col('base', 'Path between columns')));
+      const headBtn = h('button', { class: 'chip', id: 'data-own-header', 'aria-pressed': 'true', onclick: () => { own.header = !own.header; headBtn.setAttribute('aria-pressed', String(own.header)); } }, tx('First line is a header'));
+      const ownBox = h('div', { id: 'data-own', hidden: true }, h('p', { class: 'muted' }, tx('For each column type its header name, or its position counted from 1. Row and column are needed; leave the rest empty when the file does not have it.')),
+        h('div', { class: 'tb-grid' }, pick('data-own-sep', tx('Separator'), [['semicolon', tx('Semicolon')], ['comma', tx('Comma')], ['tab', tx('Tab')], ['space', tx('Space')]], own.separator, (v) => { own.separator = v; }),
+          h('div', { class: 'seg' }, headBtn), col('row', tx('Row number')), col('col', tx('Column number')), col('label', tx('Plot label')),
+          pick('data-own-unit', tx('Sizes are in'), Object.keys({ m: 1, cm: 1, dm: 1, mm: 1 }).map((u) => [u, u]), own.unit, (v) => { own.unit = v; }),
+          col('width', tx('Plot width')), col('length', tx('Plot length')), col('way', tx('Way between rows')), col('base', tx('Path between columns'))));
       const draw = () => { help.textContent = LAYOUTS.find((l) => l.key === key).help; ownBox.hidden = key !== 'own'; };
       const fileIn = h('input', { type: 'file', accept: '.csv,.txt,.tsv,.dat,text/*', hidden: true, id: 'data-file', onchange: async (e) => {
         const file = e.target.files[0]; e.target.value = '';
@@ -216,43 +219,43 @@ export function setupTrials(app) {
           plotData = { columns: d.columns, plots: d.plots, rows: d.rows, cols: d.cols, source, layout: d.layout };
           sizes = d.sizes;
           lock(); update(); s.close();
-          toast(`${d.count} plot${d.count === 1 ? '' : 's'} read: ${d.rows} rows x ${d.cols} columns.`);
+          toast(tx`${d.count} plot${d.count === 1 ? '' : 's'} read: ${d.rows} rows x ${d.cols} columns.`);
         } catch (e) { err.textContent = e.message; err.hidden = false; }
       };
-      const s = openSheet({ title: 'Plot data', body: [
-        pick('data-layout', 'Layout', LAYOUTS.map((l) => [l.key, l.name]), key, (v) => { key = v; }), help, ownBox, area, err, fileIn,
-        h('p', { class: 'muted' }, 'Row 1 is the bottom row and column 1 the left column. In copied cells the top line is the far end of the field.') ],
-      foot: [h('button', { class: 'btn', id: 'data-choose', onclick: () => fileIn.click() }, 'Choose a file…'), h('button', { class: 'btn primary', id: 'data-use', onclick: use }, 'Use this data')] });
+      const s = openSheet({ title: tx('Plot data'), body: [
+        pick('data-layout', tx('Layout'), LAYOUTS.map((l) => [l.key, l.name]), key, (v) => { key = v; }), help, ownBox, area, err, fileIn,
+        h('p', { class: 'muted' }, tx('Row 1 is the bottom row and column 1 the left column. In copied cells the top line is the far end of the field.')) ],
+      foot: [h('button', { class: 'btn', id: 'data-choose', onclick: () => fileIn.click() }, tx('Choose a file…')), h('button', { class: 'btn primary', id: 'data-use', onclick: use }, tx('Use this data'))] });
       draw();
       return s;
     }
 
     const formEl = h('div', { class: 'tb-form' },
-      section('Trial', null, h('div', { class: 'tb-grid' }, input('name', 'Name', { mode: 'text', width: 'wide' }), seasonEl),
-        segs('Type', [{ key: 'plot', label: 'Plot trial' }, { key: 'spray', label: 'Spray trial' }], () => form.kind, (k) => { form.kind = k; }, 'tb-kind'),
-        h('div', { class: 'tb-grid' }, input('rows', 'Rows', { mode: 'numeric' }), input('cols', 'Columns', { mode: 'numeric' }))),
-      section('Sizes', 'Metres. One number, or a sequence that repeats, such as "8 4".',
-        h('div', { class: 'tb-grid' }, input('width', 'Plot width', { unit: 'm', help: SIZE_HELP }), input('length', 'Plot length', { unit: 'm', help: SIZE_HELP }),
-          input('way', 'Way between rows', { unit: 'm', help: SIZE_HELP }), input('base', 'Path between columns', { unit: 'm', help: SIZE_HELP }),
-          input('firstWay', 'First line offset', { unit: 'm', help: 'Optional. Width of the way below row 1; it only moves where the guidance lines start.' }))),
-      section('Blocks and numbering', 'Rows per block adds a wider gap after each block. Numbers are shown in the drawing.',
-        h('div', { class: 'tb-grid' }, input('rowsPerBlock', 'Rows per block', { mode: 'numeric' }), input('blockGap', 'Extra gap between blocks', { unit: 'm' })),
-        segs('Numbering starts', [{ key: 'bl', label: 'Bottom left' }, { key: 'br', label: 'Bottom right' }, { key: 'tl', label: 'Top left' }, { key: 'tr', label: 'Top right' }], () => form.numbering.start, (k) => { form.numbering.start = k; }, 'tb-num-start'),
-        segs('Numbers run', [{ key: 'rows', label: 'Along rows' }, { key: 'columns', label: 'Along columns' }], () => form.numbering.by, (k) => { form.numbering.by = k; }, 'tb-num-by'),
-        segs('Direction', [{ key: 'no', label: 'Always the same way' }, { key: 'yes', label: 'Back and forth' }], () => (form.numbering.serpentine ? 'yes' : 'no'), (k) => { form.numbering.serpentine = k === 'yes'; }, 'tb-num-serp'),
+      section(tx('Trial'), null, h('div', { class: 'tb-grid' }, input('name', tx('Name'), { mode: 'text', width: 'wide' }), seasonEl),
+        segs(tx('Type'), [{ key: 'plot', label: tx('Plot trial') }, { key: 'spray', label: tx('Spray trial') }], () => form.kind, (k) => { form.kind = k; }, 'tb-kind'),
+        h('div', { class: 'tb-grid' }, input('rows', tx('Rows'), { mode: 'numeric' }), input('cols', tx('Columns'), { mode: 'numeric' }))),
+      section(tx('Sizes'), tx('Metres. One number, or a sequence that repeats, such as "8 4".'),
+        h('div', { class: 'tb-grid' }, input('width', tx('Plot width'), { unit: 'm', help: SIZE_HELP }), input('length', tx('Plot length'), { unit: 'm', help: SIZE_HELP }),
+          input('way', tx('Way between rows'), { unit: 'm', help: SIZE_HELP }), input('base', tx('Path between columns'), { unit: 'm', help: SIZE_HELP }),
+          input('firstWay', tx('First line offset'), { unit: 'm', help: tx('Optional. Width of the way below row 1; it only moves where the guidance lines start.') }))),
+      section(tx('Blocks and numbering'), tx('Rows per block adds a wider gap after each block. Numbers are shown in the drawing.'),
+        h('div', { class: 'tb-grid' }, input('rowsPerBlock', tx('Rows per block'), { mode: 'numeric' }), input('blockGap', tx('Extra gap between blocks'), { unit: 'm' })),
+        segs(tx('Numbering starts'), [{ key: 'bl', label: tx('Bottom left') }, { key: 'br', label: tx('Bottom right') }, { key: 'tl', label: tx('Top left') }, { key: 'tr', label: tx('Top right') }], () => form.numbering.start, (k) => { form.numbering.start = k; }, 'tb-num-start'),
+        segs(tx('Numbers run'), [{ key: 'rows', label: tx('Along rows') }, { key: 'columns', label: tx('Along columns') }], () => form.numbering.by, (k) => { form.numbering.by = k; }, 'tb-num-by'),
+        segs(tx('Direction'), [{ key: 'no', label: tx('Always the same way') }, { key: 'yes', label: tx('Back and forth') }], () => (form.numbering.serpentine ? 'yes' : 'no'), (k) => { form.numbering.serpentine = k === 'yes'; }, 'tb-num-serp'),
         (() => {
-          const first = h('input', { class: 'textfield', type: 'text', inputmode: 'numeric', value: form.numbering.first, id: 'tb-num-first', 'aria-label': 'First number', oninput: (e) => { form.numbering.first = e.target.value; update(); } });
-          const stepEl = h('input', { class: 'textfield', type: 'text', inputmode: 'numeric', value: form.numbering.step, id: 'tb-num-step', 'aria-label': 'Step', oninput: (e) => { form.numbering.step = e.target.value; update(); } });
-          return h('div', { class: 'tb-grid' }, h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, 'First number'), first), h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, 'Step'), stepEl));
+          const first = h('input', { class: 'textfield', type: 'text', inputmode: 'numeric', value: form.numbering.first, id: 'tb-num-first', 'aria-label': tx('First number'), oninput: (e) => { form.numbering.first = e.target.value; update(); } });
+          const stepEl = h('input', { class: 'textfield', type: 'text', inputmode: 'numeric', value: form.numbering.step, id: 'tb-num-step', 'aria-label': tx('Step'), oninput: (e) => { form.numbering.step = e.target.value; update(); } });
+          return h('div', { class: 'tb-grid' }, h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, tx('First number')), first), h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, tx('Step')), stepEl));
         })()),
-      section('Machine', 'Guidance lines follow the passes of the machine.', h('div', { class: 'seg' }, toggle('machine', 'Plots follow a machine')), machineBox, machineNote, fitBtn),
-      section('Maintenance lines', 'Extra lines beside the rows and columns, for mowing or spraying the ways.', h('div', { class: 'seg' }, toggle('maint', 'Maintenance lines')), maintBox),
+      section(tx('Machine'), tx('Guidance lines follow the passes of the machine.'), h('div', { class: 'seg' }, toggle('machine', tx('Plots follow a machine'))), machineBox, machineNote, fitBtn),
+      section(tx('Maintenance lines'), tx('Extra lines beside the rows and columns, for mowing or spraying the ways.'), h('div', { class: 'seg' }, toggle('maint', tx('Maintenance lines'))), maintBox),
       sprayBox,
-      section('Ground control points', 'Points for the drone: one outside each corner, as far from both sides as set, and more along a side longer than the spacing.', h('div', { class: 'seg' }, toggle('gcp', 'GCPs around the plots')), gcpBox),
-      section('Plot data', 'Optional. Labels and attributes for the plots, from a spreadsheet or a seeder file.', dataStatus,
+      section(tx('Ground control points'), tx('Points for the drone: one outside each corner, as far from both sides as set, and more along a side longer than the spacing.'), h('div', { class: 'seg' }, toggle('gcp', tx('GCPs around the plots'))), gcpBox),
+      section(tx('Plot data'), tx('Optional. Labels and attributes for the plots, from a spreadsheet or a seeder file.'), dataStatus,
         h('div', { class: 'row' }, dataBtn, dataOff)));
     // a tractor from the list fills in the machine, and the way between rows when it has one
-    const tractorSel = h('select', { class: 'textfield', id: 'tb-tractor', 'aria-label': 'Tractor', onchange: (e) => {
+    const tractorSel = h('select', { class: 'textfield', id: 'tb-tractor', 'aria-label': tx('Tractor'), onchange: (e) => {
       const v = e.target.value;
       e.target.value = '';
       if (v === '+manage') { tractorsSheet().then(paintTractors); return; }
@@ -263,19 +266,19 @@ export function setupTrials(app) {
       for (const [k, val] of Object.entries(set)) if (els[k]) els[k].el.value = val;
       $('#tb-machine', formEl)?.setAttribute('aria-pressed', 'true');
       update();
-      toast(`${t.name}: working width ${t.width} m, ${t.sections} section${t.sections === 1 ? '' : 's'}${t.way != null ? `, way between rows ${t.way} m` : ''}.`);
+      toast(tx`${t.name}: working width ${t.width} m, ${t.sections} section${t.sections === 1 ? '' : 's'}${t.way != null ? tx`, way between rows ${t.way} m` : ''}.`);
     } });
     const paintTractors = () => {
       const list = normalizeTractors(S().ws.tractors);
-      tractorSel.replaceChildren(h('option', { value: '' }, list.length ? 'Fill in from a tractor…' : 'No tractors yet'), ...list.map((t) => h('option', { value: t.name }, `${t.name} (${t.width} m${t.way != null ? `, way ${t.way} m` : ''})`)), h('option', { value: '+manage' }, 'Manage tractors…'));
+      tractorSel.replaceChildren(h('option', { value: '' }, list.length ? tx('Fill in from a tractor…') : tx('No tractors yet')), ...list.map((t) => h('option', { value: t.name }, `${t.name} (${t.width} m${t.way != null ? tx`, way ${t.way} m` : ''})`)), h('option', { value: '+manage' }, tx('Manage tractors…')));
       tractorSel.value = '';
     };
     paintTractors();
-    machineBox.before(h('label', { class: 'field tb-f wide', id: 'tb-tractor-field' }, h('span', { class: 'lab' }, 'Tractor'), tractorSel));
-    machineBox.append(input('machineName', 'Machine name', { mode: 'text', width: 'wide' }), input('machineWidth', 'Working width', { unit: 'm' }), input('sections', 'Sections', { mode: 'numeric' }));
-    maintBox.append(input('maintDistance', 'Distance to plots', { unit: 'm' }), h('div', { class: 'seg wide' }, toggle('maintInside', 'Also where the gap is narrower')));
-    gcpBox.append(input('gcpDistance', 'Distance from the plots', { unit: 'm' }), input('gcpSpacing', 'Most between two GCPs', { unit: 'm', help: 'Empty or 0: the corners only' }));
-    sprayBox.append(h('div', { class: 'tb-grid' }, input('runIn', 'Run-in before row 1', { unit: 'm' }), input('runOut', 'Run-out after the last row', { unit: 'm' }), input('lane', 'Lane to plots', { unit: 'm' })));
+    machineBox.before(h('label', { class: 'field tb-f wide', id: 'tb-tractor-field' }, h('span', { class: 'lab' }, tx('Tractor')), tractorSel));
+    machineBox.append(input('machineName', tx('Machine name'), { mode: 'text', width: 'wide' }), input('machineWidth', tx('Working width'), { unit: 'm' }), input('sections', tx('Sections'), { mode: 'numeric' }));
+    maintBox.append(input('maintDistance', tx('Distance to plots'), { unit: 'm' }), h('div', { class: 'seg wide' }, toggle('maintInside', tx('Also where the gap is narrower'))));
+    gcpBox.append(input('gcpDistance', tx('Distance from the plots'), { unit: 'm' }), input('gcpSpacing', tx('Most between two GCPs'), { unit: 'm', help: tx('Empty or 0: the corners only') }));
+    sprayBox.append(h('div', { class: 'tb-grid' }, input('runIn', tx('Run-in before row 1'), { unit: 'm' }), input('runOut', tx('Run-out after the last row'), { unit: 'm' }), input('lane', tx('Lane to plots'), { unit: 'm' })));
 
     // ---- the drawing: fills its box, and zooms and pans ----
     let lastBuilt = null, box = [600, 440];
@@ -303,9 +306,9 @@ export function setupTrials(app) {
       view.k = k; view.x = ux - px / k; view.y = uy - py / k;
       showView();
     }
-    const fitView = h('button', { class: 'btn small', id: 'tb-zoom-fit', 'aria-label': 'Show the whole trial', onclick: () => { view.k = 1; view.x = 0; view.y = 0; showView(); } }, 'Fit');
-    preview.append(h('div', { class: 'tb-zoom' }, h('button', { class: 'btn small', id: 'tb-zoom-in', 'aria-label': 'Zoom in', onclick: () => zoomBy(1.5) }, '+'),
-      h('button', { class: 'btn small', id: 'tb-zoom-out', 'aria-label': 'Zoom out', onclick: () => zoomBy(1 / 1.5) }, '−'), fitView));
+    const fitView = h('button', { class: 'btn small', id: 'tb-zoom-fit', 'aria-label': tx('Show the whole trial'), onclick: () => { view.k = 1; view.x = 0; view.y = 0; showView(); } }, tx('Fit'));
+    preview.append(h('div', { class: 'tb-zoom' }, h('button', { class: 'btn small', id: 'tb-zoom-in', 'aria-label': tx('Zoom in'), onclick: () => zoomBy(1.5) }, '+'),
+      h('button', { class: 'btn small', id: 'tb-zoom-out', 'aria-label': tx('Zoom out'), onclick: () => zoomBy(1 / 1.5) }, '−'), fitView));
     const fingers = new Map();
     const at = (e) => { const r = drawing.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     drawing.addEventListener('wheel', (e) => { e.preventDefault(); zoomBy(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), ...at(e)); }, { passive: false });
@@ -342,12 +345,12 @@ export function setupTrials(app) {
 
     function drawGallery() {
       const list = allDesigns(), cats = [...new Set(list.map((d) => d.category || MY_DESIGNS))];
-      gallery.replaceChildren(...(!editing && plotFields().length ? [h('button', { class: 'btn', id: 'tb-from-field', onclick: () => { sheet.close(); pickField(); } }, 'From an imported field…')] : []), ...cats.flatMap((cat) => [h('div', { class: 'tb-cat' }, cat), ...list.filter((d) => (d.category || MY_DESIGNS) === cat).map((d) =>
+      gallery.replaceChildren(...(!editing && plotFields().length ? [h('button', { class: 'btn', id: 'tb-from-field', onclick: () => { sheet.close(); pickField(); } }, tx('From an imported field…'))] : []), ...cats.flatMap((cat) => [h('div', { class: 'tb-cat' }, tx(cat)), ...list.filter((d) => (d.category || MY_DESIGNS) === cat).map((d) =>
         h('div', { class: 'tb-card', 'aria-current': String(d.pattern.name === current) },
-          h('button', { class: 'tb-pick', 'data-design': d.pattern.name, onclick: () => setForm({ ...formFromDesign(d), name: editing ? form.name : d.pattern.name }, d.pattern.name) },
-            h('div', { class: 'pname' }, d.pattern.name), h('div', { class: 'psub' }, d.description || `${d.pattern.rows} x ${d.pattern.cols} plots`)),
-          d.builtin ? null : h('button', { class: 'iconbtn', 'aria-label': `Delete the design ${d.pattern.name}`, onclick: async () => {
-            if (!(await confirmSheet('Delete this design?', `"${d.pattern.name}" goes to the deleted designs, from where it can come back under Design files. Trials already placed keep theirs.`, 'Delete'))) return;
+          h('button', { class: 'tb-pick', 'data-design': d.pattern.name, onclick: () => setForm({ ...formFromDesign(d), name: editing ? form.name : shownName(d) }, d.pattern.name) },
+            h('div', { class: 'pname' }, shownName(d)), h('div', { class: 'psub' }, tx(d.description || '') || tx`${d.pattern.rows} x ${d.pattern.cols} plots`)),
+          d.builtin ? null : h('button', { class: 'iconbtn', 'aria-label': tx`Delete the design ${d.pattern.name}`, onclick: async () => {
+            if (!(await confirmSheet(tx('Delete this design?'), tx`"${d.pattern.name}" goes to the deleted designs, from where it can come back under Design files. Trials already placed keep theirs.`, tx('Delete')))) return;
             deleteDesign(d); drawGallery();
           } }, '✕')))]));
     }
@@ -362,7 +365,7 @@ export function setupTrials(app) {
         const problems = designProblems(d);
         if (problems.length) throw new TrialError(problems.join(' '));
         const p = effectivePattern(d);
-        if (p.rows * p.cols > MAX_PLOTS) throw new TrialError(`A trial can have at most ${MAX_PLOTS.toLocaleString('en-GB')} plots.`);
+        if (p.rows * p.cols > MAX_PLOTS) throw new TrialError(tx`A trial can have at most ${MAX_PLOTS.toLocaleString(locale('en-GB'))} plots.`);
         built = trialFromRecord(d, makeRecord({ zone: 25832, position: [500000, 6600000], ground: false }), { data: plotData });
         design = d;
         keepLast();
@@ -372,14 +375,14 @@ export function setupTrials(app) {
       }
       message.hidden = !problem; message.textContent = problem || '';
       const need = design ? machineWidthMismatch(design.pattern) : null;
-      machineNote.textContent = need === null ? '' : `The plot width does not fit the machine: ${valuesToText(design.pattern.machine_pattern.working_width)} m in ${design.pattern.machine_pattern.section_count} section(s) needs ${valuesToText(need)} m plots.`;
+      machineNote.textContent = need === null ? '' : tx`The plot width does not fit the machine: ${valuesToText(design.pattern.machine_pattern.working_width)} m in ${design.pattern.machine_pattern.section_count} section(s) needs ${valuesToText(need)} m plots.`;
       fitBtn.hidden = need === null;
       if (built) {
         lastBuilt = built;
         redraw();
         summary.textContent = trialSummary(built);
         const maint = built.lineTypes.some((k) => k.startsWith('maintenance'));
-        legend.replaceChildren(...[['tp-plot' + (built.spray ? ' tp-spray' : ''), 'Plots'], built.lines.length ? ['tp-guide', 'Guidance lines'] : null, maint ? ['tp-maint', 'Maintenance lines'] : null, built.points.length ? ['tp-point', 'Lane points'] : null, ['tp-anchor', 'Row 1, column 1']]
+        legend.replaceChildren(...[['tp-plot' + (built.spray ? ' tp-spray' : ''), tx('Plots')], built.lines.length ? ['tp-guide', tx('Guidance lines')] : null, maint ? ['tp-maint', tx('Maintenance lines')] : null, built.points.length ? ['tp-point', tx('Lane points')] : null, ['tp-anchor', tx('Row 1, column 1')]]
           .filter(Boolean).map(([cls, label]) => h('span', { class: 'tb-key' }, h('span', { html: `<svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true">${cls.startsWith('tp-plot') ? `<rect class="${cls}" x="2" y="1" width="18" height="12"/>` : cls === 'tp-point' ? '<circle class="tp-point" cx="11" cy="7" r="3.5"/>' : cls === 'tp-anchor' ? '<circle class="tp-anchor" cx="11" cy="7" r="5"/>' : `<line class="${cls}" x1="1" y1="7" x2="21" y2="7"/>`}</svg>` }), label)));
       }
       for (const b of [placeBtn, saveBtn]) b.disabled = !design;
@@ -387,30 +390,30 @@ export function setupTrials(app) {
 
     async function saveDesign() {
       if (!design) return;
-      const name = await nameSheet('Save this design as', form.name || design.pattern.name);
+      const name = await nameSheet(tx('Save this design as'), form.name || design.pattern.name);
       if (!name) return;
       const cats = [...new Set(mine().map((d) => d.category || MY_DESIGNS))];
       let category = MY_DESIGNS;
       if (cats.length) {
-        const key = await ask('Category', [...new Set([MY_DESIGNS, ...cats])].map((c) => ({ key: c, label: c })).concat([{ key: '+new', label: 'New category…' }]));
+        const key = await ask(tx('Category'), [...new Set([MY_DESIGNS, ...cats])].map((c) => ({ key: c, label: tx(c) })).concat([{ key: '+new', label: tx('New category…') }]));
         if (!key) return;
-        category = key === '+new' ? (await nameSheet('New category', '')) || MY_DESIGNS : key;
+        category = key === '+new' ? (await nameSheet(tx('New category'), '')) || MY_DESIGNS : key;
       } else {
-        category = (await nameSheet('Category', MY_DESIGNS)) || MY_DESIGNS;
+        category = (await nameSheet(tx('Category'), tx(MY_DESIGNS))) || MY_DESIGNS;
       }
       const entry = { ...design, sizes: null, pattern: { ...design.pattern, name }, category, description: '' };
       setMine([...mine().filter((d) => d.pattern.name !== name), entry]);
       current = name;
       drawGallery();
-      toast(`Saved the design "${name}".`);
+      toast(tx`Saved the design "${name}".`);
     }
 
     /** A name no other layer has: the name of the first starter design ("Default") becomes "Trial 1", a name that is taken gets the next number. */
     function newTrialName(typed) {
       const taken = new Set(Object.values(S().ws.fields).map((x) => x.name));
-      const starter = typed === STARTER_DESIGNS[0].pattern.name;
+      const starter = typed === STARTER_DESIGNS[0].pattern.name || typed === tx(STARTER_DESIGNS[0].pattern.name);
       if (!starter && !taken.has(typed)) return typed;
-      const base = starter ? 'Trial' : typed;
+      const base = starter ? tx('Trial') : typed;
       for (let n = starter ? 1 : 2; ; n++) if (!taken.has(`${base} ${n}`)) return `${base} ${n}`;
     }
 
@@ -418,7 +421,7 @@ export function setupTrials(app) {
       if (!design) return;
       if (editing) {
         const name = form.name.trim() || editing.name;
-        if (change(fieldId, (ws) => T.editTrial(name !== editing.name ? T.renameTrial(ws, fieldId, name) : ws, fieldId, { design, data: plotData || { columns: [], plots: {} } }, 'Design changed'))) { sheet.close(); toast(`"${name}" was changed and stays at its anchor corner (${ANCHOR_NAMES[editing.trial.record.corner]}). Undo brings the earlier design back.`); }
+        if (change(fieldId, (ws) => T.editTrial(name !== editing.name ? T.renameTrial(ws, fieldId, name) : ws, fieldId, { design, data: plotData || { columns: [], plots: {} } }, logged('Design changed')))) { sheet.close(); toast(tx`"${name}" was changed and stays at its anchor corner (${ANCHOR_NAMES[editing.trial.record.corner]}). Undo brings the earlier design back.`); }
         return;
       }
       const name = newTrialName(form.name.trim() || design.pattern.name), zone = S().ws.zone || 25832;
@@ -430,7 +433,7 @@ export function setupTrials(app) {
       const to = seasonSel.value !== '+new' && S().ws.groups.some((x) => x.id === seasonSel.value) ? seasonSel.value : null;
       const g = await app.addFieldsToGroup([made], NEW_SEASON, false, to);
       if (!g) return;
-      toast(`"${name}" is on the map in "${g.name}"${like ? `, turned like "${like.name}" (${like.bearing}°)` : ''}. Drag it into place, or type its position.`);
+      toast(tx`"${name}" is on the map in "${g.name}"${like ? tx`, turned like "${like.name}" (${like.bearing}°)` : ''}. Drag it into place, or type its position.`);
       positionSheet(made.field.id, true);
     }
 
@@ -441,31 +444,31 @@ export function setupTrials(app) {
         const got = parseDesigns(await file.text());
         setMine([...mine().filter((d) => !got.some((x) => x.pattern.name === d.pattern.name)), ...got.map((d) => ({ ...normalizeDesign(d), category: d.category || MY_DESIGNS, description: d.description }))]);
         drawGallery();
-        toast(`${got.length} design${got.length === 1 ? '' : 's'} read from ${file.name}.`);
+        toast(tx`${got.length} design${got.length === 1 ? '' : 's'} read from ${file.name}.`);
       } catch (ex) { toast(`${file.name}: ${ex.message}`, 'bad'); }
     } });
-    const placeLabel = () => (editing ? 'Apply to the trial' : `Place in ${seasonSel.value === '+new' ? `new "${NEW_SEASON}"` : `"${S().ws.groups.find((g) => g.id === seasonSel.value)?.name || NEW_SEASON}"`}`);
+    const placeLabel = () => (editing ? tx('Apply to the trial') : tx`Place in ${seasonSel.value === '+new' ? tx`new "${NEW_SEASON}"` : tx`"${S().ws.groups.find((g) => g.id === seasonSel.value)?.name || NEW_SEASON}"`}`);
     const placeBtn = h('button', { class: 'btn primary', id: 'tb-place', onclick: place }, placeLabel());
     if (seasonSel) seasonSel.onchange = () => { placeBtn.textContent = placeLabel(); };
-    const saveBtn = h('button', { class: 'btn', id: 'tb-save', onclick: saveDesign }, 'Save design…');
+    const saveBtn = h('button', { class: 'btn', id: 'tb-save', onclick: saveDesign }, tx('Save design…'));
     const moreBtn = h('button', { class: 'btn', id: 'tb-more', onclick: async () => {
-      const key = await ask('Design files', [{ key: 'open', label: 'Read designs from a file…', sub: 'A trial design file from this app or from MGIS2X Manager' },
-        ...(mine().length ? [{ key: 'save', label: 'Save the designs as a file', sub: `${mine().length} design${mine().length === 1 ? '' : 's'}` }] : []),
-        ...(S().ws.designBin?.length ? [{ key: 'bin', label: `Deleted designs (${S().ws.designBin.length})…`, sub: 'Bring a deleted design back' }] : [])]);
+      const key = await ask(tx('Design files'), [{ key: 'open', label: tx('Read designs from a file…'), sub: tx('A trial design file from this app or from MGIS2X Manager') },
+        ...(mine().length ? [{ key: 'save', label: tx('Save the designs as a file'), sub: tx`${mine().length} design${mine().length === 1 ? '' : 's'}` }] : []),
+        ...(S().ws.designBin?.length ? [{ key: 'bin', label: tx`Deleted designs (${S().ws.designBin.length})…`, sub: tx('Bring a deleted design back') }] : [])]);
       if (key === 'open') fileIn.click();
       else if (key === 'save') download(`trial-designs_${timeStamp(new Date())}.json`, serializeDesigns(mine()), 'application/json');
       else if (key === 'bin') {
-        const name = await ask('Deleted designs', S().ws.designBin.map((d) => ({ key: d.pattern.name, label: d.pattern.name, sub: `Deleted ${d.deleted ? d.deleted.slice(0, 16).replace('T', ' ') : ''}. ${d.category || MY_DESIGNS}` })));
-        if (name) { restoreDesign(name); drawGallery(); toast(`"${name}" is back among the designs.`); }
+        const name = await ask(tx('Deleted designs'), S().ws.designBin.map((d) => ({ key: d.pattern.name, label: d.pattern.name, sub: tx`Deleted ${d.deleted ? d.deleted.slice(0, 16).replace('T', ' ') : ''}. ${tx(d.category || MY_DESIGNS)}` })));
+        if (name) { restoreDesign(name); drawGallery(); toast(tx`"${name}" is back among the designs.`); }
       }
-    } }, 'Design files…');
-    const pickBtn = h('button', { class: 'btn tb-pickbtn', id: 'tb-pick', onclick: () => chooseFrom({ title: 'Designs', options: allDesigns().map((d) => ({ key: d.pattern.name, label: d.pattern.name, sub: `${d.category || MY_DESIGNS}. ${d.description || ''}` })), value: current,
-      onPick: (key) => { const d = allDesigns().find((x) => x.pattern.name === key); if (d) setForm({ ...formFromDesign(d), name: editing ? form.name : d.pattern.name }, key); } }) }, 'Start from a design…');
+    } }, tx('Design files…'));
+    const pickBtn = h('button', { class: 'btn tb-pickbtn', id: 'tb-pick', onclick: () => chooseFrom({ title: tx('Designs'), options: allDesigns().map((d) => ({ key: d.pattern.name, label: shownName(d), sub: `${tx(d.category || MY_DESIGNS)}. ${tx(d.description || '')}` })), value: current,
+      onPick: (key) => { const d = allDesigns().find((x) => x.pattern.name === key); if (d) setForm({ ...formFromDesign(d), name: editing ? form.name : shownName(d) }, key); } }) }, tx('Start from a design…'));
 
     // the same button as on top of the designs, for a narrow screen where those are behind a button
-    const fieldBtn = !editing && plotFields().length ? h('button', { class: 'btn tb-pickbtn', id: 'tb-from-field-small', onclick: () => { sheet.close(); pickField(); } }, 'From an imported field…') : null;
+    const fieldBtn = !editing && plotFields().length ? h('button', { class: 'btn tb-pickbtn', id: 'tb-from-field-small', onclick: () => { sheet.close(); pickField(); } }, tx('From an imported field…')) : null;
 
-    const sheet = openSheet({ title: editing ? `Design of ${editing.name}` : 'New trial',
+    const sheet = openSheet({ title: editing ? tx`Design of ${editing.name}` : tx('New trial'),
       body: h('div', { class: 'tb' }, gallery, h('div', { class: 'tb-mid' }, pickBtn, fieldBtn, preview, legend, summary, message), formEl, fileIn),
       foot: [moreBtn, saveBtn, placeBtn] });
     sheet.el.classList.add('wide');
@@ -496,9 +499,9 @@ export function setupTrials(app) {
       if (!st || st.final) return;
       if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: { ...st.rec, ...patch } }, what, new Date(), merge))) draw();
     };
-    const moveBy = (dx, dy, what = 'Moved', merge = false) => { const st = state(); if (st) apply({ origin_e_mm: st.rec.origin_e_mm + Math.round(dx * 1000), origin_n_mm: st.rec.origin_n_mm + Math.round(dy * 1000) }, what, merge); };
+    const moveBy = (dx, dy, what = logged('Moved'), merge = false) => { const st = state(); if (st) apply({ origin_e_mm: st.rec.origin_e_mm + Math.round(dx * 1000), origin_n_mm: st.rec.origin_n_mm + Math.round(dy * 1000) }, what, merge); };
     /** Turn clockwise by degrees around the chosen corner, which stays where it is. */
-    const turnBy = (by, what = `Turned ${by > 0 ? '+' : ''}${Math.round(by * 1000) / 1000}° around the ${corner} corner`, merge = false) => {
+    const turnBy = (by, what = logged`Turned ${by > 0 ? '+' : ''}${Math.round(by * 1000) / 1000}° around the ${corner} corner`, merge = false) => {
       const st = state();
       if (st) apply({ bearing_udeg: (((st.rec.bearing_udeg + Math.round(by * 1e6)) % 360000000) + 360000000) % 360000000 }, what, merge);
     };
@@ -507,7 +510,7 @@ export function setupTrials(app) {
     const axes = () => { const st = state(); return st ? axesOf(corners(trialFromRecord(st.tr.design, st.rec, { lines: false }))) : null; };
     const moveOwn = (along, across, merge = false) => {
       const a = axes();
-      if (a) moveBy(a.along[0] * along + a.across[0] * across, a.along[1] * along + a.across[1] * across, `Moved ${along ? `${along} m along the rows` : ''}${along && across ? ', ' : ''}${across ? `${across} m across` : ''}`, merge);
+      if (a) moveBy(a.along[0] * along + a.across[0] * across, a.along[1] * along + a.across[1] * across, logged`Moved ${along ? logged`${along} m along the rows` : ''}${along && across ? ', ' : ''}${across ? logged`${across} m across` : ''}`, merge);
     };
     /** Turn clockwise by degrees around the chosen point: the marked corner, the middle, or a point tapped on the map. */
     const turnAround = (by, merge = false) => {
@@ -516,7 +519,7 @@ export function setupTrials(app) {
       if (!st || !a) return;
       const pv = around === 'centre' ? a.centre : around, now = [st.rec.origin_e_mm / 1000, st.rec.origin_n_mm / 1000], to = turnPoint(now, pv, by);
       apply({ origin_e_mm: Math.round(to[0] * 1000), origin_n_mm: Math.round(to[1] * 1000), bearing_udeg: (((st.rec.bearing_udeg + Math.round(by * 1e6)) % 360000000) + 360000000) % 360000000 },
-        `Turned ${by > 0 ? '+' : ''}${Math.round(by * 1000) / 1000}° around ${around === 'centre' ? 'the middle' : 'a point on the map'}`, merge);
+        logged`Turned ${by > 0 ? '+' : ''}${Math.round(by * 1000) / 1000}° around ${around === 'centre' ? logged('the middle') : logged('a point on the map')}`, merge);
     };
     const number = (t) => { const v = Number(String(t).trim().replace(',', '.')); return String(t).trim() && Number.isFinite(v) ? v : null; };
     function moveTurnBox(st) {
@@ -530,8 +533,8 @@ export function setupTrials(app) {
       const R = 52, C = 64, knob = (deg) => [C + R * Math.sin((deg * Math.PI) / 180), C - R * Math.cos((deg * Math.PI) / 180)];
       const [kx, ky] = knob(bearing);
       const ticks = Array.from({ length: 24 }, (_, i) => { const a = i * 15, [x1, y1] = [C + 46 * Math.sin((a * Math.PI) / 180), C - 46 * Math.cos((a * Math.PI) / 180)], [x2, y2] = [C + (i % 6 ? 50 : 42) * Math.sin((a * Math.PI) / 180), C - (i % 6 ? 50 : 42) * Math.cos((a * Math.PI) / 180)]; return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`; }).join('');
-      const dial = h('div', { class: 'mt-dial', id: 'mt-dial', role: 'slider', tabindex: off ? '-1' : '0', 'aria-label': 'Turn: drag the knob round', 'aria-valuemin': '0', 'aria-valuemax': '360', 'aria-valuenow': bearing.toFixed(1),
-        title: 'Drag the knob round to turn the trial; let go to place it. Arrow keys turn by the step.',
+      const dial = h('div', { class: 'mt-dial', id: 'mt-dial', role: 'slider', tabindex: off ? '-1' : '0', 'aria-label': tx('Turn: drag the knob round'), 'aria-valuemin': '0', 'aria-valuemax': '360', 'aria-valuenow': bearing.toFixed(1),
+        title: tx('Drag the knob round to turn the trial; let go to place it. Arrow keys turn by the step.'),
         html: `<svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="${C}" cy="${C}" r="${R}" class="ring"/><g class="ticks">${ticks}</g><text x="${C}" y="14" class="north">N</text><line x1="${C}" y1="${C}" x2="${kx}" y2="${ky}" class="hand"/><circle cx="${kx}" cy="${ky}" r="9" class="knob"/><text x="${C}" y="${C + 28}" class="deg">${bearing.toFixed(1)}°</text></svg>` });
       if (!off) {
         let drag = null;
@@ -539,7 +542,7 @@ export function setupTrials(app) {
         const shown = (deg) => { const svg = dial.querySelector('svg'), [x, y] = knob(deg); svg.querySelector('.hand').setAttribute('x2', x); svg.querySelector('.hand').setAttribute('y2', y); svg.querySelector('.knob').setAttribute('cx', x); svg.querySelector('.knob').setAttribute('cy', y); svg.querySelector('.deg').textContent = `${deg.toFixed(1)}°`; };
         const snapTo = (deg) => (turnStep >= 1 ? Math.round(deg / turnStep) * turnStep : Math.round(deg * 10) / 10);
         dial.addEventListener('pointerdown', (e) => { e.preventDefault(); dial.setPointerCapture(e.pointerId); drag = { from: bearing, start: angleAt(e), to: bearing }; });
-        dial.addEventListener('pointermove', (e) => { if (!drag) return; let d = angleAt(e) - drag.start; d = ((d + 540) % 360) - 180; drag.to = (drag.from + snapTo(d) + 360) % 360; shown(drag.to); live.hidden = false; live.textContent = `Turning ${Math.abs(snapTo(d)).toFixed(1)}° ${d < 0 ? 'anticlockwise' : 'clockwise'}; let go to place it`; });
+        dial.addEventListener('pointermove', (e) => { if (!drag) return; let d = angleAt(e) - drag.start; d = ((d + 540) % 360) - 180; drag.to = (drag.from + snapTo(d) + 360) % 360; shown(drag.to); live.hidden = false; live.textContent = tx`Turning ${Math.abs(snapTo(d)).toFixed(1)}° ${d < 0 ? 'anticlockwise' : 'clockwise'}; let go to place it`; });
         const end = () => { if (!drag) return; const d = ((drag.to - drag.from + 540) % 360) - 180; drag = null; live.hidden = true; if (Math.abs(d) > 1e-6) turnAround(d); };
         dial.addEventListener('pointerup', end);
         dial.addEventListener('pointercancel', () => { drag = null; shown(bearing); live.hidden = true; });
@@ -548,44 +551,44 @@ export function setupTrials(app) {
       const typedMove = { along: '', across: '' }, typedTurn = { by: '' };
       const errMove = h('div', { class: 'tb-err', hidden: true, id: 'mt-move-err' }), errTurn = h('div', { class: 'tb-err', hidden: true, id: 'mt-turn-err' });
       const inp = (id, label, obj, key) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', id, disabled: off, placeholder: '0', oninput: (e) => { obj[key] = e.target.value; } }));
-      const pivotChoices = [['corner', 'The pink corner'], ['centre', 'The middle'], ['point', Array.isArray(around) ? 'The point you tapped' : 'A point on the map…']];
+      const pivotChoices = [['corner', tx('The pink corner')], ['centre', tx('The middle')], ['point', Array.isArray(around) ? tx('The point you tapped') : tx('A point on the map…')]];
       // the Move tab holds the pad, the dial and their steps; the typed moves and turns go to the Exact tab
       const main = h('div', { class: 'mt-box', id: 'mt-box' },
         h('div', { class: 'mt-row' },
-          h('div', { class: 'mt-pad', role: 'group', 'aria-label': 'Move along the trial\'s own sides' },
-            h('span'), arrow('mt-up', 'M12 19V5M6 11l6-6 6 6', `Move ${step} m across the rows, away from row 1`, 0, 1), h('span'),
-            arrow('mt-left', 'M19 12H5M11 6l-6 6 6 6', `Move ${step} m along the rows, back towards column 1`, -1, 0), h('div', { class: 'mt-mid', 'aria-hidden': 'true' }, `${step} m`), arrow('mt-right', 'M5 12h14M13 6l6 6-6 6', `Move ${step} m along the rows, forward`, 1, 0),
-            h('span'), arrow('mt-down', 'M12 5v14M6 13l6 6 6-6', `Move ${step} m across the rows, towards row 1`, 0, -1), h('span')),
+          h('div', { class: 'mt-pad', role: 'group', 'aria-label': tx('Move along the trial\'s own sides') },
+            h('span'), arrow('mt-up', 'M12 19V5M6 11l6-6 6 6', tx`Move ${step} m across the rows, away from row 1`, 0, 1), h('span'),
+            arrow('mt-left', 'M19 12H5M11 6l-6 6 6 6', tx`Move ${step} m along the rows, back towards column 1`, -1, 0), h('div', { class: 'mt-mid', 'aria-hidden': 'true' }, `${step} m`), arrow('mt-right', 'M5 12h14M13 6l6 6-6 6', tx`Move ${step} m along the rows, forward`, 1, 0),
+            h('span'), arrow('mt-down', 'M12 5v14M6 13l6 6 6-6', tx`Move ${step} m across the rows, towards row 1`, 0, -1), h('span')),
           dial),
-        chips('mt-step', 'Move step', [0.1, 0.5, 1, 5, 10], step, (v) => { step = v; }, 'm'),
-        chips('mt-turnstep', 'Turn step', [0.1, 1, 5, 15, 90], turnStep, (v) => { turnStep = v; }, '°'),
+        chips('mt-step', tx('Move step'), [0.1, 0.5, 1, 5, 10], step, (v) => { step = v; }, 'm'),
+        chips('mt-turnstep', tx('Turn step'), [0.1, 1, 5, 15, 90], turnStep, (v) => { turnStep = v; }, '°'),
         h('div', { class: 'row mt-turns' },
-          h('button', { class: 'btn', id: 'mt-ccw', disabled: off, title: `Turn ${turnStep}° anticlockwise`, onclick: () => turnAround(-turnStep) }, `⟲ ${turnStep}°`),
-          h('button', { class: 'btn', id: 'mt-cw', disabled: off, title: `Turn ${turnStep}° clockwise`, onclick: () => turnAround(turnStep) }, `⟳ ${turnStep}°`)),
-        h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Turn around'), h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Turn around', id: 'mt-around' },
+          h('button', { class: 'btn', id: 'mt-ccw', disabled: off, title: tx`Turn ${turnStep}° anticlockwise`, onclick: () => turnAround(-turnStep) }, `⟲ ${turnStep}°`),
+          h('button', { class: 'btn', id: 'mt-cw', disabled: off, title: tx`Turn ${turnStep}° clockwise`, onclick: () => turnAround(turnStep) }, `⟳ ${turnStep}°`)),
+        h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Turn around')), h('div', { class: 'seg', role: 'radiogroup', 'aria-label': tx('Turn around'), id: 'mt-around' },
           pivotChoices.map(([k, text]) => h('button', { class: 'chip', role: 'radio', 'data-key': k, 'aria-checked': String(k === 'point' ? Array.isArray(around) : around === k), disabled: off || (k === 'point' && st.rec.zone !== mapview.getZone()),
             onclick: async () => {
               if (k !== 'point') { around = k; draw(); return; }
-              const at = await (app.pickPoint ? app.pickPoint('Tap the point the trial should turn around.') : null);
+              const at = await (app.pickPoint ? app.pickPoint(tx('Tap the point the trial should turn around.')) : null);
               if (at) around = at;
               draw();
             } }, text)))),
-        h('p', { class: 'muted mt-note' }, 'The arrows move the trial along its own rows and across them, whatever way it lies. The dial turns it.'));
-      const typed = h('div', { class: 'mt-box', id: 'mt-typedbox' }, h('h3', {}, 'Move or turn by a typed amount'),
-        h('div', { class: 'tb-grid mt-typed' }, inp('mt-along', 'Along the rows (m)', typedMove, 'along'), inp('mt-across', 'Across the rows (m)', typedMove, 'across'),
+        h('p', { class: 'muted mt-note' }, tx('The arrows move the trial along its own rows and across them, whatever way it lies. The dial turns it.')));
+      const typed = h('div', { class: 'mt-box', id: 'mt-typedbox' }, h('h3', {}, tx('Move or turn by a typed amount')),
+        h('div', { class: 'tb-grid mt-typed' }, inp('mt-along', tx('Along the rows (m)'), typedMove, 'along'), inp('mt-across', tx('Across the rows (m)'), typedMove, 'across'),
           h('button', { class: 'btn', id: 'mt-move', disabled: off, onclick: () => {
             const a = number(typedMove.along || '0'), b = number(typedMove.across || '0');
             errMove.hidden = a !== null && b !== null;
-            if (a === null || b === null) { errMove.textContent = 'Type numbers of metres, such as 2 or -0.5.'; return; }
+            if (a === null || b === null) { errMove.textContent = tx('Type numbers of metres, such as 2 or -0.5.'); return; }
             if (a || b) moveOwn(a, b);
-          } }, 'Move'), errMove),
-        h('div', { class: 'tb-grid mt-typed' }, inp('mt-by', 'Turn by (°, + is clockwise)', typedTurn, 'by'),
+          } }, tx('Move')), errMove),
+        h('div', { class: 'tb-grid mt-typed' }, inp('mt-by', tx('Turn by (°, + is clockwise)'), typedTurn, 'by'),
           h('button', { class: 'btn', id: 'mt-turn', disabled: off, onclick: () => {
             const v = number(typedTurn.by);
             errTurn.hidden = v !== null;
-            if (v === null) { errTurn.textContent = 'Type a number of degrees, such as 2.5 or -90.'; return; }
+            if (v === null) { errTurn.textContent = tx('Type a number of degrees, such as 2.5 or -90.'); return; }
             if (v) turnAround(v);
-          } }, 'Turn'), errTurn));
+          } }, tx('Turn')), errTurn));
       return { main, typed };
     }
     const live = h('p', { class: 'note', id: 'pos-live', hidden: true });
@@ -616,7 +619,7 @@ export function setupTrials(app) {
       if (!st || st.rec.zone !== mapview.getZone()) { mapview.setFrame(null); return; }
       try {
         const t = trialFromRecord(st.tr.design, st.tr.record);
-        const turnAt = Array.isArray(around) ? { at: around, text: 'Turns here' } : around === 'centre' ? { at: axesOf(corners(t)).centre, text: 'Turns here' } : null;
+        const turnAt = Array.isArray(around) ? { at: around, text: tx('Turns here') } : around === 'centre' ? { at: axesOf(corners(t)).centre, text: tx('Turns here') } : null;
         mapview.setFrame({ fieldId, corners: corners(t), pivot: corner, locked: st.final, start: startOf(t), turnAt });
       } catch { mapview.setFrame(null); }
     }
@@ -629,7 +632,7 @@ export function setupTrials(app) {
       if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record }, what, new Date(), merge))) draw();
     };
     async function alignOne() {
-      const line = await app.pickLine('Tap the line, or the side of a field, the trial should lie along.', { edges: true, except: fieldId });
+      const line = await app.pickLine(tx('Tap the line, or the side of a field, the trial should lie along.'), { edges: true, except: fieldId });
       const st = state();
       if (!line || !st) return;
       const t0 = trialFromRecord(st.tr.design, st.tr.record, { lines: false }), was = corners(t0);
@@ -638,8 +641,8 @@ export function setupTrials(app) {
       const run = (merge = true) => {
         const offset = Number(String(opt.offset).trim().replace(',', '.') || 0);
         err.hidden = Number.isFinite(offset);
-        if (!Number.isFinite(offset)) { err.textContent = 'Type a number of metres.'; return; }
-        try { placed(alignToLine(t0, line, { edge: opt.edge, flip: opt.flip, offset, start: opt.start === 'here' ? was[EDGES[opt.edge][0]] : null }), 'Laid along a line', merge); } catch (e) { toast(e.message, 'bad'); }
+        if (!Number.isFinite(offset)) { err.textContent = tx('Type a number of metres.'); return; }
+        try { placed(alignToLine(t0, line, { edge: opt.edge, flip: opt.flip, offset, start: opt.start === 'here' ? was[EDGES[opt.edge][0]] : null }), logged('Laid along a line'), merge); } catch (e) { toast(e.message, 'bad'); }
       };
       const radio = (label, id, options, key) => {
         const wrap = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label, id });
@@ -647,44 +650,44 @@ export function setupTrials(app) {
         paint();
         return h('div', { class: 'field' }, h('div', { class: 'lab' }, label), wrap);
       };
-      const s = openSheet({ title: 'Along the line', body: [
-        radio('Which edge of the trial lies on the line', 'al-edge', [['bottom', 'Bottom (row 1)'], ['left', 'Left (column 1)'], ['top', 'Top'], ['right', 'Right']], 'edge'),
-        radio('Side of the line', 'al-flip', [[false, 'This side'], [true, 'The other side']], 'flip'),
-        radio('Along the line, the trial starts', 'al-start', [['line', 'At the start of the line'], ['here', 'Nearest to where it was']], 'start'),
-        h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, 'Distance from the line (m)'), h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', id: 'al-offset', value: opt.offset, oninput: (e) => { opt.offset = e.target.value; run(); } }), err),
-        h('p', { class: 'muted' }, 'The trial moves as you choose. Undo brings it back.') ],
-      foot: [h('button', { class: 'btn primary', id: 'al-done', onclick: () => s.close() }, 'Done')] });
+      const s = openSheet({ title: tx('Along the line'), body: [
+        radio(tx('Which edge of the trial lies on the line'), 'al-edge', [['bottom', tx('Bottom (row 1)')], ['left', tx('Left (column 1)')], ['top', tx('Top')], ['right', tx('Right')]], 'edge'),
+        radio(tx('Side of the line'), 'al-flip', [[false, tx('This side')], [true, tx('The other side')]], 'flip'),
+        radio(tx('Along the line, the trial starts'), 'al-start', [['line', tx('At the start of the line')], ['here', tx('Nearest to where it was')]], 'start'),
+        h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, tx('Distance from the line (m)')), h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', id: 'al-offset', value: opt.offset, oninput: (e) => { opt.offset = e.target.value; run(); } }), err),
+        h('p', { class: 'muted' }, tx('The trial moves as you choose. Undo brings it back.')) ],
+      foot: [h('button', { class: 'btn primary', id: 'al-done', onclick: () => s.close() }, tx('Done'))] });
       s.el.classList.add('side');
       run(false);
     }
     /** Turn the trial where it is until an edge runs parallel to a line or a side of a field, around the marked corner or its middle. */
     async function turnAlong() {
-      const line = await app.pickLine('Tap a line, or a side of a field: the trial turns where it is until it runs parallel to it.', { edges: true, except: fieldId });
+      const line = await app.pickLine(tx('Tap a line, or a side of a field: the trial turns where it is until it runs parallel to it.'), { edges: true, except: fieldId });
       const st = state();
       if (!line || !st) return;
       const t0 = trialFromRecord(st.tr.design, st.tr.record, { lines: false });
       const opt = { edge: 'bottom', pivot: 'corner', corner };
-      const run = (merge = true) => { try { placed(turnParallel(t0, line, { edge: opt.edge, corner: opt.corner, pivot: opt.pivot }), 'Turned parallel to a line', merge); } catch (e) { toast(e.message, 'bad'); } };
+      const run = (merge = true) => { try { placed(turnParallel(t0, line, { edge: opt.edge, corner: opt.corner, pivot: opt.pivot }), logged('Turned parallel to a line'), merge); } catch (e) { toast(e.message, 'bad'); } };
       const radio = (label, id, options, key) => {
         const wrap = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label, id });
         const paint = () => wrap.replaceChildren(...options.map(([k, text]) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(opt[key] === k), 'data-key': String(k), onclick: () => { opt[key] = k; paint(); run(); } }, text)));
         paint();
         return h('div', { class: 'field' }, h('div', { class: 'lab' }, label), wrap);
       };
-      const s = openSheet({ title: 'Parallel, in place', body: [
-        radio('Which edge runs parallel', 'tp-edge', [['bottom', 'The rows'], ['left', 'The columns']], 'edge'),
-        radio('Turns around', 'tp-pivot', [['corner', 'A corner'], ['middle', 'Its middle']], 'pivot'),
-        radio('The corner that stays put', 'tp-corner', CORNERS.map((c) => [c, CORNER_NAMES[c]]), 'corner'),
-        h('p', { class: 'muted' }, 'The trial only turns; it does not move to the line. The pink corner on the map stays put, and the green Start shows where driving begins. Undo brings it back.') ],
-      foot: [h('button', { class: 'btn primary', id: 'tp-done', onclick: () => s.close() }, 'Done')] });
+      const s = openSheet({ title: tx('Parallel, in place'), body: [
+        radio(tx('Which edge runs parallel'), 'tp-edge', [['bottom', tx('The rows')], ['left', tx('The columns')]], 'edge'),
+        radio(tx('Turns around'), 'tp-pivot', [['corner', tx('A corner')], ['middle', tx('Its middle')]], 'pivot'),
+        radio(tx('The corner that stays put'), 'tp-corner', CORNERS.map((c) => [c, CORNER_NAMES[c]]), 'corner'),
+        h('p', { class: 'muted' }, tx('The trial only turns; it does not move to the line. The pink corner on the map stays put, and the green Start shows where driving begins. Undo brings it back.')) ],
+      foot: [h('button', { class: 'btn primary', id: 'tp-done', onclick: () => s.close() }, tx('Done'))] });
       s.el.classList.add('side');
       run(false);
     }
     /** Lay the trial into the corner of two lines or field sides, with the corner of the trial the user picks (the start, by default) where they meet. */
     async function alignTwo() {
-      const first = await app.pickLine('Tap the first line, or a side of a field.', { edges: true, except: fieldId });
+      const first = await app.pickLine(tx('Tap the first line, or a side of a field.'), { edges: true, except: fieldId });
       if (!first) return;
-      const second = await app.pickLine('Tap the second line or side: a corner of the trial goes where the two meet.', { edges: true, except: fieldId });
+      const second = await app.pickLine(tx('Tap the second line or side: a corner of the trial goes where the two meet.'), { edges: true, except: fieldId });
       const st = state();
       if (!second || !st) return;
       const t0 = trialFromRecord(st.tr.design, st.tr.record, { lines: false }), c = corners(t0), mid = [(c.bl[0] + c.tr[0]) / 2, (c.bl[1] + c.tr[1]) / 2];
@@ -693,18 +696,18 @@ export function setupTrials(app) {
       const run = (merge = true) => {
         try {
           const res = alignToTwoLines(t0, first, second, mid, opt.corner);
-          placed(res, 'Laid into the corner of two lines', merge);
-          note.textContent = `The rows run along the ${res.rowsAlong === 1 ? 'first' : 'second'} line.${res.skew > 0.05 ? ` The lines are ${res.skew.toFixed(2)}° off a right angle, so the trial follows that line.` : ''}`;
+          placed(res, logged('Laid into the corner of two lines'), merge);
+          note.textContent = tx`The rows run along the ${res.rowsAlong === 1 ? 'first' : 'second'} line.${res.skew > 0.05 ? tx` The lines are ${res.skew.toFixed(2)}° off a right angle, so the trial follows that line.` : ''}`;
         } catch (e) { toast(e.message, 'bad'); }
       };
-      const wrap = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Corner of the trial where the lines meet', id: 'a2-corner' });
+      const wrap = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': tx('Corner of the trial where the lines meet'), id: 'a2-corner' });
       const paint = () => wrap.replaceChildren(...CORNERS.map((k) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(opt.corner === k), 'data-key': k, onclick: () => { opt.corner = k; paint(); run(); } }, CORNER_NAMES[k])));
       paint();
-      const s = openSheet({ title: 'Into the corner', body: [
-        h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Which corner of the trial goes where the lines meet'), wrap),
+      const s = openSheet({ title: tx('Into the corner'), body: [
+        h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Which corner of the trial goes where the lines meet')), wrap),
         note,
-        h('p', { class: 'muted' }, 'Row 1, column 1 is where the tractor starts (the green Start on the map). Put it in the corner you can drive in from. Undo brings the trial back.') ],
-      foot: [h('button', { class: 'btn primary', id: 'a2-done', onclick: () => s.close() }, 'Done')] });
+        h('p', { class: 'muted' }, tx('Row 1, column 1 is where the tractor starts (the green Start on the map). Put it in the corner you can drive in from. Undo brings the trial back.')) ],
+      foot: [h('button', { class: 'btn primary', id: 'a2-done', onclick: () => s.close() }, tx('Done'))] });
       s.el.classList.add('side');
       run(false);
     }
@@ -720,7 +723,7 @@ export function setupTrials(app) {
       if (e.ctrlKey && !(e.key === '[' || e.key === ']')) return;       // AltGr, which some keyboards need for a bracket, reads as Ctrl+Alt
       const step = e.shiftKey ? 10 : e.altKey && !e.ctrlKey ? 0.1 : 1;
       e.preventDefault(); e.stopPropagation();
-      if (arrow) moveBy(arrow[0] * step, arrow[1] * step, 'Nudged', true); else turnBy(turn * step, 'Nudged', true);
+      if (arrow) moveBy(arrow[0] * step, arrow[1] * step, logged('Nudged'), true); else turnBy(turn * step, tx('Nudged'), true);
     };
     /** The trial as it lies on the map, small: its four corners to tap, the marked one pink, the start green with A. */
     function cornerDiagram(t, marked, pick) {
@@ -733,16 +736,16 @@ export function setupTrials(app) {
       const [ax, ay] = at(st.a), [bx, by] = at(st.b);
       const ring = CORNERS.map((q) => P(c[q]).join(',')).join(' ');
       const dots = CORNERS.map((q) => { const [x, y] = P(c[q]); return `<g class="cd-corner${q === marked ? ' on' : ''}" data-corner="${q}"><circle cx="${x}" cy="${y}" r="13" class="hit"/><circle cx="${x}" cy="${y}" r="${q === marked ? 8 : 6}" class="dot"/></g>`; }).join('');
-      const el = h('div', { class: 'cornerdiagram', id: 'pos-diagram', title: 'Tap a corner to mark it', html: `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="The trial as it lies on the map; the pink corner is marked, the green A is the start"><text x="${W - 10}" y="14" class="cd-n">N</text><path d="M${W - 13} 22 L${W - 10} 17 L${W - 7} 22" class="cd-narrow"/><polygon points="${ring}" class="cd-shape"/><line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" class="cd-drive"/>${dots}<circle cx="${ax}" cy="${ay}" r="7" class="cd-start"/><text x="${ax}" y="${ay + 3.5}" class="cd-a">A</text></svg>` });
+      const el = h('div', { class: 'cornerdiagram', id: 'pos-diagram', title: tx('Tap a corner to mark it'), html: `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${tx`The trial as it lies on the map; the pink corner is marked, the green A is the start`}"><text x="${W - 10}" y="14" class="cd-n">N</text><path d="M${W - 13} 22 L${W - 10} 17 L${W - 7} 22" class="cd-narrow"/><polygon points="${ring}" class="cd-shape"/><line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" class="cd-drive"/>${dots}<circle cx="${ax}" cy="${ay}" r="7" class="cd-start"/><text x="${ax}" y="${ay + 3.5}" class="cd-a">A</text></svg>` });
       el.addEventListener('click', (e) => { const g = e.target.closest?.('[data-corner]'); if (g) pick(g.dataset.corner); });
       return el;
     }
     let tab = 'move', showProblems = false, howOpen = !howtoSeen;
     howtoSeen = true;
-    const footUndo = h('button', { class: 'btn', id: 'pos-undo', onclick: () => { if (change(fieldId, (ws) => T.undoTrial(ws, fieldId))) draw(); } }, 'Undo');
-    const footRedo = h('button', { class: 'btn', id: 'pos-redo', onclick: () => { if (change(fieldId, (ws) => T.redoTrial(ws, fieldId))) draw(); } }, 'Redo');
-    const footRevert = h('button', { class: 'btn', id: 'pos-revert', title: 'Back to where the trial was when this sheet opened', onclick: () => { if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: { ...opened, final: false } }, 'Back to the position before'))) { corner = opened.corner; draw(); } } }, 'Cancel changes');
-    const footZoom = h('button', { class: 'btn', id: 'pos-zoom', onclick: () => zoomTo() }, 'Zoom to');
+    const footUndo = h('button', { class: 'btn', id: 'pos-undo', onclick: () => { if (change(fieldId, (ws) => T.undoTrial(ws, fieldId))) draw(); } }, tx('Undo'));
+    const footRedo = h('button', { class: 'btn', id: 'pos-redo', onclick: () => { if (change(fieldId, (ws) => T.redoTrial(ws, fieldId))) draw(); } }, tx('Redo'));
+    const footRevert = h('button', { class: 'btn', id: 'pos-revert', title: tx('Back to where the trial was when this sheet opened'), onclick: () => { if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: { ...opened, final: false } }, logged('Back to the position before')))) { corner = opened.corner; draw(); } } }, tx('Cancel changes'));
+    const footZoom = h('button', { class: 'btn', id: 'pos-zoom', onclick: () => zoomTo() }, tx('Zoom to'));
     const draw = () => {
       const st = state();
       if (!st) { sheet?.close(); return; }
@@ -751,12 +754,12 @@ export function setupTrials(app) {
         const err = h('div', { class: 'tb-err', hidden: true });
         const el = h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', value, id, 'aria-label': label, disabled: final, onchange: (e) => {
           const t = e.target.value.trim().replace(',', '.');
-          if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(t)) { err.textContent = 'Type a number.'; err.hidden = false; el.setAttribute('aria-invalid', 'true'); return; }
+          if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(t)) { err.textContent = tx('Type a number.'); err.hidden = false; el.setAttribute('aria-invalid', 'true'); return; }
           apply(parse(Number(t)), what);
         } });
         return h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), el, err);
       };
-      const turn = (by) => h('button', { class: 'btn', 'data-turn': by, disabled: final, title: `Turn ${Math.abs(by)}° ${by > 0 ? 'clockwise' : 'anticlockwise'} around the pink corner`, onclick: () => turnBy(by) }, `${Math.abs(by)}°`);
+      const turn = (by) => h('button', { class: 'btn', 'data-turn': by, disabled: final, title: tx`Turn ${Math.abs(by)}° ${by > 0 ? 'clockwise' : 'anticlockwise'} around the pink corner`, onclick: () => turnBy(by) }, `${Math.abs(by)}°`);
       const tNow = (() => { try { return trialFromRecord(tr.design, tr.record); } catch { return null; } })();
       const others = T.pastBearings(S().ws, rec.zone, fieldId);
       const bearingNow = Math.round(rec.bearing_udeg / 1e5) / 10;
@@ -770,53 +773,53 @@ export function setupTrials(app) {
       const nProblems = problems ? problems.children.length : 0;
       const body = [
         h('div', { class: 'pos-head' },
-          h('div', { id: 'pos-readout', 'aria-live': 'polite', title: `${CORNER_NAMES[corner]} corner, ${zoneName(rec.zone)}` }, `E ${fmt(rec.origin_e_mm / 1000, 2)}   N ${fmt(rec.origin_n_mm / 1000, 2)}   ${fmt(rec.bearing_udeg / 1e6, 1)}°`),
-          final ? h('p', { class: 'note warn', id: 'pos-final' }, 'This trial is marked final and does not move. Reopen it to change it.') : null,
-          problems ? h('div', { class: 'pos-warnline', id: 'pos-warnline' }, h('span', { class: 'grow' }, nProblems === 1 ? problems.textContent : `${nProblems} things to look at`), h('button', { class: 'btn small', id: 'pos-showprob', 'aria-expanded': String(showProblems), onclick: () => { showProblems = !showProblems; draw(); } }, showProblems ? 'Hide' : 'Show')) : null,
+          h('div', { id: 'pos-readout', 'aria-live': 'polite', title: tx`${CORNER_NAMES[corner]} corner, ${zoneName(rec.zone)}` }, `E ${fmt(rec.origin_e_mm / 1000, 2)}   N ${fmt(rec.origin_n_mm / 1000, 2)}   ${fmt(rec.bearing_udeg / 1e6, 1)}°`),
+          final ? h('p', { class: 'note warn', id: 'pos-final' }, tx('This trial is marked final and does not move. Reopen it to change it.')) : null,
+          problems ? h('div', { class: 'pos-warnline', id: 'pos-warnline' }, h('span', { class: 'grow' }, nProblems === 1 ? problems.textContent : tx`${nProblems} things to look at`), h('button', { class: 'btn small', id: 'pos-showprob', 'aria-expanded': String(showProblems), onclick: () => { showProblems = !showProblems; draw(); } }, showProblems ? tx('Hide') : tx('Show'))) : null,
           problems && showProblems ? problems : (problems ? h('div', { hidden: true }, problems) : null),
           live,
-          h('div', { class: 'pos-tabs', role: 'tablist', 'aria-label': 'Ways to move it' }, tabBtn('move', 'Move'), tabBtn('exact', 'Exact'), tabBtn('align', 'Align'))),
+          h('div', { class: 'pos-tabs', role: 'tablist', 'aria-label': tx('Ways to move it') }, tabBtn('move', tx('Move')), tabBtn('exact', tx('Exact')), tabBtn('align', tx('Align')))),
         pane('move',
-          final ? null : h('details', { class: 'howto', id: 'pos-help', open: howOpen, ontoggle: (e) => { howOpen = e.target.open; } }, h('summary', {}, 'How to move it on the map'),
+          final ? null : h('details', { class: 'howto', id: 'pos-help', open: howOpen, ontoggle: (e) => { howOpen = e.target.open; } }, h('summary', {}, tx('How to move it on the map')),
             h('p', { class: 'muted' }, onMap
-              ? 'Drag inside the frame to move the trial. Drag a corner to turn it around the pink corner; tap a corner to make it the pink one. The green Start is where the tractor begins (row 1, column 1).'
-              : 'This trial is in another coordinate zone than the map, so it moves by typed numbers only.'),
-            onMap && matchMedia('(pointer: fine)').matches ? h('p', { class: 'muted' }, 'Keys: arrows move 1 m, comma and full stop turn 1°; with Alt 0.1, with Shift 10. Escape gives up a drag.') : null),
+              ? tx('Drag inside the frame to move the trial. Drag a corner to turn it around the pink corner; tap a corner to make it the pink one. The green Start is where the tractor begins (row 1, column 1).')
+              : tx('This trial is in another coordinate zone than the map, so it moves by typed numbers only.')),
+            onMap && matchMedia('(pointer: fine)').matches ? h('p', { class: 'muted' }, tx('Keys: arrows move 1 m, comma and full stop turn 1°; with Alt 0.1, with Shift 10. Escape gives up a drag.')) : null),
           box.main),
         pane('exact',
-          h('div', { class: 'field' }, h('div', { class: 'lab' }, 'The corner the numbers are for, and that stays put when turning'),
+          h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('The corner the numbers are for, and that stays put when turning')),
             h('div', { class: 'pos-cornerpick' },
               tNow ? cornerDiagram(tNow, corner, (c) => { corner = c; if (around !== 'corner' && !Array.isArray(around)) around = 'corner'; draw(); }) : null,
-              h('div', { class: 'seg vertical', role: 'radiogroup', 'aria-label': 'Corner', id: 'pos-corner' }, CORNERS.map((c) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(c === corner), 'data-key': c, onclick: () => { corner = c; if (around !== 'corner' && !Array.isArray(around)) around = 'corner'; draw(); } }, CORNER_NAMES[c]))))),
+              h('div', { class: 'seg vertical', role: 'radiogroup', 'aria-label': tx('Corner'), id: 'pos-corner' }, CORNERS.map((c) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(c === corner), 'data-key': c, onclick: () => { corner = c; if (around !== 'corner' && !Array.isArray(around)) around = 'corner'; draw(); } }, CORNER_NAMES[c]))))),
           h('div', { class: 'tb-grid' },
-            field('pos-e', 'East (m)', (rec.origin_e_mm / 1000).toFixed(3), (v) => ({ origin_e_mm: Math.round(v * 1000) }), 'Moved'),
-            field('pos-n', 'North (m)', (rec.origin_n_mm / 1000).toFixed(3), (v) => ({ origin_n_mm: Math.round(v * 1000) }), 'Moved'),
-            field('pos-bearing', 'Bearing of the rows (°, clockwise from north)', String(Math.round(rec.bearing_udeg / 1e3) / 1e3), (v) => ({ bearing_udeg: ((Math.round(v * 1e6) % 360000000) + 360000000) % 360000000 }), 'Turned')),
-          h('div', { class: 'field' }, h('div', { class: 'lab' }, `Turn around the pink corner (${ANCHOR_NAMES[corner]})`),
+            field('pos-e', tx('East (m)'), (rec.origin_e_mm / 1000).toFixed(3), (v) => ({ origin_e_mm: Math.round(v * 1000) }), logged('Moved')),
+            field('pos-n', tx('North (m)'), (rec.origin_n_mm / 1000).toFixed(3), (v) => ({ origin_n_mm: Math.round(v * 1000) }), logged('Moved')),
+            field('pos-bearing', tx('Bearing of the rows (°, clockwise from north)'), String(Math.round(rec.bearing_udeg / 1e3) / 1e3), (v) => ({ bearing_udeg: ((Math.round(v * 1e6) % 360000000) + 360000000) % 360000000 }), logged('Turned'))),
+          h('div', { class: 'field' }, h('div', { class: 'lab' }, tx`Turn around the pink corner (${ANCHOR_NAMES[corner]})`),
             h('div', { class: 'turnrows', id: 'pos-turn' },
-              h('div', { class: 'turnrow' }, h('span', { class: 'turnlab' }, '⟲ Anticlockwise'), h('div', { class: 'turnbtns' }, [-90, -10, -1, -0.1].map(turn))),
-              h('div', { class: 'turnrow' }, h('span', { class: 'turnlab' }, '⟳ Clockwise'), h('div', { class: 'turnbtns' }, [0.1, 1, 10, 90].map(turn))))),
-          final ? null : h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Same direction as'),
+              h('div', { class: 'turnrow' }, h('span', { class: 'turnlab' }, `⟲ ${tx('Anticlockwise')}`), h('div', { class: 'turnbtns' }, [-90, -10, -1, -0.1].map(turn))),
+              h('div', { class: 'turnrow' }, h('span', { class: 'turnlab' }, `⟳ ${tx('Clockwise')}`), h('div', { class: 'turnbtns' }, [0.1, 1, 10, 90].map(turn))))),
+          final ? null : h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Same direction as')),
             h('div', { class: 'row wrap', id: 'pos-angles' },
-              others.map((o) => h('button', { class: 'chip', 'data-bearing': String(o.bearing), 'aria-pressed': String(Math.abs(o.bearing - bearingNow) < 0.05), title: `Turn to ${o.bearing}° around the pink corner, as "${o.name}" lies`, onclick: () => apply({ bearing_udeg: Math.round(o.bearing * 1e6) % 360000000 }, `Turned like "${o.name}"`) }, `${o.name} · ${o.bearing}°`)),
-              onMap ? h('button', { class: 'btn small', id: 'pos-angle-line', onclick: turnAlong }, 'A line or field side…') : null),
-            others.length ? null : h('p', { class: 'muted' }, 'No other trial is placed yet. A line or the side of a field gives the direction.')),
+              others.map((o) => h('button', { class: 'chip', 'data-bearing': String(o.bearing), 'aria-pressed': String(Math.abs(o.bearing - bearingNow) < 0.05), title: tx`Turn to ${o.bearing}° around the pink corner, as "${o.name}" lies`, onclick: () => apply({ bearing_udeg: Math.round(o.bearing * 1e6) % 360000000 }, logged`Turned like "${o.name}"`) }, `${o.name} · ${o.bearing}°`)),
+              onMap ? h('button', { class: 'btn small', id: 'pos-angle-line', onclick: turnAlong }, tx('A line or field side…')) : null),
+            others.length ? null : h('p', { class: 'muted' }, tx('No other trial is placed yet. A line or the side of a field gives the direction.'))),
           box.typed,
-          h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Distances are'),
-            h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Distances are', id: 'pos-ground' }, [{ key: true, label: 'On the ground' }, { key: false, label: 'In the map grid (as MiniGIS)' }].map((o) =>
-              h('button', { class: 'chip', role: 'radio', 'aria-checked': String(o.key === rec.ground), disabled: final, onclick: () => apply({ ground: o.key }, o.key ? 'Sizes set to ground metres' : 'Sizes set to grid metres') }, o.label)))),
-          h('p', { class: 'muted', id: 'pos-info' }, `${zoneName(rec.zone)} (EPSG ${rec.zone}). ${tr.versions.length} version${tr.versions.length === 1 ? '' : 's'} kept.`)),
+          h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Distances are')),
+            h('div', { class: 'seg', role: 'radiogroup', 'aria-label': tx('Distances are'), id: 'pos-ground' }, [{ key: true, label: tx('On the ground') }, { key: false, label: tx('In the map grid (as MiniGIS)') }].map((o) =>
+              h('button', { class: 'chip', role: 'radio', 'aria-checked': String(o.key === rec.ground), disabled: final, onclick: () => apply({ ground: o.key }, o.key ? logged('Sizes set to ground metres') : logged('Sizes set to grid metres')) }, o.label)))),
+          h('p', { class: 'muted', id: 'pos-info' }, tx`${zoneName(rec.zone)} (EPSG ${rec.zone}). ${tr.versions.length} version${tr.versions.length === 1 ? '' : 's'} kept.`)),
         pane('align',
-          final || !onMap ? h('p', { class: 'muted' }, final ? 'A final trial does not move.' : 'This trial is in another coordinate zone than the map: it cannot be laid along lines on this map.') : h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Lay it along lines on the map'), h('div', { class: 'row' },
-            h('button', { class: 'btn', id: 'pos-parallel', onclick: turnAlong }, 'Parallel, in place…'), h('button', { class: 'btn', id: 'pos-align1', onclick: alignOne }, 'Along one line…'), h('button', { class: 'btn', id: 'pos-align2', onclick: alignTwo }, 'Into the corner of two lines…'))),
-          final ? null : h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Fill a field'), h('div', { class: 'row' }, h('button', { class: 'btn', id: 'pos-fill', onclick: () => fillSheet(fieldId) }, 'Fill the field…')),
-            h('p', { class: 'muted' }, 'As many rows and columns as fit inside the field outline, with a headland.'))),
+          final || !onMap ? h('p', { class: 'muted' }, final ? tx('A final trial does not move.') : tx('This trial is in another coordinate zone than the map: it cannot be laid along lines on this map.')) : h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Lay it along lines on the map')), h('div', { class: 'row' },
+            h('button', { class: 'btn', id: 'pos-parallel', onclick: turnAlong }, tx('Parallel, in place…')), h('button', { class: 'btn', id: 'pos-align1', onclick: alignOne }, tx('Along one line…')), h('button', { class: 'btn', id: 'pos-align2', onclick: alignTwo }, tx('Into the corner of two lines…')))),
+          final ? null : h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Fill a field')), h('div', { class: 'row' }, h('button', { class: 'btn', id: 'pos-fill', onclick: () => fillSheet(fieldId) }, tx('Fill the field…'))),
+            h('p', { class: 'muted' }, tx('As many rows and columns as fit inside the field outline, with a headland.')))),
       ].filter(Boolean);
       // the footer: undo and redo on the left, Done on the right; the rest under them
       footUndo.disabled = !undo.undo || final; footRedo.disabled = !undo.redo || final; footRevert.disabled = same || final;
       if (sheet) sheet.body.replaceChildren(...body);
       else {
-        sheet = openSheet({ title: `Place ${f.name}`, body, foot: [footUndo, footRedo, footRevert, footZoom, h('button', { class: 'btn primary donebtn', id: 'pos-done', onclick: () => sheet.close() }, 'Done')], onClose: () => { document.removeEventListener('keydown', onKey, true); mapview.setFrame(null); if (active === me) active = null; } });
+        sheet = openSheet({ title: tx`Place ${f.name}`, body, foot: [footUndo, footRedo, footRevert, footZoom, h('button', { class: 'btn primary donebtn', id: 'pos-done', onclick: () => sheet.close() }, tx('Done'))], onClose: () => { document.removeEventListener('keydown', onKey, true); mapview.setFrame(null); if (active === me) active = null; } });
         sheet.el.classList.add('side');
         document.addEventListener('keydown', onKey, true);
       }
@@ -825,7 +828,7 @@ export function setupTrials(app) {
     const me = { close: () => sheet?.close(),
       edit: (c) => { live.hidden = true; if (c.kind === 'move') moveBy(c.dx, c.dy); else turnBy(c.by); },
       pivot: (c) => { corner = c; draw(); },
-      live: (c) => { live.hidden = false; live.textContent = c.kind === 'move' ? `Moving ${Math.abs(c.dx).toFixed(2)} m ${c.dx < 0 ? 'west' : 'east'}, ${Math.abs(c.dy).toFixed(2)} m ${c.dy < 0 ? 'south' : 'north'}${c.snapped ? '. A corner caught a point on the map.' : ''}` : `Turning ${Math.abs(c.by).toFixed(1)}° ${c.by < 0 ? 'anticlockwise' : 'clockwise'}`; } };
+      live: (c) => { live.hidden = false; live.textContent = c.kind === 'move' ? tx`Moving ${Math.abs(c.dx).toFixed(2)} m ${c.dx < 0 ? tx('west') : tx('east')}, ${Math.abs(c.dy).toFixed(2)} m ${c.dy < 0 ? tx('south') : tx('north')}${c.snapped ? tx('. A corner caught a point on the map.') : ''}` : tx`Turning ${Math.abs(c.by).toFixed(1)}° ${c.by < 0 ? 'anticlockwise' : 'clockwise'}`; } };
     active = me;
     draw();
     if (sheet) bringIntoView();
@@ -861,23 +864,23 @@ export function setupTrials(app) {
       const plots = app.shapes()[fieldId][0].features, gone = plots.filter((p) => p.removed).length, kinds = Object.keys(CATEGORY_NAMES).map((k) => [k, plots.filter((p) => !p.removed && (p.category || 'research') === k).length]);
       const outline = outlineIn(f.trial.record.zone), outside = outline ? T.plotsOutside(plots, outline).length : 0;
       const body = [
-        h('p', { class: 'muted', id: 'lab-help' }, 'Tap a plot on the map to set its label and its kind, or to take it out. Places without a plot show as dotted outlines while this sheet is open.'),
-        h('p', { id: 'lab-counts' }, [...kinds.filter(([, n]) => n).map(([k, n]) => `${n} ${k} plot${n === 1 ? '' : 's'}`), gone ? `${gone} place${gone === 1 ? '' : 's'} without a plot` : null].filter(Boolean).join(' · ')),
-        (() => { const n = problemNote(fieldId, 'lab-problems'); if (!n || n.children.length < 3) return n; const d = h('details', { class: 'probfold' }, h('summary', {}, `${n.children.length} things to look at`), n); return d; })(),
+        h('p', { class: 'muted', id: 'lab-help' }, tx('Tap a plot on the map to set its label and its kind, or to take it out. Places without a plot show as dotted outlines while this sheet is open.')),
+        h('p', { id: 'lab-counts' }, [...kinds.filter(([, n]) => n).map(([k, n]) => tx`${n} ${k} plot${n === 1 ? '' : 's'}`), gone ? tx`${gone} place${gone === 1 ? '' : 's'} without a plot` : null].filter(Boolean).join(' · ')),
+        (() => { const n = problemNote(fieldId, 'lab-problems'); if (!n || n.children.length < 3) return n; const d = h('details', { class: 'probfold' }, h('summary', {}, tx`${n.children.length} things to look at`), n); return d; })(),
         h('div', { class: 'labacts' },
-          h('button', { class: 'btn', id: 'lab-outer', onclick: () => run((ws) => T.markOuter(ws, fieldId), 'The outer plots are border plots. They are drawn with lines across.') }, 'Outer plots are border plots'),
-          h('button', { class: 'btn', id: 'lab-research', disabled: kinds[0][1] === plots.length - gone, onclick: () => run((ws) => T.setAllPlots(ws, fieldId, { category: 'research' })) }, 'All are research plots'),
+          h('button', { class: 'btn', id: 'lab-outer', onclick: () => run((ws) => T.markOuter(ws, fieldId), tx('The outer plots are border plots. They are drawn with lines across.')) }, tx('Outer plots are border plots')),
+          h('button', { class: 'btn', id: 'lab-research', disabled: kinds[0][1] === plots.length - gone, onclick: () => run((ws) => T.setAllPlots(ws, fieldId, { category: 'research' })) }, tx('All are research plots')),
           outline ? h('button', { class: 'btn', id: 'lab-cut', disabled: !outside, onclick: async () => {
-            if (!(await confirmSheet('Take out the plots outside the outline?', `${outside} plot${outside === 1 ? '' : 's'} not wholly inside the field outline become places without a plot. You can bring them back.`, 'Take them out'))) return;
+            if (!(await confirmSheet(tx('Take out the plots outside the outline?'), tx`${outside} plot${outside === 1 ? '' : 's'} not wholly inside the field outline become places without a plot. You can bring them back.`, tx('Take them out')))) return;
             run((ws) => T.cutOutside(ws, fieldId, app.shapes()[fieldId][0].features, outline).slice(0, 2));
-          } }, outside ? `Take out the ${outside} outside the outline` : 'No plot is outside the outline') : null,
-          h('button', { class: 'btn', id: 'lab-restore', disabled: !gone, onclick: () => run((ws) => T.setAllPlots(ws, fieldId, { removed: false })) }, gone ? `Put back ${gone} plot${gone === 1 ? '' : 's'} taken out` : 'No plot is taken out')),
-        outline ? null : h('p', { class: 'muted' }, 'To cut a trial on the field edge: tap the field outline on the map (a layer you added) and choose "Use as the field outline".'),
-        h('p', { class: 'muted' }, 'To colour plots by kind or by a column, open the season\'s colours.'),
+          } }, outside ? tx`Take out the ${outside} outside the outline` : tx('No plot is outside the outline')) : null,
+          h('button', { class: 'btn', id: 'lab-restore', disabled: !gone, onclick: () => run((ws) => T.setAllPlots(ws, fieldId, { removed: false })) }, gone ? tx`Put back ${gone} plot${gone === 1 ? '' : 's'} taken out` : tx('No plot is taken out'))),
+        outline ? null : h('p', { class: 'muted' }, tx('To cut a trial on the field edge: tap the field outline on the map (a layer you added) and choose "Use as the field outline".')),
+        h('p', { class: 'muted' }, tx('To colour plots by kind or by a column, open the season\'s colours.')),
       ].filter(Boolean);
       if (sheet) sheet.body.replaceChildren(...body);
       else {
-        sheet = openSheet({ title: `Labels and plot kinds: ${f.name}`, body, foot: [h('button', { class: 'btn primary donebtn', id: 'lab-done', onclick: () => sheet.close() }, 'Done')], onClose: () => { if (labelling === me) { labelling = null; mapview.setLabelField(null); } } });
+        sheet = openSheet({ title: tx`Labels and plot kinds: ${f.name}`, body, foot: [h('button', { class: 'btn primary donebtn', id: 'lab-done', onclick: () => sheet.close() }, tx('Done'))], onClose: () => { if (labelling === me) { labelling = null; mapview.setLabelField(null); } } });
         sheet.el.classList.add('side');
       }
     };
@@ -894,21 +897,21 @@ export function setupTrials(app) {
     const plot = app.shapes()[fieldId]?.[0]?.features[index];
     if (!plot) return;
     const v = { label: S().ws.fields[fieldId].trial.data?.plots?.[plot.id]?.label || '', category: plot.category || 'research', removed: !!plot.removed };
-    const kind = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Kind of plot', id: 'plot-kind' });
-    const paint = () => kind.replaceChildren(...Object.entries(CATEGORY_NAMES).map(([k, text]) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(v.category === k), 'data-key': k, onclick: () => { v.category = k; paint(); } }, text.replace(' plots', ''))));
+    const kind = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': tx('Kind of plot'), id: 'plot-kind' });
+    const paint = () => kind.replaceChildren(...Object.entries(CATEGORY_NAMES).map(([k, text]) => h('button', { class: 'chip', role: 'radio', 'aria-checked': String(v.category === k), 'data-key': k, onclick: () => { v.category = k; paint(); } }, { research: tx('Research'), border: tx('Border'), other: tx('Other') }[k] || text)));
     paint();
-    const off = h('button', { class: 'chip', id: 'plot-removed', 'aria-pressed': String(v.removed), onclick: () => { v.removed = !v.removed; off.setAttribute('aria-pressed', String(v.removed)); } }, 'No plot here');
+    const off = h('button', { class: 'chip', id: 'plot-removed', 'aria-pressed': String(v.removed), onclick: () => { v.removed = !v.removed; off.setAttribute('aria-pressed', String(v.removed)); } }, tx('No plot here'));
     const save = () => {
-      if (v.label.trim().length > 40) { toast('A label has at most 40 characters.', 'bad'); return; }
+      if (v.label.trim().length > 40) { toast(tx('A label has at most 40 characters.'), 'bad'); return; }
       if (change(fieldId, (ws) => T.setPlots(ws, fieldId, { [plot.id]: v }))) { s.close(); labelling?.draw(); }
     };
     const rows = Object.entries(plot.attrs || {}).filter(([k]) => !['||', 'DATE', 'TIME', 'ID', 'NAME'].includes(k)).map(([k, val]) => [k, val === null || val === undefined ? '' : String(val)]);
-    const s = openSheet({ title: `Plot ${plot.attrs.NUMBER} (row ${plot.attrs.ROW}, column ${plot.attrs.COL})`, body: [
-      h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, 'Label (empty: the plot number)'), h('input', { class: 'textfield', type: 'text', id: 'plot-label', value: v.label, maxlength: 40, autocomplete: 'off', oninput: (e) => { v.label = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') save(); } })),
-      h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Kind of plot'), kind),
+    const s = openSheet({ title: tx`Plot ${plot.attrs.NUMBER} (row ${plot.attrs.ROW}, column ${plot.attrs.COL})`, body: [
+      h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, tx('Label (empty: the plot number)')), h('input', { class: 'textfield', type: 'text', id: 'plot-label', value: v.label, maxlength: 40, autocomplete: 'off', oninput: (e) => { v.label = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') save(); } })),
+      h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Kind of plot')), kind),
       h('div', { class: 'seg' }, off),
       h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, rows.map(([k, val]) => h('tr', {}, h('th', {}, k), h('td', {}, val))))) ],
-    foot: [h('button', { class: 'btn primary', id: 'plot-save', onclick: save }, 'Save')] });
+    foot: [h('button', { class: 'btn primary', id: 'plot-save', onclick: save }, tx('Save'))] });
     return s;
   }
   /** A tap on the map: true when it was a plot of the trial whose labels are being set. */
@@ -935,12 +938,12 @@ export function setupTrials(app) {
     const own = f.trial.design.pattern.use_machine_pattern ? f.trial.design.pattern.machine_pattern : null;
     const o = fitChoice || (fitChoice = { working_width: own ? String(own.working_width) : '', sections: own ? String(own.section_count) : '', lift: '', turning: '' });
     const list = h('ul', { class: 'fit-list', id: 'fit-list' });
-    const draw = () => list.replaceChildren(...machineFit(t, o, outlineIn(f.trial.record.zone)).map((x) => h('li', { class: `fit-${x.level}`, 'data-level': x.level }, h('b', {}, x.level === 'ok' ? 'Fits. ' : x.level === 'warn' ? 'Check. ' : ''), x.text)));
+    const draw = () => list.replaceChildren(...machineFit(t, o, outlineIn(f.trial.record.zone)).map((x) => h('li', { class: `fit-${x.level}`, 'data-level': x.level }, h('b', {}, x.level === 'ok' ? tx('Fits. ') : x.level === 'warn' ? tx('Check. ') : ''), x.text)));
     const input = (id, label, k, placeholder) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', id, value: o[k], placeholder, autocomplete: 'off', oninput: (e) => { o[k] = e.target.value; draw(); } }));
-    const sheet = openSheet({ title: `Does ${f.name} suit the machine?`, body: [
-      h('div', { class: 'tb-grid' }, input('fit-width', 'Working width (m)', 'working_width', '1.5'), input('fit-sections', 'Sections', 'sections', '1'),
-        input('fit-lift', 'Distance to lift and lower (m)', 'lift', '2'), input('fit-turning', 'Turning radius (m)', 'turning', '6')),
-      list, h('p', { class: 'muted' }, 'Measured on the trial as it lies on the map. This is advice: nothing here stops you. Headlands are measured along the plots, from the middle of the trial to the field outline.')] });
+    const sheet = openSheet({ title: tx`Does ${f.name} suit the machine?`, body: [
+      h('div', { class: 'tb-grid' }, input('fit-width', tx('Working width (m)'), 'working_width', '1.5'), input('fit-sections', tx('Sections'), 'sections', '1'),
+        input('fit-lift', tx('Distance to lift and lower (m)'), 'lift', '2'), input('fit-turning', tx('Turning radius (m)'), 'turning', '6')),
+      list, h('p', { class: 'muted' }, tx('Measured on the trial as it lies on the map. This is advice: nothing here stops you. Headlands are measured along the plots, from the middle of the trial to the field outline.'))] });
     draw();
     return sheet;
   }
@@ -956,17 +959,17 @@ export function setupTrials(app) {
   function stakeOut(fieldId) {
     const f = S().ws.fields[fieldId];
     if (!f) return;
-    if (!('geolocation' in navigator)) { toast('This browser gives no position.', 'bad'); return; }
+    if (!('geolocation' in navigator)) { toast(tx('This browser gives no position.'), 'bad'); return; }
     let t;
     try { t = trialFromRecord(f.trial.design, f.trial.record, { data: f.trial.data, lines: false }); } catch (e) { toast(e.message, 'bad'); return; }
     stopStake();
     app.beforeStake?.();
     const zone = f.trial.record.zone, toZone = transformer(4326, zone), toMap = transformer(zone, mapview.getZone() || zone);
     const outer = trialCorners(t), inner = plotCorners(t);
-    const TARGETS = [{ key: 'near', label: 'The nearest plot corner', sub: 'Changes as you walk' }, ...outer.map((c) => ({ key: c.key, label: c.name }))];
-    const dist = h('div', { class: 'stake-dist', id: 'stake-dist' }, 'Waiting for a position…'), way = h('div', { id: 'stake-way' }), acc = h('div', { class: 'stake-acc', id: 'stake-acc' }), name = h('div', { class: 'muted', id: 'stake-name' });
+    const TARGETS = [{ key: 'near', label: tx('The nearest plot corner'), sub: tx('Changes as you walk') }, ...outer.map((c) => ({ key: c.key, label: c.name }))];
+    const dist = h('div', { class: 'stake-dist', id: 'stake-dist' }, tx('Waiting for a position…')), way = h('div', { id: 'stake-way' }), acc = h('div', { class: 'stake-acc', id: 'stake-acc' }), name = h('div', { class: 'muted', id: 'stake-name' });
     const pick = h('button', { class: 'btn pick', id: 'stake-target' }, TARGETS[1].label);
-    const panel = h('div', { class: 'stake', id: 'stake', role: 'status' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, `Setting out ${f.name}`), h('button', { class: 'btn', id: 'stake-stop', onclick: stopStake }, 'Stop')), pick, dist, way, name, acc);
+    const panel = h('div', { class: 'stake', id: 'stake', role: 'status' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, tx`Setting out ${f.name}`), h('button', { class: 'btn', id: 'stake-stop', onclick: stopStake }, tx('Stop'))), pick, dist, way, name, acc);
     const st = stake = { panel, watch: null, choice: 'bl', last: null };
     const draw = () => {
       const p = st.last;
@@ -982,7 +985,7 @@ export function setupTrials(app) {
       // the first position brings both ends of the way into view, below the panel; after that the map is the user's
       if (!st.shown) { st.shown = true; mapview.fit([Math.min(here[0], goal[0]) - 3, Math.min(here[1], goal[1]) - 3, Math.max(here[0], goal[0]) + 3, Math.max(here[1], goal[1]) + 3], true, [panel.offsetHeight + 12, 0, 0, 0]); }
     };
-    pick.onclick = () => chooseFrom({ title: 'Walk to', options: TARGETS, value: st.choice, onPick: (k) => { st.choice = k; pick.textContent = TARGETS.find((x) => x.key === k).label; draw(); } });
+    pick.onclick = () => chooseFrom({ title: tx('Walk to'), options: TARGETS, value: st.choice, onPick: (k) => { st.choice = k; pick.textContent = TARGETS.find((x) => x.key === k).label; draw(); } });
     document.querySelector('#mapwrap').append(panel);
     draw();
     st.watch = navigator.geolocation.watchPosition((pos) => {
@@ -991,7 +994,7 @@ export function setupTrials(app) {
       draw();
     }, (err) => {
       if (stake !== st) return;
-      dist.textContent = err.code === 1 ? 'The position is not allowed for this page. Allow it in the browser and start again.' : 'No position yet. Stand under open sky.';
+      dist.textContent = err.code === 1 ? tx('The position is not allowed for this page. Allow it in the browser and start again.') : tx('No position yet. Stand under open sky.');
     }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
   }
 
@@ -1013,34 +1016,34 @@ export function setupTrials(app) {
   function fillSheet(fieldId) {
     const f = S().ws.fields[fieldId];
     if (!f) return null;
-    if (f.trial.record.final) { toast('This trial is marked final. Reopen it to change it.', 'warn'); return null; }
+    if (f.trial.record.final) { toast(tx('This trial is marked final. Reopen it to change it.'), 'warn'); return null; }
     const zone = f.trial.record.zone, outline = outlineIn(zone);
-    if (!outline) { toast('Mark a field outline first: tap a polygon of a layer, then "Use as the field outline".', 'warn'); return null; }
+    if (!outline) { toast(tx('Mark a field outline first: tap a polygon of a layer, then "Use as the field outline".'), 'warn'); return null; }
     const obstacles = obstaclesIn(zone, fieldId);
     const o = fillChoice || (fillChoice = { headland: '6', clearance: '2', direction: 'best' });
-    const DIRS = [{ key: 'best', label: "Along the field's longest side", sub: 'Tried both ways round; the one with more plots is taken' }, { key: 'now', label: 'As the trial lies now', sub: 'The direction is kept' }];
+    const DIRS = [{ key: 'best', label: tx("Along the field's longest side"), sub: tx('Tried both ways round; the one with more plots is taken') }, { key: 'now', label: tx('As the trial lies now'), sub: tx('The direction is kept') }];
     const n = (v) => { const x = Number(String(v).trim().replace(',', '.')); return Number.isFinite(x) && x >= 0 ? x : 0; };
-    const out = h('p', { id: 'fill-result', class: 'note' }), go = h('button', { class: 'btn primary', id: 'fill-go' }, 'Fill');
+    const out = h('p', { id: 'fill-result', class: 'note' }), go = h('button', { class: 'btn primary', id: 'fill-go' }, tx('Fill'));
     let found = null;
     const run = () => {
       const opts = { headland: n(o.headland), clearance: n(o.clearance), obstacles, maxPlots: MAX_PLOTS }, side = longestSideBearing(outline);
       found = o.direction === 'now' ? fillField(f.trial.design, f.trial.record, outline, opts) : fillFieldBest(f.trial.design, f.trial.record, outline, opts, [side + 90, side]);
       go.disabled = !!found.problem;
       const p = f.trial.design.pattern;
-      out.textContent = found.problem || `${found.rows} rows of ${found.cols} plots fit: ${found.plots} plots on ${found.size[0].toFixed(1)} m by ${found.size[1].toFixed(1)} m (now ${p.rows} rows of ${p.cols}).`
-        + (obstacles.length ? ` ${obstacles.length} permanent feature${obstacles.length === 1 ? ' is' : 's are'} kept clear.` : '');
+      out.textContent = found.problem || tx`${found.rows} rows of ${found.cols} plots fit: ${found.plots} plots on ${found.size[0].toFixed(1)} m by ${found.size[1].toFixed(1)} m (now ${p.rows} rows of ${p.cols}).`
+        + (obstacles.length ? tx` ${obstacles.length} permanent feature${obstacles.length === 1 ? ' is' : 's are'} kept clear.` : '');
     };
     const input = (id, label, k) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', inputmode: 'decimal', id, value: o[k], autocomplete: 'off', onchange: (e) => { o[k] = e.target.value; run(); } }));
     const dir = h('button', { class: 'btn pick', id: 'fill-dir' }, DIRS.find((d) => d.key === o.direction).label);
-    dir.onclick = () => chooseFrom({ title: 'Direction', options: DIRS, value: o.direction, onPick: (k) => { o.direction = k; dir.textContent = DIRS.find((d) => d.key === k).label; run(); } });
-    const sheet = openSheet({ title: `Fill the field with ${f.name}`, body: [
-      h('div', { class: 'tb-grid' }, input('fill-headland', 'Headland kept free (m)', 'headland'), input('fill-clearance', 'Distance to permanent features (m)', 'clearance')),
-      h('label', { class: 'field' }, h('span', { class: 'lab' }, 'Direction'), dir), out,
-      h('p', { class: 'muted' }, 'Rows and columns are set to the largest grid of this design that fits one free rectangle inside the marked outline. Sizes, ways and numbering stay. Layers in the category "Permanent features" count as obstacles. Undo brings the trial back.')],
+    dir.onclick = () => chooseFrom({ title: tx('Direction'), options: DIRS, value: o.direction, onPick: (k) => { o.direction = k; dir.textContent = DIRS.find((d) => d.key === k).label; run(); } });
+    const sheet = openSheet({ title: tx`Fill the field with ${f.name}`, body: [
+      h('div', { class: 'tb-grid' }, input('fill-headland', tx('Headland kept free (m)'), 'headland'), input('fill-clearance', tx('Distance to permanent features (m)'), 'clearance')),
+      h('label', { class: 'field' }, h('span', { class: 'lab' }, tx('Direction')), dir), out,
+      h('p', { class: 'muted' }, tx('Rows and columns are set to the largest grid of this design that fits one free rectangle inside the marked outline. Sizes, ways and numbering stay. Layers in the category "Permanent features" count as obstacles. Undo brings the trial back.'))],
       foot: [go] });
     go.onclick = () => {
       if (!found || found.problem) return;
-      if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { design: found.design, record: found.record }, 'Filled the field'))) { sheet.close(); toast(`${f.name} now has ${found.rows} rows of ${found.cols} plots. Undo brings the earlier trial back.`); }
+      if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { design: found.design, record: found.record }, logged('Filled the field')))) { sheet.close(); toast(tx`${f.name} now has ${found.rows} rows of ${found.cols} plots. Undo brings the earlier trial back.`); }
     };
     run();
     return sheet;
@@ -1051,7 +1054,7 @@ export function setupTrials(app) {
   /** Read the part of a stored picture that covers the plots and give a colour reader in the trial's zone. */
   async function pictureReader(rec, plots, zone) {
     const tiles = await app.openTiles(rec.id), g = rec.geo, to = transformer(zone, g.epsg);
-    if (!to) throw new Error('The coordinate system of the picture cannot be converted to that of the trial.');
+    if (!to) throw new Error(tx('The coordinate system of the picture cannot be converted to that of the trial.'));
     const box = [Infinity, Infinity, -Infinity, -Infinity];
     for (const f of plots) for (const c of f.coords) { const [x, y] = to(c.slice()); box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); }
     const pad = g.epsg === 4326 ? 0.00002 : 1.5;
@@ -1074,44 +1077,44 @@ export function setupTrials(app) {
     const f = S().ws.fields[fieldId];
     if (!f) return null;
     const images = (S().images || []).filter((r) => r.geo && r.status === 'ready');
-    if (!images.length) { toast('Add a drone picture of the field first (Add, then Images).', 'warn'); return null; }
+    if (!images.length) { toast(tx('Add a drone picture of the field first (Add, then Images).'), 'warn'); return null; }
     let t;
     try { t = trialFromRecord(f.trial.design, f.trial.record, { data: f.trial.data }); } catch (e) { toast(e.message, 'bad'); return null; }
     let chosen = images[0], result = null;
-    const list = h('ul', { class: 'fit-list', id: 'fl-list' }), keep = h('button', { class: 'btn', id: 'fl-keep', hidden: true }, `Keep as column ${COVER_COLUMN}`);
+    const list = h('ul', { class: 'fit-list', id: 'fl-list' }), keep = h('button', { class: 'btn', id: 'fl-keep', hidden: true }, tx`Keep as column ${COVER_COLUMN}`);
     const pick = h('button', { class: 'btn pick', id: 'fl-image' }, chosen.name);
-    const go = h('button', { class: 'btn primary', id: 'fl-go' }, 'Compare');
-    const move = h('button', { class: 'btn', id: 'fl-move', hidden: true }, 'Move the trial onto the sown plots');
-    pick.onclick = () => chooseFrom({ title: 'Which picture', options: images.map((r) => ({ key: r.id, label: r.name })), value: chosen.id, onPick: (id) => { chosen = images.find((r) => r.id === id); pick.textContent = chosen.name; } });
+    const go = h('button', { class: 'btn primary', id: 'fl-go' }, tx('Compare'));
+    const move = h('button', { class: 'btn', id: 'fl-move', hidden: true }, tx('Move the trial onto the sown plots'));
+    pick.onclick = () => chooseFrom({ title: tx('Which picture'), options: images.map((r) => ({ key: r.id, label: r.name })), value: chosen.id, onPick: (id) => { chosen = images.find((r) => r.id === id); pick.textContent = chosen.name; } });
     go.onclick = async () => {
-      go.disabled = true; go.textContent = 'Reading the picture…'; keep.hidden = true; move.hidden = true;
+      go.disabled = true; go.textContent = tx('Reading the picture…'); keep.hidden = true; move.hidden = true;
       try {
         const reader = await pictureReader(chosen, t.plots, f.trial.record.zone);
         result = compareWithPlan(t.plots, reader.sample);
         const lines = compareFindings(result);
-        if (reader.res && f.trial.record.zone !== 4326 && chosen.geo.epsg !== 4326 && reader.res > 0.05) lines.push({ level: 'info', text: `Read at ${(reader.res * 100).toFixed(0)} cm per dot to keep the phone's memory free. Small seedlings may be missed at that size.` });
+        if (reader.res && f.trial.record.zone !== 4326 && chosen.geo.epsg !== 4326 && reader.res > 0.05) lines.push({ level: 'info', text: tx`Read at ${(reader.res * 100).toFixed(0)} cm per dot to keep the phone's memory free. Small seedlings may be missed at that size.` });
         list.replaceChildren(...lines.map((x) => h('li', { class: `fit-${x.level}`, 'data-level': x.level }, x.text)));
         keep.hidden = !result.measured;
         move.hidden = !result.shift || result.shift.atLimit || f.trial.record.final;
-      } catch (e) { list.replaceChildren(h('li', { class: 'fit-warn', 'data-level': 'warn' }, `The picture could not be read: ${e.message}`)); }
-      go.disabled = false; go.textContent = 'Compare';
+      } catch (e) { list.replaceChildren(h('li', { class: 'fit-warn', 'data-level': 'warn' }, tx`The picture could not be read: ${e.message}`)); }
+      go.disabled = false; go.textContent = tx('Compare');
     };
     keep.onclick = () => {
       const values = Object.fromEntries(result.plots.filter((p) => p.cover !== null).map((p) => [p.id, p.cover.toFixed(1)]));
-      if (change(fieldId, (ws) => T.setPlotColumn(ws, fieldId, COVER_COLUMN, values))) { toast(`Kept. Colour the plots by ${COVER_COLUMN} in the season's style to see it on the map; it also goes into exports.`); keep.hidden = true; }
+      if (change(fieldId, (ws) => T.setPlotColumn(ws, fieldId, COVER_COLUMN, values))) { toast(tx`Kept. Colour the plots by ${COVER_COLUMN} in the season's style to see it on the map; it also goes into exports.`); keep.hidden = true; }
     };
     move.onclick = () => {
       const sh = result.shift, rec = S().ws.fields[fieldId].trial.record;
       const record = { ...rec, origin_e_mm: rec.origin_e_mm + Math.round(sh.east * 1000), origin_n_mm: rec.origin_n_mm + Math.round(sh.north * 1000) };
-      if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record }, 'Moved onto the sown plots'))) {
+      if (change(fieldId, (ws) => T.editTrial(ws, fieldId, { record }, logged('Moved onto the sown plots')))) {
         t = trialFromRecord(f.trial.design, record, { data: f.trial.data });
-        move.hidden = true; keep.hidden = true; list.replaceChildren(h('li', { class: 'fit-ok', 'data-level': 'ok' }, 'Moved. Compare again to see how it fits now. Undo brings the trial back.'));
+        move.hidden = true; keep.hidden = true; list.replaceChildren(h('li', { class: 'fit-ok', 'data-level': 'ok' }, tx('Moved. Compare again to see how it fits now. Undo brings the trial back.')));
       }
     };
-    return openSheet({ title: `${f.name} against a drone picture`, body: [
-      h('label', { class: 'field' }, h('span', { class: 'lab' }, 'Picture taken after the plants came up'), pick),
+    return openSheet({ title: tx`${f.name} against a drone picture`, body: [
+      h('label', { class: 'field' }, h('span', { class: 'lab' }, tx('Picture taken after the plants came up')), pick),
       h('div', { class: 'row' }, go, keep, move), list,
-      h('p', { class: 'muted' }, 'Green is counted inside each planned plot, away from its edges. The picture is only read. It needs natural colour and plants that stand out from the soil; a closed canopy or bare soil cannot show where the plots lie. Moving the trial onto the sown plots slides it; it is not turned.')] });
+      h('p', { class: 'muted' }, tx('Green is counted inside each planned plot, away from its edges. The picture is only read. It needs natural colour and plants that stand out from the soil; a closed canopy or bare soil cannot show where the plots lie. Moving the trial onto the sown plots slides it; it is not turned.'))] });
   }
 
   // ---- history, final, bin ----------------------------------------------------------------------------------
@@ -1123,24 +1126,24 @@ export function setupTrials(app) {
       if (!f) { sheet?.close(); return; }
       const vs = f.trial.versions, last = vs.length - 1;
       const body = h('div', { id: 'history-list' }, vs.map((v, i) => ({ v, i })).reverse().map(({ v, i }) => h('button', { class: 'choice', 'data-version': i, disabled: i === last || f.trial.record.final, onclick: async () => {
-        if (!(await confirmSheet('Bring this version back?', `The trial goes back to how it was on ${new Date(v.at).toLocaleString()}. That becomes a new version; nothing is lost.`, 'Restore'))) return;
+        if (!(await confirmSheet(tx('Bring this version back?'), tx`The trial goes back to how it was on ${new Date(v.at).toLocaleString(locale())}. That becomes a new version; nothing is lost.`, tx('Restore')))) return;
         if (change(fieldId, (ws) => T.restoreVersion(ws, fieldId, i))) draw();
-      } }, h('span', {}, h('div', {}, `${v.what}${i === last ? ' (now)' : ''}`), h('div', { class: 'sub' }, `${new Date(v.at).toLocaleString()} · east ${(v.record.origin_e_mm / 1000).toFixed(3)}, north ${(v.record.origin_n_mm / 1000).toFixed(3)}, bearing ${(v.record.bearing_udeg / 1e6).toFixed(3)}°`)))));
-      if (sheet) sheet.body.replaceChildren(body); else sheet = openSheet({ title: `History of ${f.name}`, body });
+      } }, h('span', {}, h('div', {}, `${shownText(v.what)}${i === last ? tx(' (now)') : ''}`), h('div', { class: 'sub' }, tx`${new Date(v.at).toLocaleString(locale())} · east ${(v.record.origin_e_mm / 1000).toFixed(3)}, north ${(v.record.origin_n_mm / 1000).toFixed(3)}, bearing ${(v.record.bearing_udeg / 1e6).toFixed(3)}°`)))));
+      if (sheet) sheet.body.replaceChildren(body); else sheet = openSheet({ title: tx`History of ${f.name}`, body });
     };
     draw();
   }
 
   async function toggleFinal(fieldId) {
     const f = S().ws.fields[fieldId];
-    if (!f.trial.record.final) { if (change(fieldId, (ws) => T.setFinal(ws, fieldId, true))) toast(`"${f.name}" is marked final and no longer moves.`); return; }
-    const note = await nameSheet('Reopen: why?', '', 'Reopen');
-    if (note && change(fieldId, (ws) => T.setFinal(ws, fieldId, false, note))) toast(`"${f.name}" is open again.`);
+    if (!f.trial.record.final) { if (change(fieldId, (ws) => T.setFinal(ws, fieldId, true))) toast(tx`"${f.name}" is marked final and no longer moves.`); return; }
+    const note = await nameSheet(tx('Reopen: why?'), '', tx('Reopen'));
+    if (note && change(fieldId, (ws) => T.setFinal(ws, fieldId, false, note))) toast(tx`"${f.name}" is open again.`);
   }
 
   async function remove(fieldId) {
     const f = S().ws.fields[fieldId];
-    if (!(await confirmSheet('Move this trial to the bin?', `"${f.name}" leaves the map. It stays in the bin with its history and can be brought back.`, 'Move to the bin'))) return;
+    if (!(await confirmSheet(tx('Move this trial to the bin?'), tx`"${f.name}" leaves the map. It stays in the bin with its history and can be brought back.`, tx('Move to the bin')))) return;
     delete app.shapes()[fieldId];
     mapview.dropField(fieldId);
     setWs(T.binTrial(S().ws, fieldId));
@@ -1150,15 +1153,15 @@ export function setupTrials(app) {
     let sheet = null;
     const draw = () => {
       const bin = S().ws.bin || [];
-      const body = bin.length ? h('div', { id: 'bin-list' }, bin.map((b) => h('div', { class: 'prow' }, h('span', { class: 'grow' }, h('span', {}, h('div', { class: 'pname' }, b.field.name), h('div', { class: 'psub' }, `From ${b.groupName || 'a removed season'}, ${new Date(b.at).toLocaleDateString()}`))),
+      const body = bin.length ? h('div', { id: 'bin-list' }, bin.map((b) => h('div', { class: 'prow' }, h('span', { class: 'grow' }, h('span', {}, h('div', { class: 'pname' }, b.field.name), h('div', { class: 'psub' }, tx`From ${b.groupName || tx('a removed season')}, ${new Date(b.at).toLocaleDateString(locale())}`))),
         h('button', { class: 'btn small', 'data-restore': b.field.id, onclick: () => {
-          try { const [ws, shapes] = T.restoreTrial(S().ws, b.field.id); commit(ws, b.field.id, shapes); draw(); toast(`"${b.field.name}" is back on the map.`); } catch (e) { toast(e.message, 'bad'); }
-        } }, 'Restore'))),
+          try { const [ws, shapes] = T.restoreTrial(S().ws, b.field.id); commit(ws, b.field.id, shapes); draw(); toast(tx`"${b.field.name}" is back on the map.`); } catch (e) { toast(e.message, 'bad'); }
+        } }, tx('Restore')))),
       h('div', { class: 'row', style: 'margin-top: var(--gap)' }, h('button', { class: 'btn', id: 'bin-empty', onclick: async () => {
-        if (await confirmSheet('Empty the bin?', `${bin.length} trial${bin.length === 1 ? '' : 's'} and their history are deleted for good.`, 'Empty the bin')) { setWs(T.emptyBin(S().ws)); draw(); }
-      } }, 'Empty the bin')))
-        : h('p', { class: 'muted' }, 'The bin is empty. A trial you remove comes here and can be brought back.');
-      if (sheet) sheet.body.replaceChildren(body); else sheet = openSheet({ title: 'Bin', body });
+        if (await confirmSheet(tx('Empty the bin?'), tx`${bin.length} trial${bin.length === 1 ? '' : 's'} and their history are deleted for good.`, tx('Empty the bin'))) { setWs(T.emptyBin(S().ws)); draw(); }
+      } }, tx('Empty the bin'))))
+        : h('p', { class: 'muted' }, tx('The bin is empty. A trial you remove comes here and can be brought back.'));
+      if (sheet) sheet.body.replaceChildren(body); else sheet = openSheet({ title: tx('Bin'), body });
     };
     draw();
   }
@@ -1168,7 +1171,7 @@ export function setupTrials(app) {
 
   /** Choose one of those fields and open it in the builder. */
   async function pickField() {
-    const id = await ask('Start from which field?', plotFields().map(({ id: key, f, g }) => ({ key, label: f.name, sub: `${g.name}. ${f.layers.filter((l) => l.kind === 'plots').reduce((n, l) => n + l.count, 0)} plots` })));
+    const id = await ask(tx('Start from which field?'), plotFields().map(({ id: key, f, g }) => ({ key, label: f.name, sub: tx`${g.name}. ${f.layers.filter((l) => l.kind === 'plots').reduce((n, l) => n + l.count, 0)} plots` })));
     if (id) await fromField(id);
   }
 
@@ -1182,39 +1185,39 @@ export function setupTrials(app) {
     if (g.protected) { app.tellProtected(g.name); return; }
     const own = f.layers.map((l, n) => ({ l, n })).filter((x) => x.l.kind === 'plots');
     let n = own[0]?.n;
-    if (own.length > 1) { const key = await ask('Which plots?', own.map((x) => ({ key: String(x.n), label: x.l.name, sub: `${x.l.count} plots` }))); if (key === null || key === undefined) return; n = Number(key); }
+    if (own.length > 1) { const key = await ask(tx('Which plots?'), own.map((x) => ({ key: String(x.n), label: x.l.name, sub: tx`${x.l.count} plots` }))); if (key === null || key === undefined) return; n = Number(key); }
     const zone = epsgInfo(f.epsg)?.kind === 'utm' ? f.epsg : S().ws.zone, move = transformer(f.epsg, zone);
     let got;
     try {
       const layers = app.shapes()[fieldId];
-      if (!layers?.[n] || !move) throw new TrialError('Its shapes are not loaded.');
+      if (!layers?.[n] || !move) throw new TrialError(tx('Its shapes are not loaded.'));
       const inZone = (list) => list.map((x) => ({ ...x, coords: x.coords.map((p) => move(p.slice(0, 2))) }));
       got = trialFromShapes({ plots: inZone(layers[n].features), lines: inZone(f.layers.flatMap((l, i) => (l.kind === 'ab' || l.kind === 'lines' ? layers[i].features : []))), columns: f.layers[n].columns || [], zone, name: f.name });
     } catch (e) {
       if (!(e instanceof TrialError)) throw e;
-      openSheet({ title: `"${f.name}" cannot be opened in the trial builder`, body: h('div', { id: 'ft-refused' }, h('p', {}, e.message), h('p', { class: 'muted' }, 'Nothing was changed. "Change its shapes…" in its menu moves and deletes single plots.')) });
+      openSheet({ title: tx`"${f.name}" cannot be opened in the trial builder`, body: h('div', { id: 'ft-refused' }, h('p', {}, e.message), h('p', { class: 'muted' }, tx('Nothing was changed. "Change its shapes…" in its menu moves and deletes single plots.'))) });
       return;
     }
     const yes = await new Promise((resolve) => {
       let ok = false;
-      const sheet = openSheet({ title: `Edit "${f.name}" in the trial builder`, onClose: () => resolve(ok),
+      const sheet = openSheet({ title: tx`Edit "${f.name}" in the trial builder`, onClose: () => resolve(ok),
         body: h('div', { id: 'ft-found' }, h('ul', {}, foundText(got.found).map((t) => h('li', {}, t))),
-          h('p', {}, `A trial is made beside it in "${g.name}" and opens in the builder. The imported field is not changed. It is switched off in the list, so that the two do not lie on top of each other.`)),
-        foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'ft-make', onclick: () => { ok = true; sheet.close(); } }, 'Make the trial')] });
+          h('p', {}, tx`A trial is made beside it in "${g.name}" and opens in the builder. The imported field is not changed. It is switched off in the list, so that the two do not lie on top of each other.`)),
+        foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, tx('Cancel')), h('button', { class: 'btn primary', id: 'ft-make', onclick: () => { ok = true; sheet.close(); } }, tx('Make the trial'))] });
     });
     if (!yes || !S().ws.fields[fieldId]) return;
     const taken = new Set(Object.values(S().ws.fields).map((x) => x.name));
-    let name = `${f.name} trial`;
-    for (let k = 2; taken.has(name); k++) name = `${f.name} trial ${k}`;
+    let name = tx`${f.name} trial`;
+    for (let k = 2; taken.has(name); k++) name = tx`${f.name} trial ${k}`;
     let made;
     try { made = T.newTrialField(name, got); } catch (e) { toast(e.message, 'bad'); return; }
     const id = made.field.id;
-    made.field.trial.versions[0].what = `Made from "${f.name}"`;
+    made.field.trial.versions[0].what = logged`Made from "${f.name}"`;
     let ws = M.toggleField(M.addFields(S().ws, g.id, [made.field]), fieldId, false);
     ws = { ...ws, groups: ws.groups.map((x) => (x.id === g.id ? { ...x, visible: true, fields: x.fields.filter((k) => k !== id).flatMap((k) => (k === fieldId ? [k, id] : [k])) } : x)) };
     commit(ws, id, made.shapes);
     store.set({ selField: id });
-    toast(`"${name}" was made from "${f.name}", which is switched off but still there. Undo takes the trial away again.`);
+    toast(tx`"${name}" was made from "${f.name}", which is switched off but still there. Undo takes the trial away again.`);
     openBuilder(id);
   }
 
@@ -1222,36 +1225,36 @@ export function setupTrials(app) {
   async function trialMenu(fieldId) {
     const f = S().ws.fields[fieldId], g = M.groupOfField(S().ws, fieldId), others = S().ws.groups.filter((x) => x.id !== g.id), final = f.trial.record.final;
     const key = await ask(f.name, app.forNow([
-      { head: 'Place' },
-      { key: 'position', label: 'Move and turn…', sub: 'Arrows and a dial, typed east, north and bearing, or along a line' },
-      ...(final ? [] : [{ key: 'anchor', label: 'Anchor corner…', sub: `Now ${ANCHOR_NAMES[f.trial.record.corner]}. That corner stays put when the design changes` }]),
-      ...(final ? [] : [{ key: 'fill', label: 'Fill the field…', sub: 'As many rows and columns as fit inside the field outline, with a headland' }]),
-      { key: 'zoom', label: 'Zoom to' },
-      { head: 'Design and plots' },
-      ...(final ? [] : [{ key: 'design', label: 'Change the design…', sub: 'Rows, columns, sizes, lines, plot data. The trial stays at its anchor corner' }]),
-      { key: 'labels', label: 'Labels and plot kinds…', sub: 'Label plots, mark border plots, take plots out, see problems' },
-      { key: 'fit', label: 'Check against the machine…', sub: 'Plot widths, ways between rows and headlands against the machine' },
-      { head: 'Export' },
-      { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile or a trial file for MiniGIS, with a map of what is written' },
-      { key: 'machine', label: 'Files for a machine…', sub: 'WINTERSTEIGER plot seeder, Trimble display' },
-      { head: 'In the field' },
-      { key: 'stake', label: 'Set out with GPS…', sub: 'Walk to a corner of the trial or of a plot. Plot corners need a receiver with RTK correction' },
-      { key: 'flight', label: 'Compare with a drone picture…', sub: 'After sowing: green in each plot, thin plots, and whether the sowing lies beside the plan' },
-      { head: 'Keep and tidy' },
-      { key: 'history', label: 'History…', sub: `${f.trial.versions.length} version${f.trial.versions.length === 1 ? '' : 's'}` },
-      { key: 'final', label: final ? 'Reopen…' : 'Mark final', sub: final ? 'It is frozen now' : 'Freezes the trial until it is reopened' },
-      { key: 'rename', label: 'Rename…' },
-      ...(others.length ? [{ key: 'move', label: 'Move to another season…' }] : []),
-      { key: 'copy', label: 'Copy to a season…', sub: 'Same design, place and plot data; a history of its own' },
-      { key: 'category', label: 'Category…' },
-      { key: 'remove', label: 'Move to the bin…', danger: true },
+      { head: tx('Place') },
+      { key: 'position', label: tx('Move and turn…'), sub: tx('Arrows and a dial, typed east, north and bearing, or along a line') },
+      ...(final ? [] : [{ key: 'anchor', label: tx('Anchor corner…'), sub: tx`Now ${ANCHOR_NAMES[f.trial.record.corner]}. That corner stays put when the design changes` }]),
+      ...(final ? [] : [{ key: 'fill', label: tx('Fill the field…'), sub: tx('As many rows and columns as fit inside the field outline, with a headland') }]),
+      { key: 'zoom', label: tx('Zoom to') },
+      { head: tx('Design and plots') },
+      ...(final ? [] : [{ key: 'design', label: tx('Change the design…'), sub: tx('Rows, columns, sizes, lines, plot data. The trial stays at its anchor corner') }]),
+      { key: 'labels', label: tx('Labels and plot kinds…'), sub: tx('Label plots, mark border plots, take plots out, see problems') },
+      { key: 'fit', label: tx('Check against the machine…'), sub: tx('Plot widths, ways between rows and headlands against the machine') },
+      { head: tx('Export') },
+      { key: 'export', label: tx('Export…'), sub: tx('GeoJSON, KML, Shapefile or a trial file for MiniGIS, with a map of what is written') },
+      { key: 'machine', label: tx('Files for a machine…'), sub: tx('WINTERSTEIGER plot seeder, Trimble display') },
+      { head: tx('In the field') },
+      { key: 'stake', label: tx('Set out with GPS…'), sub: tx('Walk to a corner of the trial or of a plot. Plot corners need a receiver with RTK correction') },
+      { key: 'flight', label: tx('Compare with a drone picture…'), sub: tx('After sowing: green in each plot, thin plots, and whether the sowing lies beside the plan') },
+      { head: tx('Keep and tidy') },
+      { key: 'history', label: tx('History…'), sub: tx`${f.trial.versions.length} version${f.trial.versions.length === 1 ? '' : 's'}` },
+      { key: 'final', label: final ? tx('Reopen…') : tx('Mark final'), sub: final ? tx('It is frozen now') : tx('Freezes the trial until it is reopened') },
+      { key: 'rename', label: tx('Rename…') },
+      ...(others.length ? [{ key: 'move', label: tx('Move to another season…') }] : []),
+      { key: 'copy', label: tx('Copy to a season…'), sub: tx('Same design, place and plot data; a history of its own') },
+      { key: 'category', label: tx('Category…') },
+      { key: 'remove', label: tx('Move to the bin…'), danger: true },
     ]));
     if (key === 'position') { app.closeLayerSheet(); positionSheet(fieldId); }
     else if (key === 'design') { app.closeLayerSheet(); openBuilder(fieldId); }
     else if (key === 'labels') { app.closeLayerSheet(); labelsSheet(fieldId); }
     else if (key === 'anchor') {
-      const c = await ask(`Anchor corner of "${f.name}"`, CORNERS.map((k) => ({ key: k, label: CORNER_NAMES[k], sub: k === f.trial.record.corner ? 'the anchor now' : '' })));
-      if (c && c !== f.trial.record.corner && change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: recordAtCorner(f.trial.design, f.trial.record, c) }, 'Anchor corner'))) toast(`The anchor of "${f.name}" is now its corner at ${ANCHOR_NAMES[c]}. The trial did not move.`);
+      const c = await ask(tx`Anchor corner of "${f.name}"`, CORNERS.map((k) => ({ key: k, label: CORNER_NAMES[k], sub: k === f.trial.record.corner ? tx('the anchor now') : '' })));
+      if (c && c !== f.trial.record.corner && change(fieldId, (ws) => T.editTrial(ws, fieldId, { record: recordAtCorner(f.trial.design, f.trial.record, c) }, logged('Anchor corner')))) toast(tx`The anchor of "${f.name}" is now its corner at ${ANCHOR_NAMES[c]}. The trial did not move.`);
     }
     else if (key === 'export') exportSheet(fieldId);
     else if (key === 'machine') machineSheet(fieldId);
@@ -1262,10 +1265,10 @@ export function setupTrials(app) {
     else if (key === 'history') historySheet(fieldId);
     else if (key === 'final') toggleFinal(fieldId);
     else if (key === 'zoom') { mapview.fit(mapview.fieldExtent(fieldId)); app.closeLayerSheet(); }
-    else if (key === 'rename') { const name = await nameSheet('Rename trial', f.name); if (name) setWs(T.renameTrial(S().ws, fieldId, name)); }
+    else if (key === 'rename') { const name = await nameSheet(tx('Rename trial'), f.name); if (name) setWs(T.renameTrial(S().ws, fieldId, name)); }
     else if (key === 'move') await app.moveFieldAsk(fieldId);
-    else if (key === 'category') { const c = await app.pickCategory(`Category of "${f.name}"`, f.category || 'plots'); if (c) setWs(setFieldCategory(S().ws, [fieldId], c), { style: true }); }
-    else if (key === 'copy') app.copyFieldsAsk([fieldId], `Copy "${f.name}" to`, g);
+    else if (key === 'category') { const c = await app.pickCategory(tx`Category of "${f.name}"`, f.category || 'plots'); if (c) setWs(setFieldCategory(S().ws, [fieldId], c), { style: true }); }
+    else if (key === 'copy') app.copyFieldsAsk([fieldId], tx`Copy "${f.name}" to`, g);
     else if (key === 'remove') remove(fieldId);
   }
 
