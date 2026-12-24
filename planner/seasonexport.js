@@ -2,7 +2,7 @@
 // field boundaries of those fields or of the whole season if wanted. Pure; the page (ui/export.js)
 // shows `preview`, which holds exactly the shapes that go into the files.
 
-import { tx } from '../mgis2x/i18n.js';
+import { counted, tx } from '../mgis2x/i18n.js';
 import { safeFileName, timeStamp } from '../mgis2x/exporter.js';
 import { fieldOutline, polygonArea } from '../mgis2x/outline.js';
 import { TrialError } from './trial/design.js';
@@ -11,9 +11,9 @@ import { exportPlots, frameOf, trialFromRecord } from './trial/record.js';
 import { aggpsFiles, wintersteigerFiles } from './trial/machines.js';
 
 export const BOUNDARY_CHOICES = [
-  { key: 'none', label: 'No boundaries' },
-  { key: 'selected', label: 'Of the ticked fields' },
-  { key: 'season', label: 'Of every field of the season' },
+  { key: 'none', label: tx('No boundaries') },
+  { key: 'selected', label: tx('Of the ticked fields') },
+  { key: 'season', label: tx('Of every field of the season') },
 ];
 export const FILE_KINDS = FORMATS;
 const GENERIC = ['geojson_utm', 'geojson_lonlat', 'kml', 'shp'];
@@ -159,7 +159,7 @@ export function buildSeasonExport(ws, shapesById, groupId, o) {
   return done(`${safeFileName(many ? g.name : ws.fields[picked[0]].name)}_${timeStamp(now)}.zip`);
 
   function done(zipName) {
-    const n = (k, one) => tx`${k} ${k === 1 ? one : one === 'boundary' ? 'boundaries' : `${one}s`}`;
+    const n = (k, one) => (one === 'boundary' ? tx`${k} boundar${k === 1 ? 'y' : 'ies'}` : counted(k, one));
     const summary = [n(picked.length, 'field'), n(plotCount, 'plot'), ...(lineCount ? [n(lineCount, 'line')] : []), ...(pointCount ? [n(pointCount, 'point')] : []), ...(preview.boundaries.length ? [n(preview.boundaries.length, 'boundary')] : [])].join(', ');
     return { files, notes, summary, detail, zipName, preview };
   }

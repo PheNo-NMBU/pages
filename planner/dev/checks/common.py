@@ -44,17 +44,26 @@ def browser():
             b.close()
 
 
+def in_language(ctx, lang='en'):
+    """The app opens in this language. The checks read the English words, so that is what they ask for; a new browser starts in Norwegian."""
+    ctx.add_init_script(f"try {{ if (!localStorage.getItem('mgis2x.lang')) localStorage.setItem('mgis2x.lang', JSON.stringify({lang!r})); }} catch {{}}")
+    return ctx
+
+
 def named(ctx, name='Tester'):
     """The user's name is set already in this context, so the start-up question (set-up sheet) does not cover the page."""
     ctx.add_init_script(f"try {{ if (!localStorage.getItem('mgis2x.me')) localStorage.setItem('mgis2x.me', JSON.stringify({name!r})); }} catch {{}}")
     return ctx
 
 
-def open_page(b, device, url, errors, name='Tester', **extra):
-    """`name`: the user's name is set already, so the start-up question does not stand in the way (None: a new user)."""
+def open_page(b, device, url, errors, name='Tester', lang='en', **extra):
+    """`name`: the user's name is set already, so the start-up question does not stand in the way (None: a new user).
+    `lang`: the language it opens in (None: whatever a new browser gets)."""
     ctx = b.new_context(accept_downloads=True, **DEVICES[device], **extra)
     if name:
         named(ctx, name)
+    if lang:
+        in_language(ctx, lang)
     page = ctx.new_page()
     page.on('pageerror', lambda e: errors.append(f'{device}: {e}'))
     page.on('console', lambda m: errors.append(f'{device} console: {m.text}') if m.type == 'error' else None)

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="nb">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,22 +7,34 @@
 <style>
   :root { color-scheme: light dark; }
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 32px 16px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  #language { font: inherit; padding: 6px 12px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 10px; background: none; color: inherit; cursor: pointer; }
   a.app { display: flex; gap: 14px; align-items: center; padding: 14px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 12px; text-decoration: none; color: inherit; }
   a.app b { display: block; } a.app span { opacity: .75; font-size: .92em; }
 </style>
 </head>
 <body>
-<h1>PheNo tools</h1>
-<p>Small tools that run in the browser. Each one lives in its own folder.</p>
+<header><h1 data-en="PheNo tools">PheNo-verktøy</h1><button id="language" data-en="Norsk">English</button></header>
+<p data-en="Small tools that run in the browser. Each one lives in its own folder.">Små verktøy som kjører i nettleseren. Hvert av dem ligger i sin egen mappe.</p>
 <a class="app" href="mgis2x/">
   <img src="mgis2x/icon.svg" alt="" width="44" height="44">
-  <div><b>MGIS2X Manager</b><span>Open a MiniGIS project, pick layers, export KML for Google My Maps or GeoJSON.</span></div>
+  <div><b>MGIS2X Manager</b><span data-en="Open a MiniGIS project, pick layers, export KML for Google My Maps or GeoJSON.">Åpne et MiniGIS-prosjekt, velg lag, og eksporter KML til Google My Maps eller GeoJSON.</span></div>
 </a>
 <p></p>
 <a class="app" href="planner/">
   <img src="planner/icon.svg" alt="" width="44" height="44">
-  <div><b>Field Trial Planner</b><span>Build trials, place them on the map, and make files for the tractor or the plot seeder. Field layers and your own orthomosaics, grouped by season.</span></div>
+  <div><b data-en="Field Trial Planner">Forsøksplanlegger</b><span data-en="Build trials, place them on the map, and make files for the tractor or the plot seeder. Field layers and your own orthomosaics, grouped by season.">Bygg forsøk, legg dem på kartet, og lag filer til traktoren eller forsøkssåmaskinen. Feltlag og dine egne ortofotoer, gruppert etter sesong.</span></div>
 </a>
-<p><a href="planner/guide.html">A short guide to the Field Trial Planner for MiniGIS users</a></p>
+<p><a id="guide" href="planner/guide.nb.html" data-en="A short guide to the Field Trial Planner for MiniGIS users">En kort veiledning til Forsøksplanlegger for deg som kjenner MiniGIS</a></p>
+<script type="module">
+  // the same choice of language as in the tools
+  import { chooseLanguage, lang, otherLanguage } from './mgis2x/i18n.js';
+  document.documentElement.lang = lang;
+  if (lang === 'en') {
+    for (const el of document.querySelectorAll('[data-en]')) el.textContent = el.dataset.en;
+    document.getElementById('guide').href = 'planner/guide.html';
+  }
+  document.getElementById('language').addEventListener('click', () => { chooseLanguage(otherLanguage.key); location.reload(); });
+</script>
 </body>
 </html>

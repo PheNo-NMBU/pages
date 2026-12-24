@@ -174,7 +174,7 @@ export function setupFeatureEdit(app) {
     const ref = { fieldId: s.fieldId, n: s.n }, name = nameOf(ref);
     const ok = await need(s.fieldId, s.n, { what: tx`delete ${what(s)}`, yes: tx('Allow and delete') });
     if (!ok) return false;
-    if (ok === 'on' && !(await confirmSheet(tx`Delete ${what(s)}?`, tx`${s.rows.length === 1 ? 'It leaves' : 'They leave'} "${name}" in this app. Undo (Ctrl+Z) brings ${s.rows.length === 1 ? 'it' : 'them'} back.`, 'Delete'))) return false;
+    if (ok === 'on' && !(await confirmSheet(tx`Delete ${what(s)}?`, tx`${s.rows.length === 1 ? 'It leaves' : 'They leave'} "${name}" in this app. Undo (Ctrl+Z) brings ${s.rows.length === 1 ? 'it' : 'them'} back.`, tx('Delete')))) return false;
     s = selection();
     if (!s || !same(editing, s.fieldId, s.n)) return false;
     const gone = new Set(s.rows), text = what(s);

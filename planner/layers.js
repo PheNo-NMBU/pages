@@ -11,16 +11,17 @@ import { tx } from '../mgis2x/i18n.js';
 import { newId } from './model.js';
 
 export const DEFAULT_CATEGORY = 'plots';
+// `inFile`: its name in a file, the same in every language
 export const BUILTIN_CATEGORIES = [
-  { id: 'plots', name: tx('Plots'), color: null, builtin: true },
-  { id: 'boundary', name: tx('Field boundaries'), color: '#f47230', builtin: true },
-  { id: 'tractor', name: tx('Tractor AB lines'), color: '#6a4ce2', builtin: true },
-  { id: 'guides', name: tx('Guide lines'), color: '#d97706', builtin: true },
-  { id: 'sensors_season', name: tx('Sensors of the season'), color: '#f2a600', builtin: true },
-  { id: 'sensors_permanent', name: tx('Permanent sensors'), color: '#ee7fac', builtin: true },
-  { id: 'reference', name: tx('Permanent reference features'), color: '#008a17', builtin: true },
-  { id: 'area', name: tx('Larger area boundaries'), color: '#ec4647', builtin: true },
-  { id: 'other', name: tx('Other'), color: '#8a8a8a', builtin: true },
+  { id: 'plots', name: tx('Plots'), inFile: 'Plots', color: null, builtin: true },
+  { id: 'boundary', name: tx('Field boundaries'), inFile: 'Field boundaries', color: '#f47230', builtin: true },
+  { id: 'tractor', name: tx('Tractor AB lines'), inFile: 'Tractor AB lines', color: '#6a4ce2', builtin: true },
+  { id: 'guides', name: tx('Guide lines'), inFile: 'Guide lines', color: '#d97706', builtin: true },
+  { id: 'sensors_season', name: tx('Sensors of the season'), inFile: 'Sensors of the season', color: '#f2a600', builtin: true },
+  { id: 'sensors_permanent', name: tx('Permanent sensors'), inFile: 'Permanent sensors', color: '#ee7fac', builtin: true },
+  { id: 'reference', name: tx('Permanent reference features'), inFile: 'Permanent reference features', color: '#008a17', builtin: true },
+  { id: 'area', name: tx('Larger area boundaries'), inFile: 'Larger area boundaries', color: '#ec4647', builtin: true },
+  { id: 'other', name: tx('Other'), inFile: 'Other', color: '#8a8a8a', builtin: true },
 ];
 export const CATEGORY_COLOURS = ['#257de0', '#00b894', '#6a4ce2', '#f47230', '#ee7fac', '#008a17', '#f2a600', '#ec4647', '#8a8a8a'];
 
@@ -277,7 +278,7 @@ export function namesCsv(ws, groupId = null) {
   const rows = [['id', 'season', 'name', 'new_name', 'category']];
   for (const g of ws.groups) {
     if (groupId && g.id !== groupId) continue;
-    for (const id of g.fields) { const f = ws.fields[id]; if (f) rows.push([id, g.name, f.name, '', categoryOf(ws, f).name]); }
+    for (const id of g.fields) { const f = ws.fields[id]; if (f) rows.push([id, g.name, f.name, '', categoryOf(ws, f).inFile || categoryOf(ws, f).name]); }
   }
   return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }

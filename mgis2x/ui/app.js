@@ -1,6 +1,7 @@
 // MGIS2X Manager, web interface. State lives in one store; render() draws it.
 
-import { counted, tx } from '../i18n.js';
+import {} from '../lang/nb.js';       // first: the texts must be known before anything is written
+import { LANGUAGES, chooseLanguage, counted, lang, otherLanguage, translatePage, tx } from '../i18n.js';
 import { readProject, ProjectError } from '../reader.js';
 import { assignGroups, describeGroup, layerRole } from '../groups.js';
 import { SORTS, TYPE_CHOICES, countText, filtersActive, fold, layerView, parseQuery } from '../view.js';
@@ -15,7 +16,9 @@ import { chooseFrom, openSheet, topSheet } from './sheet.js';
 import { installGestures } from './gestures.js';
 import { previewSvg } from './preview.js';
 
-export const APP_VERSION = '0.2.0';
+translatePage();
+
+export const APP_VERSION = '0.3.0';
 const ROW_CAP = 300;
 const TABS = ['layers', 'fields'];
 const NOUNS = { polygon: 'plot', polyline: 'line', point: 'point', label: 'label', measure: 'measure', empty: 'object' };
@@ -203,7 +206,7 @@ function render() {
   }
   const info = epsgInfo(currentEpsg());
   $('#title').textContent = s.project.name || s.fileName;
-  $('#subtitle').textContent = [s.fileName, info ? info.name : (s.project.epsg ? `EPSG ${s.project.epsg} (not supported)` : tx('coordinate system not set'))].join(' · ');
+  $('#subtitle').textContent = [s.fileName, info ? info.name : (s.project.epsg ? tx`EPSG ${s.project.epsg} (not supported)` : tx('coordinate system not set'))].join(' · ');
   for (const t of document.querySelectorAll('[role="tab"]')) t.setAttribute('aria-selected', String(t.dataset.tab === s.tab));
 
   const inGroup = s.tab === 'fields' && !!s.group;
@@ -294,7 +297,7 @@ function seg(label, options, value, onPick) {
 
 function pickEpsg(after) {
   const cur = currentEpsg();
-  const input = h('input', { type: 'text', inputmode: 'numeric', placeholder: 'e.g. 32634', 'aria-label': 'EPSG code', id: 'epsg-other' });
+  const input = h('input', { type: 'text', inputmode: 'numeric', placeholder: 'e.g. 32634', 'aria-label': tx('EPSG code'), id: 'epsg-other' });
   const err = h('span', { class: 'error', role: 'alert' });
   const apply = (code) => {
     if (!epsgInfo(code)) { err.textContent = tx('Supported: UTM zones (EPSG 258xx, 326xx, 327xx) and 4326 / 4258.'); return; }
@@ -384,11 +387,20 @@ function openExport() {
   draw();
 }
 
+/** Open the app in the other language. The page loads again, so with a project open this is asked first. */
+function switchLanguage(v) {
+  if (v === lang) return;
+  const go = () => { if (chooseLanguage(v)) location.reload(); else openSheet({ title: tx('Settings'), body: h('p', {}, tx('This browser does not keep the choice of language.')) }); };
+  if (!S().project) { go(); return; }
+  const sheet = openSheet({ title: tx('Change the language?'), body: h('p', {}, tx('The page opens again in the other language. Then open the project file again.')),
+    foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, tx('Cancel')), h('button', { class: 'btn primary', id: 'language-go', onclick: go }, LANGUAGES.find((l) => l.key === v).label)] });
+}
 function openSettings() {
   const draw = () => {
     const s = S();
     const set = (key) => (value) => { store.set({ [key]: value }); savePref(key, value); applyLook(); draw(); };
     const body = [
+      seg('Språk / Language', LANGUAGES, lang, switchLanguage),
       seg(tx('Theme'), [{ key: 'device', label: tx('As the device') }, { key: 'day', label: tx('Day') }, { key: 'night', label: tx('Night') }], s.theme, set('theme')),
       seg(tx('Size'), [{ key: 'auto', label: tx('Auto') }, { key: 'compact', label: tx('Compact') }, { key: 'comfort', label: tx('Comfort') }, { key: 'large', label: tx('Large') }], s.size, set('size')),
       seg(tx('Movement'), [{ key: 'full', label: tx('Full') }, { key: 'device', label: tx('As the device says') }, { key: 'off', label: tx('Off') }], s.motion, set('motion')),
@@ -457,6 +469,8 @@ $('#sel-all').addEventListener('click', () => {
 });
 $('#sel-export').addEventListener('click', openExport);
 $('#btn-settings').addEventListener('click', openSettings);
+$('#btn-lang').textContent = otherLanguage.short; $('#btn-lang').title = otherLanguage.label; $('#btn-lang').lang = otherLanguage.key; $('#btn-lang').setAttribute('aria-label', otherLanguage.label);
+$('#btn-lang').addEventListener('click', () => switchLanguage(otherLanguage.key));
 $('#btn-pick').addEventListener('click', () => $('#file').click());
 $('#btn-open').addEventListener('click', () => $('#file').click());
 $('#btn-map').addEventListener('click', openOnMap);

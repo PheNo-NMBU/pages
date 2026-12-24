@@ -1,6 +1,9 @@
 // Help inside the app, the part without a screen: finding a topic of the guide, and the steps of the tour. Pure.
 
-import { tx } from '../mgis2x/i18n.js';
+import { lang, tx } from '../mgis2x/i18n.js';
+
+/** The guide in the language of the page. Its sections have the same ids in both. */
+export const GUIDE_FILE = lang === 'nb' ? 'guide.nb.html' : 'guide.html';
 
 /**
  * The topics that hold every word of the query, those with a word in the title first.

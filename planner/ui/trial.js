@@ -201,7 +201,7 @@ export function setupTrials(app) {
       const col = (k, label) => h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, label), h('input', { class: 'textfield', type: 'text', id: `data-own-${k}`, value: own[k], autocomplete: 'off', oninput: (e) => { own[k] = e.target.value; } }));
       const headBtn = h('button', { class: 'chip', id: 'data-own-header', 'aria-pressed': 'true', onclick: () => { own.header = !own.header; headBtn.setAttribute('aria-pressed', String(own.header)); } }, tx('First line is a header'));
       const ownBox = h('div', { id: 'data-own', hidden: true }, h('p', { class: 'muted' }, tx('For each column type its header name, or its position counted from 1. Row and column are needed; leave the rest empty when the file does not have it.')),
-        h('div', { class: 'tb-grid' }, pick('data-own-sep', tx('Separator'), [['semicolon', tx('Semicolon')], ['comma', tx('Comma')], ['tab', 'Tab'], ['space', tx('Space')]], own.separator, (v) => { own.separator = v; }),
+        h('div', { class: 'tb-grid' }, pick('data-own-sep', tx('Separator'), [['semicolon', tx('Semicolon')], ['comma', tx('Comma')], ['tab', tx('Tab')], ['space', tx('Space')]], own.separator, (v) => { own.separator = v; }),
           h('div', { class: 'seg' }, headBtn), col('row', tx('Row number')), col('col', tx('Column number')), col('label', tx('Plot label')),
           pick('data-own-unit', tx('Sizes are in'), Object.keys({ m: 1, cm: 1, dm: 1, mm: 1 }).map((u) => [u, u]), own.unit, (v) => { own.unit = v; }),
           col('width', tx('Plot width')), col('length', tx('Plot length')), col('way', tx('Way between rows')), col('base', tx('Path between columns'))));
@@ -248,10 +248,10 @@ export function setupTrials(app) {
           const stepEl = h('input', { class: 'textfield', type: 'text', inputmode: 'numeric', value: form.numbering.step, id: 'tb-num-step', 'aria-label': tx('Step'), oninput: (e) => { form.numbering.step = e.target.value; update(); } });
           return h('div', { class: 'tb-grid' }, h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, tx('First number')), first), h('label', { class: 'field tb-f' }, h('span', { class: 'lab' }, tx('Step')), stepEl));
         })()),
-      section(tx('Machine'), tx('Guidance lines follow the passes of the machine.'), h('div', { class: 'seg' }, toggle('machine', 'Plots follow a machine')), machineBox, machineNote, fitBtn),
-      section(tx('Maintenance lines'), tx('Extra lines beside the rows and columns, for mowing or spraying the ways.'), h('div', { class: 'seg' }, toggle('maint', 'Maintenance lines')), maintBox),
+      section(tx('Machine'), tx('Guidance lines follow the passes of the machine.'), h('div', { class: 'seg' }, toggle('machine', tx('Plots follow a machine'))), machineBox, machineNote, fitBtn),
+      section(tx('Maintenance lines'), tx('Extra lines beside the rows and columns, for mowing or spraying the ways.'), h('div', { class: 'seg' }, toggle('maint', tx('Maintenance lines'))), maintBox),
       sprayBox,
-      section(tx('Ground control points'), tx('Points for the drone: one outside each corner, as far from both sides as set, and more along a side longer than the spacing.'), h('div', { class: 'seg' }, toggle('gcp', 'GCPs around the plots')), gcpBox),
+      section(tx('Ground control points'), tx('Points for the drone: one outside each corner, as far from both sides as set, and more along a side longer than the spacing.'), h('div', { class: 'seg' }, toggle('gcp', tx('GCPs around the plots'))), gcpBox),
       section(tx('Plot data'), tx('Optional. Labels and attributes for the plots, from a spreadsheet or a seeder file.'), dataStatus,
         h('div', { class: 'row' }, dataBtn, dataOff)));
     // a tractor from the list fills in the machine, and the way between rows when it has one
@@ -276,7 +276,7 @@ export function setupTrials(app) {
     paintTractors();
     machineBox.before(h('label', { class: 'field tb-f wide', id: 'tb-tractor-field' }, h('span', { class: 'lab' }, tx('Tractor')), tractorSel));
     machineBox.append(input('machineName', tx('Machine name'), { mode: 'text', width: 'wide' }), input('machineWidth', tx('Working width'), { unit: 'm' }), input('sections', tx('Sections'), { mode: 'numeric' }));
-    maintBox.append(input('maintDistance', tx('Distance to plots'), { unit: 'm' }), h('div', { class: 'seg wide' }, toggle('maintInside', 'Also where the gap is narrower')));
+    maintBox.append(input('maintDistance', tx('Distance to plots'), { unit: 'm' }), h('div', { class: 'seg wide' }, toggle('maintInside', tx('Also where the gap is narrower'))));
     gcpBox.append(input('gcpDistance', tx('Distance from the plots'), { unit: 'm' }), input('gcpSpacing', tx('Most between two GCPs'), { unit: 'm', help: tx('Empty or 0: the corners only') }));
     sprayBox.append(h('div', { class: 'tb-grid' }, input('runIn', tx('Run-in before row 1'), { unit: 'm' }), input('runOut', tx('Run-out after the last row'), { unit: 'm' }), input('lane', tx('Lane to plots'), { unit: 'm' })));
 
@@ -350,7 +350,7 @@ export function setupTrials(app) {
           h('button', { class: 'tb-pick', 'data-design': d.pattern.name, onclick: () => setForm({ ...formFromDesign(d), name: editing ? form.name : shownName(d) }, d.pattern.name) },
             h('div', { class: 'pname' }, shownName(d)), h('div', { class: 'psub' }, tx(d.description || '') || tx`${d.pattern.rows} x ${d.pattern.cols} plots`)),
           d.builtin ? null : h('button', { class: 'iconbtn', 'aria-label': tx`Delete the design ${d.pattern.name}`, onclick: async () => {
-            if (!(await confirmSheet(tx('Delete this design?'), tx`"${d.pattern.name}" goes to the deleted designs, from where it can come back under Design files. Trials already placed keep theirs.`, 'Delete'))) return;
+            if (!(await confirmSheet(tx('Delete this design?'), tx`"${d.pattern.name}" goes to the deleted designs, from where it can come back under Design files. Trials already placed keep theirs.`, tx('Delete')))) return;
             deleteDesign(d); drawGallery();
           } }, '✕')))]));
     }
@@ -447,7 +447,7 @@ export function setupTrials(app) {
         toast(tx`${got.length} design${got.length === 1 ? '' : 's'} read from ${file.name}.`);
       } catch (ex) { toast(`${file.name}: ${ex.message}`, 'bad'); }
     } });
-    const placeLabel = () => (editing ? tx('Apply to the trial') : tx`Place in ${seasonSel.value === '+new' ? tx`new "${NEW_SEASON}"` : `"${S().ws.groups.find((g) => g.id === seasonSel.value)?.name || NEW_SEASON}"`}`);
+    const placeLabel = () => (editing ? tx('Apply to the trial') : tx`Place in ${seasonSel.value === '+new' ? tx`new "${NEW_SEASON}"` : tx`"${S().ws.groups.find((g) => g.id === seasonSel.value)?.name || NEW_SEASON}"`}`);
     const placeBtn = h('button', { class: 'btn primary', id: 'tb-place', onclick: place }, placeLabel());
     if (seasonSel) seasonSel.onchange = () => { placeBtn.textContent = placeLabel(); };
     const saveBtn = h('button', { class: 'btn', id: 'tb-save', onclick: saveDesign }, tx('Save design…'));
@@ -797,8 +797,8 @@ export function setupTrials(app) {
             field('pos-bearing', tx('Bearing of the rows (°, clockwise from north)'), String(Math.round(rec.bearing_udeg / 1e3) / 1e3), (v) => ({ bearing_udeg: ((Math.round(v * 1e6) % 360000000) + 360000000) % 360000000 }), logged('Turned'))),
           h('div', { class: 'field' }, h('div', { class: 'lab' }, tx`Turn around the pink corner (${ANCHOR_NAMES[corner]})`),
             h('div', { class: 'turnrows', id: 'pos-turn' },
-              h('div', { class: 'turnrow' }, h('span', { class: 'turnlab' }, '⟲ Anticlockwise'), h('div', { class: 'turnbtns' }, [-90, -10, -1, -0.1].map(turn))),
-              h('div', { class: 'turnrow' }, h('span', { class: 'turnlab' }, '⟳ Clockwise'), h('div', { class: 'turnbtns' }, [0.1, 1, 10, 90].map(turn))))),
+              h('div', { class: 'turnrow' }, h('span', { class: 'turnlab' }, `⟲ ${tx('Anticlockwise')}`), h('div', { class: 'turnbtns' }, [-90, -10, -1, -0.1].map(turn))),
+              h('div', { class: 'turnrow' }, h('span', { class: 'turnlab' }, `⟳ ${tx('Clockwise')}`), h('div', { class: 'turnbtns' }, [0.1, 1, 10, 90].map(turn))))),
           final ? null : h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Same direction as')),
             h('div', { class: 'row wrap', id: 'pos-angles' },
               others.map((o) => h('button', { class: 'chip', 'data-bearing': String(o.bearing), 'aria-pressed': String(Math.abs(o.bearing - bearingNow) < 0.05), title: tx`Turn to ${o.bearing}° around the pink corner, as "${o.name}" lies`, onclick: () => apply({ bearing_udeg: Math.round(o.bearing * 1e6) % 360000000 }, logged`Turned like "${o.name}"`) }, `${o.name} · ${o.bearing}°`)),
@@ -1226,7 +1226,7 @@ export function setupTrials(app) {
     const f = S().ws.fields[fieldId], g = M.groupOfField(S().ws, fieldId), others = S().ws.groups.filter((x) => x.id !== g.id), final = f.trial.record.final;
     const key = await ask(f.name, app.forNow([
       { head: tx('Place') },
-      { key: 'position', label: tx('Move and turn…'), sub: 'Arrows and a dial, typed east, north and bearing, or along a line' },
+      { key: 'position', label: tx('Move and turn…'), sub: tx('Arrows and a dial, typed east, north and bearing, or along a line') },
       ...(final ? [] : [{ key: 'anchor', label: tx('Anchor corner…'), sub: tx`Now ${ANCHOR_NAMES[f.trial.record.corner]}. That corner stays put when the design changes` }]),
       ...(final ? [] : [{ key: 'fill', label: tx('Fill the field…'), sub: tx('As many rows and columns as fit inside the field outline, with a headland') }]),
       { key: 'zoom', label: tx('Zoom to') },

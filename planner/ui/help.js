@@ -1,10 +1,10 @@
 // Help inside the app: the guide's sections in a sheet with a search box, and a short tour of the screen.
-// The text is that of guide.html, read when help is first opened, so there is one guide to keep up to date.
+// The text is that of guide.html (guide.nb.html in Norwegian), read when help is first opened, so there is one guide to keep up to date.
 
 import { tx } from '../../mgis2x/i18n.js';
 import { $, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
-import { matchTopics, TOUR_STEPS } from '../helptopics.js';
+import { GUIDE_FILE, matchTopics, TOUR_STEPS } from '../helptopics.js';
 
 /**
  * @param app {{toast, addSample: (o?: {ask?: boolean}) => Promise, sampleTrialId: () => string|null, whatsNew: () => void, closeLayerSheet: () => void}}
@@ -15,7 +15,7 @@ export function setupHelp(app) {
   /** The sections of the guide: what stands between one numbered heading and the next. */
   async function load() {
     if (topics) return topics;
-    const doc = new DOMParser().parseFromString(await (await fetch('guide.html')).text(), 'text/html');
+    const doc = new DOMParser().parseFromString(await (await fetch(GUIDE_FILE)).text(), 'text/html');
     const out = [];
     for (const head of doc.querySelectorAll('h2[id]')) {
       const nodes = [];
@@ -34,7 +34,7 @@ export function setupHelp(app) {
     const sheet = openSheet({ title: tx('Help'), body });
     let list;
     try { list = await load(); } catch {
-      body.replaceChildren(h('p', {}, tx('The guide could not be read here. '), h('a', { href: 'guide.html', target: '_blank', rel: 'noopener' }, tx('Open the guide in its own tab'))));
+      body.replaceChildren(h('p', {}, tx('The guide could not be read here. '), h('a', { href: GUIDE_FILE, target: '_blank', rel: 'noopener' }, tx('Open the guide in its own tab'))));
       return sheet;
     }
     const showList = (query = '') => {
@@ -50,7 +50,7 @@ export function setupHelp(app) {
         h('div', { class: 'fs-tools' },
           h('button', { class: 'btn primary', id: 'help-tour', onclick: () => { sheet.close(); tour(); } }, tx('Take the tour')),
           h('button', { class: 'btn', id: 'help-news', onclick: () => { sheet.close(); app.whatsNew(); } }, tx('What is new…')),
-          h('a', { class: 'btn', id: 'help-guide', href: 'guide.html', target: '_blank', rel: 'noopener' }, tx('The whole guide'))),
+          h('a', { class: 'btn', id: 'help-guide', href: GUIDE_FILE, target: '_blank', rel: 'noopener' }, tx('The whole guide'))),
         search, results,
         h('p', { class: 'muted' }, tx('In the list of layers, a right click or a long press on a row opens its menu. Escape closes a sheet.')));
       fill();
@@ -127,7 +127,7 @@ export function setupHelp(app) {
       card.replaceChildren(
         h('div', { class: 'tour-count' }, tx`${i + 1} of ${TOUR_STEPS.length}`),
         h('h3', { id: 'tour-title' }, step.title), h('p', { id: 'tour-text' }, step.text),
-        step.guide ? h('p', {}, h('a', { href: `guide.html#${step.guide}`, id: 'tour-more', onclick: (e) => { e.preventDefault(); close(); open(step.guide); } }, tx('More in the guide'))) : null,
+        step.guide ? h('p', {}, h('a', { href: `${GUIDE_FILE}#${step.guide}`, id: 'tour-more', onclick: (e) => { e.preventDefault(); close(); open(step.guide); } }, tx('More in the guide'))) : null,
         h('div', { class: 'tour-foot' },
           h('button', { class: 'btn', id: 'tour-skip', onclick: close }, last ? tx('Close') : tx('Skip')),
           i ? h('button', { class: 'btn', id: 'tour-back', onclick: () => go(-1) }, tx('Back')) : null,

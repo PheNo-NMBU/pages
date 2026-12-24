@@ -217,6 +217,6 @@ export function readPlotData(text, key = 'auto', own = null) {
 /** 'Plot widths and lengths' - which sizes a file gave, for a message; '' when none. */
 export function sizesText(sizes) {
   if (!sizes) return '';
-  const parts = [sizes.parcel_widths && tx('plot widths'), sizes.parcel_lengths && tx('plot lengths'), sizes.way_widths && 'ways', sizes.base_widths?.some((v) => v) && 'paths'].filter(Boolean);
+  const parts = [sizes.parcel_widths && tx('plot widths'), sizes.parcel_lengths && tx('plot lengths'), sizes.way_widths && tx('ways'), sizes.base_widths?.some((v) => v) && tx('paths')].filter(Boolean);
   return parts.length > 1 ? tx`${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] || '';
 }

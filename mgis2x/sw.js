@@ -1,8 +1,8 @@
 // Network first with a short limit, then the saved copy: a new version shows on the
 // next load when online, and the app still opens with no connection.
-const CACHE = 'mgis2x-v4';
+const CACHE = 'mgis2x-v5';
 const FILES = ['./', 'index.html', 'styles.css', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
-  'pbwire.js', 'reader.js', 'utm.js', 'groups.js', 'view.js', 'outline.js', 'kml.js', 'zip.js', 'exporter.js', 'sample.js', 'handoff.js',
+  'i18n.js', 'lang/nb.js', 'pbwire.js', 'reader.js', 'utm.js', 'groups.js', 'view.js', 'outline.js', 'kml.js', 'zip.js', 'exporter.js', 'sample.js', 'handoff.js',
   'ui/app.js', 'ui/store.js', 'ui/sheet.js', 'ui/gestures.js', 'ui/preview.js', 'ui/dom.js'];
 const LIMIT_MS = 3000;
 

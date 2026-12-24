@@ -228,7 +228,7 @@ export function exportPlots(t, by = {}) {
     const c = insetPlot(f.coords, by);
     if (!c) { collapsed++; continue; }
     const w = Math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]) / t.scale, h = Math.hypot(c[0][0] - c[3][0], c[0][1] - c[3][1]) / t.scale;
-    sizes.add(`${w.toFixed(2)} by ${h.toFixed(2)} m`);
+    sizes.add(tx`${w.toFixed(2)} by ${h.toFixed(2)} m`);
     plots.push({ ...f, coords: c });
   }
   if (collapsed && !plots.length) throw new TrialError(tx('The inset is larger than half the plot: no plot would be left.'));

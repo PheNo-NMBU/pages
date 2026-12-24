@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forsøksplanlegger: en kort veiledning for deg som kjenner MiniGIS</title>
+<meta name="description" content="Fra forsøksplan til filer for traktoren, steg for steg, for deg som kjenner MiniGIS.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 22%, transparent); --soft: color-mix(in srgb, currentColor 7%, transparent); --accent: #0f766e; }
+  @media (prefers-color-scheme: dark) { :root { --accent: #2dd4bf; } }
+  body { font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 760px; margin: 0 auto; padding: 28px 16px 64px; }
+  h1 { font-size: 1.7em; line-height: 1.2; margin: 0 0 .3em; }
+  h2 { font-size: 1.25em; margin: 2.2em 0 .4em; padding-top: .6em; border-top: 1px solid var(--line); }
+  p, ul, ol { margin: .6em 0; } li { margin: .3em 0; }
+  a { color: var(--accent); }
+  .lead { font-size: 1.08em; }
+  .top { display: flex; gap: 12px; align-items: center; margin-bottom: 18px; }
+  .open { display: inline-block; padding: 9px 16px; border-radius: 10px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
+  @media (prefers-color-scheme: dark) { .open { color: #06211d; } }
+  .lang { margin-left: auto; }
+  nav ol { columns: 2; column-gap: 28px; padding-left: 1.3em; } @media (max-width: 520px) { nav ol { columns: 1; } }
+  b.ui { font-weight: 600; white-space: nowrap; }
+  figure { margin: 1em 0; } figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
+  figure.phone img { max-width: 260px; } figcaption { font-size: .88em; opacity: .75; margin-top: .4em; }
+  .pair { display: flex; gap: 16px; flex-wrap: wrap; }
+  .note { padding: 12px 14px; border-left: 4px solid #d97706; background: var(--soft); border-radius: 6px; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: .94em; } th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { font-size: .88em; text-transform: uppercase; letter-spacing: .03em; opacity: .75; }
+  footer { margin-top: 3em; font-size: .88em; opacity: .75; }
+</style>
+</head>
+<body>
+<div class="top"><img src="icon.svg" alt="" width="40" height="40"><a class="open" href="./">Åpne planleggeren</a><a class="lang" id="other-language" href="guide.html" lang="en" hreflang="en">English</a></div>
+<h1>Forsøksplanlegger: en kort veiledning for deg som kjenner MiniGIS</h1>
+<p class="lead">Planleggeren gjør det du gjorde i MiniGIS før såing: tegne et forsøk, legge det på riktig sted i feltet og lage filene til traktoren eller forsøkssåmaskinen. Den kjører i nettleseren på PC, nettbrett eller telefon. Filene dine blir på din egen enhet.</p>
+<p>Veiledningen følger ett forsøk fra plan til felt. <b class="ui">?</b>-knappen øverst i planleggeren åpner den. Språket bytter du med knappen <b class="ui">EN</b> øverst, eller under <b class="ui">Innstillinger</b>, <b class="ui">Språk / Language</b>. Valget følger med innstillingene dine i sikkerhetskopien.</p>
+
+<nav aria-label="Innhold">
+<ol>
+  <li><a href="#words">Ord i MiniGIS og ord i planleggeren</a></li>
+  <li><a href="#start">Start: sesonger og lag</a></li>
+  <li><a href="#build">Bygg et forsøk</a></li>
+  <li><a href="#place">Legg det på riktig sted</a></li>
+  <li><a href="#data">Rutedata og etiketter</a></li>
+  <li><a href="#copy">Neste år: kopier til en ny sesong</a></li>
+  <li><a href="#export">Eksport: filer til folk og maskiner</a></li>
+  <li><a href="#field">I feltet: stikk ut og kontroller</a></li>
+  <li><a href="#tidy">Listen, tabellen og å ta vare på en kopi</a></li>
+  <li><a href="#tested">Dette er ikke prøvd i felt ennå</a></li>
+</ol>
+</nav>
+
+<h2 id="words">1. Ord i MiniGIS og ord i planleggeren</h2>
+<div class="scroll">
+<table>
+<thead><tr><th>I MiniGIS</th><th>I planleggeren</th></tr></thead>
+<tbody>
+<tr><td>En prosjektfil (<code>.mgis2x</code>)</td><td>En <b>sesong</b>. Åpne prosjektet med <b class="ui">Legg til</b>, så blir feltene i det til én sesong.</td></tr>
+<tr><td>Lag og mapper i prosjektet</td><td><b>Felt</b> i en sesong. Hvert felt har en bryter, og sesongen har brytere for ruter, linjer, AB-linjer, punkter og etiketter.</td></tr>
+<tr><td>Bakgrunnsbilde eller dronekart</td><td><b>Fanen Bilder</b>: ditt eget ortofoto (GeoTIFF), og et bakgrunnskart fra Kartverket eller OpenStreetMap.</td></tr>
+<tr><td>Redigeringen av ruteforsøk (veiviseren)</td><td><b class="ui">Nytt forsøk</b>: forsøksbyggeren, med en tegning som følger med.</td></tr>
+<tr><td>Lagrede mønstre</td><td><b>Startdesign</b> og dine egne lagrede design.</td></tr>
+<tr><td>Maskinfanen</td><td>Delen <b>Maskin</b> i byggeren: arbeidsbredde og seksjoner.</td></tr>
+<tr><td>Vedlikeholdsganger</td><td><b>Vedlikeholdslinjer</b> i byggeren.</td></tr>
+<tr><td>Å skrive inn plass og vinkel for forsøket</td><td><b class="ui">Flytt og drei…</b> (eller <b class="ui">Flytt</b> på linjen til det valgte forsøket), eller dra og drei forsøket på kartet.</td></tr>
+<tr><td>Å plassere etter AB-linjer</td><td><b>Hjelpelinjer</b> og <b class="ui">Langs én linje…</b>. Linjer fra en Trimble-skjerm kan leses inn.</td></tr>
+<tr><td>Import av en plan eller en såmaskinfil</td><td><b>Rutedata</b> i byggeren: lim inn fra et regneark, eller velg en fil fra FielDHub, Schlingmann, Haldrup, piaf eller WINTERSTEIGER.</td></tr>
+<tr><td>Eksport til WINTERSTEIGER eller Trimble</td><td><b class="ui">Eksporter…</b> eller <b class="ui">Filer til en maskin…</b> i menyen til forsøket.</td></tr>
+<tr><td>Å lagre forsøket i prosjektet</td><td>Eksporter en <b>forsøksfil for MiniGIS</b>, og bruk så <b class="ui">Add a trial…</b> i MGIS2X Manager på PC-en.</td></tr>
+<tr><td>Lagre prosjektet</td><td>Du trenger ikke lagre: planleggeren husker. Bruk <b class="ui">Lagre en arbeidsområdefil</b> til en sikkerhetskopi eller for å flytte til en annen enhet.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Det meste for ett forsøk ligger i menyen til forsøket: de tre prikkene til høyre for det i lagslisten. Menyen har fem deler: <b>Plass</b>, <b>Design og ruter</b>, <b>Eksport</b>, <b>I feltet</b> og <b>Ta vare på og rydd</b>. Et høyreklikk på en rad, eller et langt trykk med fingeren, åpner den samme menyen. På telefon åpner du listen med <b class="ui">Lag</b>.</p>
+
+<h2 id="start">2. Start: sesonger og lag</h2>
+<ol>
+  <li>Åpne planleggeren og trykk <b class="ui">Legg til</b>.</li>
+  <li>Velg <b class="ui">Lag eller et prosjekt…</b> og finn MiniGIS-prosjektet ditt. Feltene i det vises som én sesong. GeoJSON, shapefiler, KML, KMZ og GPX virker også.</li>
+  <li>For et dronekart trykker du <b class="ui">Legg til bilde</b> og velger GeoTIFF-filen. En stor fil bruker noen sekunder første gang, og vises så i full skarphet.</li>
+  <li>For linjene traktoren allerede kjører etter, velger du <b class="ui">Linjer fra traktoren…</b> og en zip av mappen <code>AgGPS</code> fra skjermen. De blir hjelpelinjer.</li>
+</ol>
+<p>Er prosjektet allerede åpent i MGIS2X Manager på nettet, sender knappen <b class="ui">På kartet</b> der det rett til planleggeren.</p>
+<p>En sesong har alt for ett år. Trykk <b class="ui">Ny sesong</b> for å begynne på neste år. Det som er likt fra år til år, som skiftegrenser eller faste sensorer, kan ligge i en gruppe som ikke er knyttet til en sesong. Har du mange felt, bruker du søkefeltet og kategoriknappene over listen.</p>
+<figure class="phone"><img src="guide/nb/on-map.png" width="390" height="800" loading="lazy" alt="Telefonskjerm med fire forsøk fra et eksempelprosjekt på kartet og en melding om at seks felt er lagt til som en sesong."><figcaption>Et MiniGIS-prosjekt åpnet som en sesong, på telefon.</figcaption></figure>
+
+<h2 id="build">3. Bygg et forsøk</h2>
+<ol>
+  <li>Trykk <b class="ui">Nytt forsøk</b>.</li>
+  <li>Velg et <b>startdesign</b> til venstre som ligner det du trenger: små ruter, ruter med stier, blandede størrelser eller et forsøk i maskinbredde. <b>Standard</b> er standarden i MiniGIS.</li>
+  <li>Sett rader og kolonner, bredde og lengde på rutene, og gangene mellom radene. En størrelse kan være ett tall, eller en rekke som gjentas: <code>8 4</code> gir lange og korte rader annenhver gang.</li>
+  <li>Slå på <b class="ui">Rutene følger en maskin</b> og skriv arbeidsbredden og antall seksjoner. Kjørelinjene følger da dragene til maskinen.</li>
+  <li>Slå på <b class="ui">Vedlikeholdslinjer</b> hvis du vil ha ekstra linjer for å slå eller sprøyte gangene.</li>
+  <li>For et sprøyteforsøk velger du <b class="ui">Sprøyteforsøk</b> øverst. Da kommer delen <b>Sprøytespor</b>, for sporet sprøyta kjører i, med innkjøring og utkjøring.</li>
+  <li>Følg med på tegningen. Den viser rutenumrene, kjørelinjene og en ring ved rad 1, kolonne 1. Linjen under sier hvor mange ruter det er og hvor stort forsøket er.</li>
+  <li>Velg sesongen under <b class="ui">Legges i sesongen</b>, og trykk så den grønne knappen, som har navnet på den: <b class="ui">Plasser i «Sesong 2027»</b>. Bruk <b class="ui">Lagre design…</b> først hvis du trenger det samme designet igjen.</li>
+  <li>Forsøket legges midt på kartet, og arket for plassering åpnes ved siden av. Et forsøk fra designet <b>Standard</b> får navnet <b>Forsøk 1</b>; skriv ditt eget navn i byggeren hvis du har et.</li>
+</ol>
+<figure><img src="guide/nb/builder.png" width="1366" height="800" loading="lazy" alt="Forsøksbyggeren: startdesign til venstre, en tegning av 72 nummererte ruter i midten, størrelser til høyre."><figcaption>Forsøksbyggeren. Startdesign til venstre, tegningen i midten, størrelser til høyre.</figcaption></figure>
+<p>Senere åpner <b class="ui">Endre designet…</b> i menyen til forsøket byggeren igjen. Forsøket blir liggende der det er på kartet.</p>
+<h3 id="fromfield">Rediger et felt fra MiniGIS i byggeren</h3>
+<p>Et felt som kom med et MiniGIS-prosjekt, altså et lag med ruter og AB-linjene til det, kan bli et forsøk som du endrer i byggeren.</p>
+<ol>
+  <li>Åpne menyen til feltet (<b class="ui">⋯</b>) og velg <b class="ui">Rediger i forsøksbyggeren…</b>. Eller trykk <b class="ui">Nytt forsøk</b> og så <b class="ui">Fra et importert felt…</b>.</li>
+  <li>Les hva som ble funnet: rader og kolonner, hvor godt forsøket passer med rutene, hvor mange AB-linjer som havner på samme linje, og hvilke rutedata som blir med. <b class="ui">Avbryt</b> endrer ingenting.</li>
+  <li>Trykk <b class="ui">Lag forsøket</b>. Forsøket kommer rett under feltet i listen, på samme sted på kartet, og åpnes i byggeren. Endre rader, størrelser, ganger eller maskinen, og trykk <b class="ui">Bruk på forsøket</b>.</li>
+</ol>
+<p>Det importerte feltet beholder figurene sine. Det blir bare slått av i listen, så du kan slå det på igjen for å sammenligne. Angre tar bort forsøket. Rutene må være rektangler i rette rader og kolonner; er en av dem ikke det, får du vite hvilken. En plass uten rute er fortsatt en plass uten rute. Kjørelinjer som byggeren ikke kjenner, blir i det importerte feltet.</p>
+
+<h2 id="place">4. Legg det på riktig sted</h2>
+<p>Åpne <b class="ui">Flytt og drei…</b> i menyen til forsøket (eller <b class="ui">Flytt</b> på linjen til det valgte forsøket). Det kommer en ramme rundt forsøket.</p>
+<ul>
+  <li><b>Flytt:</b> dra inne i rammen.</li>
+  <li><b>Drei:</b> dra i et hjørne. Forsøket dreier rundt det merkede hjørnet (den fylte prikken), som en port på hengselen.</li>
+  <li><b>Velg hengselen:</b> trykk på et annet hjørne for å merke det. Dette er <b>ankerhjørnet</b>. Det ligger også fast når du endrer designet senere, så forsøket vokser bort fra det.</li>
+  <li><b>Nøyaktige tall:</b> skriv øst, nord og retningen på radene, eller bruk knappene fra 0,1° til 90°.</li>
+  <li><b>Tastatur:</b> piltastene flytter 1 m, komma og punktum dreier 1°. Hold Alt for små steg og Shift for store.</li>
+  <li><b>Angre:</b> <b class="ui">Angre</b>, <b class="ui">Gjør om</b> og <b class="ui">Forkast</b> er i det samme arket. <b class="ui">Historikk…</b> har alle versjonene.</li>
+</ul>
+<figure><img src="guide/nb/move.png" width="1366" height="800" loading="lazy" alt="Et forsøk på kartet med ramme og fire hjørneprikker, og arket for plassering med piler, en skive og steg for å flytte og dreie."><figcaption>Dra inne i rammen for å flytte, dra i et hjørne for å dreie rundt den fylte prikken.</figcaption></figure>
+
+<p><b>Langs en linje.</b> Dette er som regel den raskeste måten å få et forsøk rett på.</p>
+<ol>
+  <li>Trykk <b class="ui">Tegn en linje</b> og trykk på to punkter, for eksempel langs en skiftekant eller et kjørespor. Punktet fester seg til det som er nær: et hjørne eller en linjeende, et kryss, et midtpunkt, en kant, forlengelsen av en linje, eller en retning vinkelrett på eller parallelt med en linje. <b class="ui">Fest…</b> på linjen velger hva det fester seg til, eller slår det av.</li>
+  <li>Fra menyen til en linje kan du legge til en parallell linje i en avstand du skriver, eller en linje i rett vinkel.</li>
+  <li>I arket for plassering trykker du <b class="ui">Langs én linje…</b> og så på linjen. Velg hvilken kant av forsøket som skal ligge på den, hvilken side, og en avstand fra linjen.</li>
+  <li><b class="ui">Inn i hjørnet mellom to linjer…</b> legger et hjørne av forsøket der to linjer møtes.</li>
+</ol>
+<p>Linjer lest fra traktoren virker på samme måte, og det gjør også linjene og AB-linjene i alle felt. Hjelpelinjer kan legges i grupper som du skjuler og viser med én bryter.</p>
+<figure><img src="guide/nb/along-line.png" width="1366" height="800" loading="lazy" alt="Et forsøk lagt med venstre kant 2,5 m fra en oransje hjelpelinje, med valg for kant, side, start og avstand."><figcaption>Et forsøk lagt 2,5 m fra en hjelpelinje.</figcaption></figure>
+
+<p>Tre hjelpere til ligger i menyen til forsøket:</p>
+<ul>
+  <li><b class="ui">Fyll skiftet…</b> gjør forsøket så stort som det er plass til innenfor skiftegrensen, med en fri vendeteig. Trykk først på en grense på kartet og velg <b class="ui">Bruk som skiftegrense</b>.</li>
+  <li><b class="ui">Kontroller mot maskinen…</b> sjekker rutebredder, ganger og vendeteiger mot maskinen din. Den gir råd og stopper ingenting.</li>
+  <li>Når forsøket ligger riktig, merker du det som <b>endelig</b> i arket for plassering. Da kan det ikke flyttes ved et uhell.</li>
+</ul>
+
+<h3>Mål, koordinater og et bilde som ligger skjevt</h3>
+<p>Tre knapper på kartet måler; ett trykk slår en av dem på, et nytt trykk slår den av. <b class="ui">Mål en avstand</b> (linjalen): trykk på to eller flere punkter og les lengden, det siste stykket og retningen på det. <b class="ui">Mål et område</b> (figuren): trykk på hjørnene og les kvadratmeter, dekar og lengden rundt. Punktene fester seg til hjørner og linjer som når du tegner. <b class="ui">Koordinatene til et punkt</b> (trådkorset) viser stedet du trykker på i grader og i meter, klart til å kopiere. Under knappen med utklippstavlen tar <b class="ui">Gå til koordinater…</b> et par du skriver eller limer inn, og merker det på kartet.</p>
+<p>Ligger et ortofoto litt ved siden av rutene, åpner du menyen til det og velger <b class="ui">Flytt det på plass…</b>. Trykk på et sted du kjenner igjen i bildet, og så der det stedet egentlig er, for eksempel det samme rutehjørnet. Bildet flyttes så mye; selve filen endres ikke, og <b class="ui">Sett det tilbake der filen sier</b> angrer det.</p>
+<h3>Soner, parallelle kopier, dele og slå sammen</h3>
+<p>Dobbelttrykk på en figur og velg <b class="ui">Sone rundt det…</b> for å tegne en sone med en bestemt bredde rundt den eller hele laget; figurer i andre lag som kommer inn i sonen, blir røde. <b class="ui">Parallell kopi…</b> legger til kopier av en linje i en bestemt avstand til én side (kjørespor, for eksempel), eller et område som er gjort større eller mindre. <b class="ui">Del med en linje…</b> deler et område langs en linje av to trykk; <b class="ui">Slå sammen med en nabo…</b> slår sammen områder som deler en kant, eller linjer som møtes.</p>
+<h3>Planlegg og kontroller</h3>
+<p>Knappen med utklippstavlen under måleknappene åpner <b class="ui">Planlegg og kontroller</b>: <b class="ui">Hvor mange ruter får plass…</b> teller ruter av en størrelse i skiftegrensen eller et område du tegner, med mellomrom og vendeteig, og tegner dem. <b class="ui">Kontroller overlapp…</b> finner ruter i en sesong som ligger over hverandre, og ruter over kanten av skiftegrensen. <b class="ui">Areal under ruter</b> summerer rutene i hver sesong.</p>
+<h2 id="data">5. Rutedata og etiketter</h2>
+<p>Rutedata er det som skal i hver rute: sort, behandling, navn på ruten. Finn <b>Rutedata</b> i byggeren og trykk <b class="ui">Legg til rutedata…</b>. Gjør så ett av dette:</p>
+<ul>
+  <li>Kopier cellene med planen i Excel og lim dem inn.</li>
+  <li>Velg en tabell med <code>row</code> og <code>column</code> i overskriften, for eksempel en feltbok fra FielDHub lagret som CSV.</li>
+  <li>Velg en fil fra Schlingmann, Haldrup, piaf eller WINTERSTEIGER.</li>
+</ul>
+<p>Dataene bestemmer antall rader og kolonner, gir rutene etiketter og utelater plasser uten rute.</p>
+<figure><img src="guide/nb/plot-data.png" width="1366" height="800" loading="lazy" alt="Byggeren etter at en plan er lest: 12 ruter i 3 rader og 4 kolonner, med egenskapene som kom fra filen."><figcaption>En plan lest fra en CSV-fil. Rader, kolonner og størrelser kommer fra filen.</figcaption></figure>
+<p>Med <b class="ui">Etiketter og rutetyper…</b> i menyen til forsøket kan du trykke på en rute på kartet for å endre etiketten, gjøre den til kantrute eller ta den ut. <b class="ui">De ytterste rutene er kantruter</b> tar hele kanten i ett steg.</p>
+<p>For å se sorter eller behandlinger som farger åpner du menyen til sesongen, velger <b class="ui">Farger og etiketter…</b> og fargelegger etter en kolonne. Det kommer en tegnforklaring på kartet.</p>
+<p>Det samme arket bestemmer linjetypen (heltrukket, stiplet, prikket og flere) og bredden på omriss av ruter, linjer og AB-linjer. AB-linjer får av seg selv en annen farge enn rutene i sesongen; slå det av for å velge en. <b class="ui">Bruk disse linjetypene og breddene i alle sesonger</b> gir alle sesonger det samme. <b class="ui">Tilbake til standard</b> gir utseendet til en ny sesong og beholder fargen. Under <b class="ui">Ferdige utseender</b> lagrer du utseendet med et navn og bruker det på en annen sesong; de er en del av arbeidsområdet, så de følger med i sikkerhetskopien og i en delt mappe. En farge velger du fra et lite sett fargede sirkler som åpnes rett over knappen; den siste sirkelen åpner den fulle fargevelgeren.</p>
+<figure><img src="guide/nb/labels.png" width="1366" height="800" loading="lazy" alt="Arket for etiketter: 40 forsøksruter og 32 kantruter; kantrutene er skravert på kartet."><figcaption>Kantruter tegnes med linjer på tvers.</figcaption></figure>
+
+<h2 id="copy">6. Neste år: kopier til en ny sesong</h2>
+<p>Åpne menyen til forsøket og velg <b class="ui">Kopier til en sesong…</b>. Velg en sesong eller lag en ny. Kopien ligger på samme sted, med samme design og rutedata, og kan flyttes og endres for seg. Planleggeren foreslår et navn med det nye året: <i>Havre 2026</i> blir <i>Havre 2027</i>.</p>
+<p>Menyen til en sesong har <b class="ui">Kopier sesongen…</b>, som kopierer alle feltene på én gang.</p>
+
+<h2 id="export">7. Eksport: filer til folk og maskiner</h2>
+<p>Åpne <b class="ui">Eksporter…</b> i menyen til en sesong eller et forsøk. Huk av feltene, velg hva du trenger, og se på det lille kartet: det viser nøyaktig det som blir skrevet. Trykk så <b class="ui">Lagre filene</b>.</p>
+<figure><img src="guide/nb/export.png" width="1366" height="800" loading="lazy" alt="Eksportsiden med et kart over ruter og en grense, filtypene, beskjæring av ruter og valg av grenser."><figcaption>Eksportsiden. Kartet til venstre viser hva som kommer med i filene.</figcaption></figure>
+<div class="scroll">
+<table>
+<thead><tr><th>Du vil ha</th><th>Velg</th></tr></thead>
+<tbody>
+<tr><td>Et kart å dele med kolleger, på telefon</td><td><b>KML</b>, og importer det i Google My Maps eller åpne det i Google Earth. Med <b class="ui">Bare grensene</b> får du ett omriss per felt.</td></tr>
+<tr><td>Ruter til droneprogram eller et nettkart</td><td><b>GeoJSON, lengdegrad og breddegrad</b></td></tr>
+<tr><td>Ruter til QGIS, ArcGIS eller eldre programmer</td><td><b>Shapefile</b>, eller <b>GeoJSON, UTM-meter</b></td></tr>
+<tr><td>Forsøket på en Trimble-skjerm</td><td><b class="ui">En traktor eller en såmaskin</b>, og så <b class="ui">Trimble-skjerm (AgGPS)</b>. Skriv kunde, gård og felt. Pakk ut på minnepinnen slik at mappen <code>AgGPS</code> ligger øverst.</td></tr>
+<tr><td>Forsøket på en WINTERSTEIGER forsøkssåmaskin</td><td><b class="ui">En traktor eller en såmaskin</b>, og så <b class="ui">WINTERSTEIGER forsøkssåmaskin</b>. Ett forsøk eller alle forsøkene i sesongen.</td></tr>
+<tr><td>Forsøket tilbake i MiniGIS</td><td><b class="ui">Forsøksfil for MiniGIS</b>. Se nedenfor.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Du kan beskjære hver rute på alle sider, for eksempel 0,25 m, for å holde avstand til kantene. Rammen rundt forsøket og kjørelinjene kan være med.</p>
+<p>Filene er like uansett hvilket språk du bruker. Navn som maskiner og MiniGIS leser, for eksempel <code>Alley</code> og <code>Way</code>, er på engelsk i begge.</p>
+<figure><img src="guide/nb/machine-files.png" width="1366" height="800" loading="lazy" alt="Arket for maskinfiler med Trimble-skjerm valgt, felter for kunde, gård, felt og arbeid, og valg for TMX-2050."><figcaption>Filer til en Trimble-skjerm, med valgene for en TMX-2050.</figcaption></figure>
+
+<p><b>Tilbake til MiniGIS.</b></p>
+<ol>
+  <li>I planleggeren eksporterer du forsøket som <b class="ui">Forsøksfil for MiniGIS</b>. Du får en <code>.trial.json</code>-fil.</li>
+  <li>På PC-en åpner du MiniGIS-prosjektet i MGIS2X Manager og trykker <b class="ui">Add a trial…</b>. Velg filen.</li>
+  <li>MGIS2X Manager lagrer en <b>ny</b> prosjektfil ved siden av den gamle, med navnet <code>&lt;project&gt; with &lt;trial&gt;.mgis2x</code>. Det opprinnelige prosjektet endres ikke.</li>
+</ol>
+<p>I MiniGIS vises forsøket som et rutelag og et linjelag. MiniGIS kan ikke åpne det igjen i sin egen veiviser, så gjør endringer i planleggeren.</p>
+
+<h3>Skriv ut et kart i fast målestokk</h3>
+<p>Under <b class="ui">Planlegg og kontroller</b>, <b class="ui">Skriv ut et kart…</b>: velg A4 eller A3, liggende eller stående, og en målestokk som 1:500. Den stiplede rammen på kartet viser hva som kommer på papiret; flytt kartet for å plassere det. <b class="ui">Lag siden</b> tegner det, med målestav, nordpil og tegnforklaring for sesongene; <b class="ui">Skriv ut eller lagre som PDF</b> åpner utskriften i nettleseren. Skriv ut i 100 % (faktisk størrelse), ikke «tilpass til siden», ellers stemmer ikke målestokken.</p>
+<h2 id="field">8. I feltet: stikk ut og kontroller</h2>
+<p><b>Stikk ut med GPS.</b> Åpne planleggeren på en telefon i feltet og velg <b class="ui">Stikk ut med GPS…</b> i menyen til forsøket. Den sier hvor langt du skal gå og i hvilken retning, til et hjørne av forsøket eller til det nærmeste rutehjørnet. Den sier også hvor god posisjonen er. En telefon alene bommer med flere meter: godt nok til å finne feltet, ikke til rutehjørner. Til rutehjørner må telefonen ha en mottaker med RTK-korreksjon.</p>
+<p><b>Kontroller etter såing.</b> Når plantene er oppe, flyr du dronen, legger til bildet og velger <b class="ui">Sammenlign med et dronebilde…</b>. Planleggeren måler det grønne i hver planlagte rute, nevner tynne ruter og sier fra om de sådde rutene ligger litt ved siden av planen. Gjør de det, skyver <b class="ui">Flytt forsøket til de sådde rutene</b> planen til det som faktisk ble sådd, så senere droneflyginger måler riktig sted. Forsøket skyves, det dreies ikke, og angre flytter det tilbake.</p>
+<div class="pair">
+<figure class="phone"><img src="guide/nb/set-out.png" width="390" height="800" loading="lazy" alt="Telefonskjerm: 15,0 m å gå mot nordøst til hjørnet av rute 1, med en advarsel om at posisjonen er god på omtrent 4,6 m."><figcaption>På vei til et rutehjørne.</figcaption></figure>
+<figure class="phone"><img src="guide/nb/after-sowing.png" width="390" height="800" loading="lazy" alt="Telefonskjerm: grønt dekke per rute, én tynn rute nevnt, og en merknad om at de sådde rutene ligger 0,30 m nord for planen."><figcaption>Kontrollen etter såing.</figcaption></figure>
+</div>
+<p>Etter ett besøk med nett åpnes planleggeren også uten. Bakgrunnskartet trenger internett, dine egne lag og bilder gjør det ikke.</p>
+<h3 id="satellite">Satellittbilder, og hva kartkildene får vite</h3>
+<p>Under <b class="ui">Innstillinger</b>, <b class="ui">Satellittbilder</b> legger du én satellittkilde til bakgrunnene: Norge i bilder (flyfoto av Norge fra Kartverket, 10 til 25 cm, uten konto, fløyet med noen års mellomrom), Mapbox Satellite (skarpt, uten dato, krever et offentlig Mapbox-token), Esri World Imagery (skarpt, noen år gammelt), MapTiler, et skyfritt årsbilde fra Sentinel-2 (EOX, uten konto), Sentinel-2 fra Copernicus (gratis konto, nytt bilde med få dagers mellomrom), et bakgrunnskart fra Planet med Planet-nøkkelen din, eller en egen adresse. Adresser kopiert fra Google- eller Bing-kart avvises: vilkårene deres tillater ikke bruk her.</p>
+<p><b>Å sette opp en kilde.</b> Under hver kilde i Innstillinger står det hva du gjør, med lenker, i <b class="ui">Slik setter du det opp, trinn for trinn</b>. Kort sagt:</p>
+<ul>
+<li><b>Copernicus Sentinel-2 (gratis):</b> registrer deg på <a href="https://dataspace.copernicus.eu/" target="_blank" rel="noopener">dataspace.copernicus.eu</a> (personikonet, så REGISTER) og bekreft e-posten. I <a href="https://shapps.dataspace.copernicus.eu/dashboard/#/configurations" target="_blank" rel="noopener">Sentinel Hub-oversikten</a> åpner du konfigurasjonen som er der, eller lager en fra malen Full WMS. Trykk på blyanten ved navnet på konfigurasjonen, fjern haken ved <b class="ui">Show logo</b> og lagre: ellers legger Copernicus logoen sin over alle bildene. Kopier Instance ID-en til <b class="ui">Instans-id</b> og trykk <b class="ui">Vis lagene mine</b>: planleggeren leser lagene i konfigurasjonen og velger det med naturlige farger (TRUE_COLOR). Ett lag er nok: hver dato, og hvert steg i <b class="ui">Gjennom tiden</b>, hentes fra det ene laget.</li>
+<li><b>Bakgrunnskart fra Planet:</b> på <a href="https://www.planet.com/account/" target="_blank" rel="noopener">planet.com/account</a>, My Settings, viser og kopierer du API-nøkkelen. Lim den inn, trykk <b class="ui">Vis mosaikkene mine</b> og velg en; eller skriv navnet på mosaikken fra Planet Explorer, Basemaps.</li>
+<li><b>MapTiler:</b> gratis konto på <a href="https://cloud.maptiler.com/" target="_blank" rel="noopener">cloud.maptiler.com</a>; under API keys lager du en nøkkel der dette nettstedet er den eneste tillatte HTTP-kilden (allowed HTTP origin).</li>
+<li><b>Esri:</b> virker uten nøkkel. Til et token trenger du en ArcGIS Location Platform-konto: New item, Developer credentials, API key credentials, med Basemap styles service og Static basemap tiles, og dette nettstedet som referrer.</li>
+<li><b>Sentinel-2 cloudless (EOX):</b> ingenting å sette opp.</li>
+</ul>
+<p><b>Sentinel-2 etter dato.</b> Med Copernicus Sentinel-2 zoomer du til feltene dine og velger <b class="ui">Finn bilder over kartet</b>. Du får alle datoer de siste 12 månedene med et bilde under skygrensen, gruppert etter måned, med skydekket for hver. Trykk på en dato for å vise det bildet, eller på <b class="ui">klarest</b> for det klareste bildet i måneden. En Sentinel-2-piksel er 10 m: den viser tilstanden i et felt, ikke enkeltruter.</p>
+<p><b>Gjennom tiden.</b> Kartknappen med glidebryteren åpner en linje nederst på kartet. Dra i den, eller bruk pilene, for å gå gjennom alle datoer med et bilde: flydatoene til ortofotoene dine (datoen først i navnet, for eksempel 20260614) og Sentinel-2-datoene over kartet, fra Copernicus Sentinel-2 hvis det er satt opp. For hver dato viser kartet ortofotoene som ble fløyet den dagen og Sentinel-2-bildet fra den dagen, eller det siste før den. Lange streker er flyginger, korte streker er satellittdatoer. <b class="ui">Søk her</b> leter på nytt etter at du har flyttet kartet. Når du lukker linjen, kommer bildene og bakgrunnen du hadde på, tilbake.</p>
+<p><b>Ta vare på bildene av en gård.</b> Under <b class="ui">Innstillinger</b>, <b class="ui">Satellittbilder</b>, Copernicus Sentinel-2, åpner du <b class="ui">Ta vare på bildene av et område</b>. Zoom kartet til gården (høyst 25 km på tvers), gi den et navn, velg den første sesongen, månedene i sesongen (april til oktober til å begynne med) og hvor mye plass den høyst kan ta, og trykk <b class="ui">Ta vare på bilder av det kartet viser</b>. Planleggeren henter ett bilde av hele området for hver dato under skygrensen, i satellittens 10 m: omtrent 100 KB for en gård på 2 km, så fem sesonger tar noen titalls MB. <b class="ui">Ta også vare på NDVI</b> lagrer et NDVI-bilde for hver dato i tillegg. Hver gang planleggeren åpnes, henter den datoene som er nye siden sist, og <b class="ui">Hent nye</b> gjør det med en gang. Når et område har brukt opp plassen sin, går de mest skyete bildene først. I <b class="ui">Gjennom tiden</b> vises de lagrede datoene fra denne nettleseren, også uten nett («lagret her» ved datoen); <b class="ui">Lagret: …</b> bytter mellom naturlige farger og NDVI. Bildene blir bare i denne nettleseren: en annen datamaskin har sine egne.</p>
+<p><b>Nøkler, én per kilde, og nøkler for teamet.</b> Hver kilde har sin egen nøkkel: et Mapbox-token ligger under Mapbox, en Copernicus-instans-id under Copernicus, og en nøkkel som er limt inn under feil kilde, får beskjed om hva den er. For å gi kollegene en nøkkel uten å fortelle dem den åpner du <b class="ui">Del denne nøkkelen med teamet</b> under nøkkelen, velger en passfrase for teamet (minst 10 tegn, skrevet to ganger) og trykker <b class="ui">Del denne nøkkelen med teamet</b>. Nøkkelen legges i arbeidsområdet forseglet med passfrasen, så den følger med arbeidsområdefilen, sikkerhetskopien og den delte mappen, men er ubrukelig for den som finner filen uten passfrasen. Fortell kollegene passfrasen selv, aldri i den delte mappen. På en annen datamaskin spør boksen om den én gang; etter det brukes nøkkelen der uten å vises, og nøkkelfeltet er tomt. <b class="ui">Slutt å dele denne nøkkelen</b> tar den ut av arbeidsområdet, og <b class="ui">Glem passfrasen her</b> slutter å bruke de delte nøklene på den datamaskinen. En nettleser som viser bildene, må sende nøkkelen til kilden, så den som har passfrasen, kan fortsatt finne den i utviklerverktøyene i nettleseren: begrens hver nøkkel til dette nettstedet hos kilden der du kan (Mapbox, MapTiler, Esri).</p>
+<p><b>Ingen svarte områder.</b> Sentinel-2-bilder hentes med gjennomsiktige kanter, så der en dato ikke har noe bilde, ser du kartet under i stedet for svart. I <b class="ui">Gjennom tiden</b> fylles delene satellitten ikke nådde den datoen, fra det nyeste tidligere bildet fra de siste 60 dagene. Bilder lagret av en eldre versjon vises med de svarte kantene gjennomsiktige; <b class="ui">Hent på nytt</b> ved et lagret område henter dem på nytt.</p>
+<p><b>Hva kildene får vite.</b> Hver bakgrunnsflis hentes fra kilden sin: Kartverket (Norge), OpenStreetMap og satellittkilden du valgte (Norge i bilder, Mapbox, Esri, MapTiler, EOX, Copernicus eller Planet). Hver forespørsel forteller kilden adressen din på internett, at du bruker planleggeren, og hvilket område du ser på. Velg <b class="ui">Ingen</b> som bakgrunn, så hentes ingenting. En nøkkel du limer inn, blir bare i denne nettleseren; en nøkkel delt med teamet følger forseglet med i arbeidsområdet. Et Mapbox-token, en MapTiler-nøkkel og et Esri-token kan begrenses til dette nettstedet i kontoen din; en Planet-nøkkel kan ikke det, så bruk den bare på din egen enhet.</p>
+
+<h3>Notater</h3>
+<p>Under <b class="ui">Planlegg og kontroller</b>, <b class="ui">Legg til et notat her…</b>: trykk på stedet og skriv hva som er der, for eksempel en stein eller en våt flekk. Notatet får en dato og, hvis du vil, en sesong. Trykk på nålen for å lese det, endre det, flytte det eller merke det som ferdig. <b class="ui">Notater…</b> viser alle i en liste, skjuler dem fra kartet og lagrer dem som en CSV-fil. Notater følger med i sikkerhetskopien og den delte mappen.</p>
+<h2 id="tidy">9. Listen, tabellen og å ta vare på en kopi</h2>
+<p>Dette er til når listen blir lang.</p>
+<p>I tabellen til et lag huker <b class="ui">Velg etter regel…</b> av radene som passer med en regel, for eksempel avling over 4,5 og sort en av A, B. Rutene du har huket av, er merket på kartet, og Sett en verdi, Flytt og Kopier virker på dem.</p>
+<ul>
+  <li><b>Finn et lag.</b> Skriv i søkefeltet over listen, eller trykk på en kategoriknapp. Mens du søker, har hver rad en avkryssingsboks; <b class="ui">Handlinger…</b> gjør så én ting for alle lagene du har huket av: eksporter, vis, skjul, flytt, kopier, gi nytt navn eller fjern.</li>
+  <li><b>Inne i et felt.</b> Et felt med ruter og AB-linjer har en pil som åpner lagene i det. Hvert av dem har sin egen bryter.</li>
+  <li><b>Tabellen.</b> <b class="ui">Tabell…</b> i menyen til et lag viser én rad per figur under kartet. Klikk i en celle for å skrive i den; legg til, gi nytt navn til og fyll kolonner. Nummeret på en rad viser figuren på kartet. Radene du har huket av, er de valgte figurene på kartet, og omvendt: mens tabellen er åpen, kan du bare trykke på figurene i dette laget på kartet. Tabellen til et forsøk kan bare leses.</li>
+  <li id="edit"><b>Endre figurene i et lag.</b> Velg figurer først: trykk på en, hold Ctrl eller Shift og trykk for å ta med flere, hold Shift og dra en boks rundt mange, eller huk av rader i tabellen. Høyreklikk (eller trykk lenge) på en valgt figur for å se hva du kan gjøre: flytte, slette, flytte eller kopiere til et annet lag. Alt som endrer et lag, spør først <b class="ui">Tillate endringer i …?</b>, og valget ditt beholdes. Da er det ene laget åpent: dra i en valgt figur for å flytte alle de valgte, eller bruk <b class="ui">Flytt med…</b> for en nøyaktig avstand. Alle andre lag er låst, og laget låses igjen når du trykker <b class="ui">Ferdig</b>, åpner et annet lag eller går over til noe annet. <b class="ui">Angre</b> tar tilbake enhver endring. Når du ser på hovedutgaven skrivebeskyttet, er ikke dette tilgjengelig.</li>
+  <li><b>En figur du trykker på.</b> Trykk på en figur på kartet for å velge den og merke laget i listen; dobbelttrykk (eller dobbeltklikk) på den for å se etiketten, kolonnene og størrelsen. Det er også her en grense blir skiftegrensen: <b class="ui">Bruk som skiftegrense</b>.</li>
+  <li><b>Tegn for hånd.</b> <b class="ui">Legg til</b>, <b class="ui">Tegn et område, en linje eller et punkt…</b>. Trykk på hjørnene; avslutt et område på det første hjørnet og en linje med et nytt trykk på det siste punktet. Gi laget et navn, og fortsett å legge til figurer til du trykker <b class="ui">Ferdig</b>.</li>
+  <li><b>Rekkefølge.</b> Det som er høyere i listen, tegnes øverst. <b class="ui">Rekkefølge</b> sorterer sesongene etter navn og kan låse rekkefølgen. Menyen til en sesong sorterer og låser sine egne lag.</li>
+  <li><b>Beskytt en sesong.</b> Når en sesong er ferdig, kan menyen dens beskytte den mot endringer. <b class="ui">Tillat endringer igjen</b> i den samme menyen åpner den.</li>
+  <li><b>Mange navn på én gang.</b> Huk av lagene og velg <b class="ui">Handlinger…</b>, <b class="ui">Gi nytt navn…</b>, eller bruk <b class="ui">Gi lagene nye navn…</b> i menyen til en sesong. Erstatt tekst (med eller uten skille mellom store og små bokstaver, bare hele ord, eller et mønster), sett tekst foran eller bak, ta bort tegn fra begynnelsen eller slutten, endre store bokstaver og mellomrom, eller gi helt nye navn med et nummer: <code>Plot {n}</code> gir Plot 1, Plot 2 og så videre. Hvert nye navn vises før noe endres; skriv over et av dem for å gi det ditt eget, fjern haken ved et lag for å la det være. Navn som ville blitt like i én sesong, blir merket. Menyen til en sesong har også <b class="ui">Lagnavn til en CSV-fil</b>: fyll ut kolonnen <code>new_name</code> i et regneark og les filen inn igjen.</li>
+  <li><b>Dronebilder etter sesong.</b> Bilder med datoen først i navnet, for eksempel <code>20270612 North M3M</code>, kan grupperes etter sesong, sted eller drone med knappen <b class="ui">Gruppe</b> over listen med bilder.</li>
+  <li><b>Skjermen er for lys eller for mørk.</b> <b class="ui">Innstillinger</b> &gt; Tema har Dag, Natt og <b class="ui">Myk grå</b>, en rolig mellomgrå som er behagelig for øynene.</li>
+  <li><b>Noe ser feil ut.</b> <b class="ui">Innstillinger</b> har <b class="ui">Finn feilplasserte figurer…</b> for figurer som havnet langt fra resten, og <b class="ui">Finn lag som er her to ganger…</b> for en fil som ble lagt til to ganger. Hvert sett viser i grønt det som er likt, i grått det som er ulikt slik det skal være for en kopi (sesongen og filen den kom fra), og i oransje alt annet som er ulikt; når ingenting annet er ulikt, står det der.</li>
+</ul>
+<p><b>Ta vare på en kopi.</b> Planleggeren har alt i nettleseren på denne enheten, og sletter du nettstedsdataene i nettleseren, blir det borte. Åpne <b class="ui">Legg til</b> og se under <b>Lagre og gjenopprett</b>:</p>
+<ul>
+  <li><b class="ui">Lagre en arbeidsområdefil</b> lagrer sesonger, lag, forsøk og farger i én liten fil, uten dronebildene.</li>
+  <li><b class="ui">Sikkerhetskopi og gjenoppretting…</b> skriver alt i en mappe, med dronebildene ved siden av. Ta med mappen til en annen datamaskin og velg den der under <b class="ui">Gjenopprett fra en mappe…</b>.</li>
+</ul>
+
+<h2 id="tested">10. Dette er ikke prøvd i felt ennå</h2>
+<div class="note">
+<p><b>Prøv maskinfilene på maskinen før en sesong avhenger av dem.</b> Filene til Trimble og WINTERSTEIGER er satt opp slik MiniGIS skriver dem, men ingen har ennå lastet en av dem inn på en ekte skjerm eller såmaskin.</p>
+</div>
+<p>Det samme gjelder dette:</p>
+<ul>
+  <li>Å lese linjer fra en ekte Trimble-skjerm. Det er bare prøvd med filer satt opp slik MiniGIS skriver dem.</li>
+  <li>Å åpne i MiniGIS et prosjekt som MGIS2X Manager har lagt et forsøk til i.</li>
+  <li>Utstikking med GPS i et ekte felt, og kontrollen etter såing på en ekte droneflyging. Begge er bare prøvd med oppdiktede posisjoner og bilder.</li>
+</ul>
+<p>En god første prøve: eksporter ett lite forsøk, last det inn på skjermen eller såmaskinen på tunet, og sammenlign noen rutehjørner med det samme forsøket eksportert fra MiniGIS. Ser noe feil ut, bruker du fortsatt MiniGIS-filen og forteller oss hva du så.</p>
+<p>Og en gang til: planleggeren har sesongene dine i nettleseren på denne enheten. Sletter du nettstedsdataene i nettleseren, blir de borte. Bruk <b class="ui">Legg til</b>, <b class="ui">Lagre en arbeidsområdefil</b> av og til for å ta vare på en kopi.</p>
+
+<footer>Forsøksplanlegger, en del av PheNo-verktøyene. Den lengre listen over hva planleggeren gjør, og hva som er og ikke er kontrollert, er i <a href="https://github.com/pheno-nmbu/pages/blob/main/planner/README.md">README-filen</a> (på engelsk).</footer>
+<script data-start>document.getElementById('other-language').addEventListener('click', (e) => { e.currentTarget.href = 'guide.html' + location.hash; });</script>
+</body>
+</html>

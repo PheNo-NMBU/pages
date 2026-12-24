@@ -4,6 +4,8 @@
 // area drops the cloudiest pictures first. The list of areas is small and kept with the settings; the
 // pictures are files in the browser's private storage (planner-satellite/<area id>/<date> <layer>.jpg).
 
+import { tx } from '../mgis2x/i18n.js';
+
 const DIR = 'planner-satellite';
 export const PIXEL_M = 10;             // Sentinel-2's sharpest bands
 export const MAX_SIDE = 2500;          // the most pixels Sentinel Hub gives along one side
@@ -28,10 +30,10 @@ export function areaPixels(bbox) {
 
 /** What is wrong with an area for keeping pictures, in words; '' when it can be kept. */
 export function areaProblem(bbox) {
-  if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every(Number.isFinite) || bbox[2] <= bbox[0] || bbox[3] <= bbox[1]) return 'The area is not known. Move the map and try again.';
+  if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every(Number.isFinite) || bbox[2] <= bbox[0] || bbox[3] <= bbox[1]) return tx('The area is not known. Move the map and try again.');
   const { width, height, wm, hm } = areaPixels(bbox);
-  if (width > MAX_SIDE || height > MAX_SIDE) return `The area is ${(wm / 1000).toFixed(0)} × ${(hm / 1000).toFixed(0)} km. Zoom in to at most 25 km across.`;
-  if (width < 3 || height < 3) return 'The area is smaller than a few Sentinel-2 pixels. Zoom out a little.';
+  if (width > MAX_SIDE || height > MAX_SIDE) return tx`The area is ${(wm / 1000).toFixed(0)} × ${(hm / 1000).toFixed(0)} km. Zoom in to at most 25 km across.`;
+  if (width < 3 || height < 3) return tx('The area is smaller than a few Sentinel-2 pixels. Zoom out a little.');
   return '';
 }
 

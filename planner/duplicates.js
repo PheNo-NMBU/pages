@@ -3,6 +3,7 @@
 
 import { tx, shownText } from '../mgis2x/i18n.js';
 
+const KINDS = { plots: tx('plots'), ab: tx('AB lines'), lines: tx('lines'), points: tx('points'), labels: tx('labels') };
 const norm = (name) => String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
 /**
@@ -10,6 +11,7 @@ const norm = (name) => String(name || '').trim().toLowerCase().replace(/\s+/g, '
  * (to the centimetre), whatever their names, labels, columns and the order of the shapes.
  * @param {number} epsg @param {{features: {coords: number[][]}[]}[]} layers @param {{kind: string}[]} meta
  */
+
 export function shapeSignature(epsg, layers, meta = []) {
   const parts = [];
   (layers || []).forEach((l, n) => {
@@ -131,7 +133,7 @@ const shapeKey = (kind, coords) => {
  */
 export function compareLayers(ws, shapesById, ids) {
   const fields = ids.map((id) => ws.fields[id]), groupOf = (id) => ws.groups.find((g) => g.fields.includes(id));
-  const parts = (f) => (f?.layers || []).map((l) => `${l.name} (${l.kind}, ${l.count ?? 0})`).join('; ');
+  const parts = (f) => (f?.layers || []).map((l) => `${l.name} (${KINDS[l.kind] || l.kind}, ${l.count ?? 0})`).join('; ');
   const cols = (f) => [...new Set((f?.layers || []).flatMap((l) => l.columns || []))].join(', ');
   const count = (id) => (shapesById[id] || []).reduce((a, l) => a + (l.features || []).filter((x) => !x.removed).length, 0);
   // each shape of each layer, by where it lies

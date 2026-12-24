@@ -10,7 +10,7 @@
 // What is written into files for MiniGIS and the machines (Alley, Way, column names) is never translated.
 
 const KEY = 'mgis2x.lang', CHOSEN = 'mgis2x.langChosen';
-export const LANGUAGES = [{ key: 'nb', label: 'Norsk' }, { key: 'en', label: 'English' }];
+export const LANGUAGES = [{ key: 'nb', label: 'Norsk', short: 'NO' }, { key: 'en', label: 'English', short: 'EN' }];
 const known = (v) => LANGUAGES.some((l) => l.key === v);
 
 /** The saved language. A new browser starts in Norwegian; one that used the app before there was a choice stays in English. */
@@ -27,6 +27,8 @@ function startLanguage() {
   } catch { return 'nb'; }
 }
 export const lang = startLanguage();
+/** The language a single button changes to. */
+export const otherLanguage = LANGUAGES.find((l) => l.key !== lang);
 
 /** The language the user picked here or brought along, or '' while it is only the one the app started in. */
 export function chosenLanguage() {
@@ -43,12 +45,15 @@ export const locale = (english) => (lang === 'nb' ? 'nb-NO' : english);
 
 const texts = new Map(), lines = new Map();
 let patterns = null;
-/** Take in translations. `stored`: texts of lines that are kept in English and translated when shown. */
+/** Take in translations. `stored`: lines that are kept in English and translated when shown. A word can be both a button and such a line ('Undo'). */
 export function addTexts(dict, stored = {}) {
   for (const [k, v] of Object.entries(dict)) texts.set(k, v);
-  for (const [k, v] of Object.entries(stored)) { texts.set(k, v); lines.set(k, v); }
+  for (const [k, v] of Object.entries(stored)) { if (!texts.has(k)) texts.set(k, v); lines.set(k, v); }
   patterns = null;
 }
+
+/** The Norwegian of a text as it stands in the lists, or undefined. For the tests. */
+export const translationOf = (key) => texts.get(key);
 
 const put = (text, values) => text.replace(/\{(\d+(?:\+\d+)*)(?:\|([^{}]*))?\}/g, (_, which, choices) => {
   const value = which.split('+').map((i) => String(values[i] ?? '')).join('');
@@ -92,15 +97,17 @@ export function shownText(line) {
   if (lines.has(s)) return lines.get(s);
   if (!patterns) {
     patterns = [...lines].filter(([k]) => /\{\d+\}/.test(k)).map(([k, v]) => ({ text: v, fixed: k.replace(/\{\d+\}/g, '').length,
-      re: new RegExp(`^${k.split(/\{\d+\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('([\\s\\S]*?)')}$`) }))
+      // '{0} plots' is a number and what it counts; a value never ends inside a name in quotes
+      re: new RegExp(`^${k.replace(/^\{0\} (?=[A-Za-z ]+$)/, '\u0000').split(/\{\d+\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('((?:"[^"]*"|[^"])*?)').replace('\u0000', '([\\d ]+) ')}$`) }))
       .sort((a, b) => b.fixed - a.fixed);
   }
+  const parts = s.split(/; (?=(?:[^"]*"[^"]*")*[^"]*$)/);       // several changes at once; a name may hold '; ' too
+  if (parts.length > 1) { const shown = parts.map(shownText); if (shown.every((x, i) => x !== parts[i])) return shown.join('; '); }
   if (!/^"[^"]*"( and |, |$)/.test(s)) {
     for (const p of patterns) { const m = p.re.exec(s); if (m) return put(p.text, m.slice(1).map((v) => (v.length < s.length ? shownText(v) : v))); }
-    if (s.includes('; ')) return s.split('; ').map(shownText).join('; ');
     return s;
   }
-  return s.replaceAll('" and "', '" og "').replace(/ and (\d+) more$/, ' og $1 til');      // names in quotes: only the words between them
+  return s.replaceAll('" and "', '" og "').replace(/ and (\d+) more$/, ' og $1 til').replace(/"([^"]*)"/g, '«$1»');      // names in quotes: only the words between them
 }
 
 /** Translate the fixed text of the page itself: its words, tips, labels and placeholders. Call it before anything is drawn. */
@@ -110,6 +117,7 @@ export function translatePage(root = document) {
     const walk = document.createTreeWalker(root.body || root, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
       if (/^(SCRIPT|STYLE|NOSCRIPT)$/.test(n.parentNode.nodeName)) continue;
+      if (texts.has(n.data)) { n.data = texts.get(n.data); continue; }      // a piece of a sentence, with its spaces
       const words = n.data.trim();
       if (words && texts.has(words)) n.data = n.data.replace(words, () => texts.get(words));
     }

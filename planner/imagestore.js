@@ -3,7 +3,7 @@
 // user's own file (or an exact copy of it), never from a reduced copy. Original files are only read.
 
 import { dbAll, dbDelete, dbGet, dbPut } from './db.js';
-import { shownText } from '../mgis2x/i18n.js';
+import { shownText, tx } from '../mgis2x/i18n.js';
 import { levelScales } from './pyramid.js';
 
 const STORE_DIR = 'planner-images';
@@ -135,7 +135,7 @@ export async function openTiles(id, file, { light = false } = {}) {
   if (fromFile && !file && light) {
     // light: only the levels made and kept here, half resolution and less; the file is never opened
     const off = meta.levels.findIndex((L) => L.from !== 'file');
-    if (off < 0) throw new Error('This image has no light levels.');
+    if (off < 0) throw new Error(tx('This image has no light levels.'));
     const view = { ...meta, levels: meta.levels.slice(off), scales: levelScales(meta).slice(off) };
     return {
       meta: view, light: true,
@@ -148,7 +148,7 @@ export async function openTiles(id, file, { light = false } = {}) {
       close() {},
     };
   }
-  if (fromFile && !file) throw new Error('The file of this image is needed.');
+  if (fromFile && !file) throw new Error(tx('The file of this image is needed.'));
   const pool = fromFile ? tileWorkers() : [];
   for (const w of pool) w.postMessage({ type: 'open', id, file, budget: Math.floor(TILE_MEMORY / pool.length) });
   // strips run across the whole picture: tiles of one row go to one worker, which then decodes each strip once
@@ -245,7 +245,7 @@ function job(message, cb) {
       else if (m.type === 'cancelled') { worker.terminate(); const err = new Error('Cancelled'); err.name = 'Cancelled'; reject(err); }
       else if (m.type === 'error') { worker.terminate(); const err = new Error(shownText(m.message)); err.known = m.known; reject(err); }
     };
-    worker.onerror = (e) => { worker.terminate(); reject(new Error(e.message || 'The background work stopped.')); };
+    worker.onerror = (e) => { worker.terminate(); reject(new Error(e.message || tx('The background work stopped.'))); };
   });
   worker.postMessage(message);
   return { promise, cancel: () => worker.postMessage({ type: 'cancel' }) };

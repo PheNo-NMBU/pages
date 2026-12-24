@@ -1,7 +1,8 @@
 // Field Trial Planner: the map view. One store holds the state; render() draws the panel and
 // tells the map what to show. Shapes of fields are kept beside the store (they are large).
 
-import { counted, locale, logged, shownText, tx } from '../../mgis2x/i18n.js';
+import {} from '../lang/index.js';       // first: the texts must be known before anything is written
+import { LANGUAGES, chooseLanguage, chosenLanguage, counted, lang, locale, logged, otherLanguage, shownText, translatePage, tx } from '../../mgis2x/i18n.js';
 import { createStore, loadPref, savePref } from '../../mgis2x/ui/store.js';
 import { $, download, esc, h } from '../../mgis2x/ui/dom.js';
 import { chooseFrom, openSheet, topSheet } from '../../mgis2x/ui/sheet.js';
@@ -42,6 +43,7 @@ import { setupNotes } from './notes.js';
 import { setupPrint } from './print.js';
 import { lastPressed, pickColour } from './swatches.js';
 import { popMenu } from './popmenu.js';
+import { GUIDE_FILE } from '../helptopics.js';
 import { decorateChoices, iconFor } from './menuicons.js';
 import * as H from '../history.js';
 import { normalizeFarms } from '../farms.js';
@@ -61,6 +63,8 @@ import { storageEstimate } from '../imagestore.js';
 import { RELEASES, APP_VERSION, RELEASED, newsSince, releaseTime } from '../releases.js';
 import { TEST_PAGE } from '../testpage.js';
 import { isSealed, openKeys, passphraseProblem, newSalt, sealKeys, sharedSources, teamKeyFrom } from '../sharedkeys.js';
+
+translatePage();
 
 export { APP_VERSION };   // the version lives in releases.js, with what changed
 const DEFAULT_BACKGROUNDS = [];
@@ -617,7 +621,7 @@ async function saveSheet(intro = '') {
   else if (key === 'kept') markSaved();
   return key;
 }
-window.addEventListener('beforeunload', (e) => { if (unsavedSince()) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', (e) => { if (unsavedSince() && !changingLanguage) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---- a new version: say so, help to save, then load it --------------------------------------------------------------
 const newer = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
@@ -662,6 +666,7 @@ function shownGuides(ws) {
   return shownFor[2];
 }
 const sw = (on, act, id, label, extra = '') => `<button class="switch" role="switch" aria-checked="${on}" data-act="${act}" data-id="${esc(id)}" ${extra} aria-label="${esc(label)}"><i></i></button>`;
+const SHAPE_NAMES = { circle: tx('Circle'), square: tx('Square'), triangle: tx('Triangle') };
 const KIND_NOUN = { plots: 'plot', ab: 'AB line', lines: 'line', points: 'point', labels: 'label' };
 
 function fieldSub(field) {
@@ -1120,8 +1125,8 @@ function tellLeftOut() {
   if (toldLeftOut.has(key)) return;
   toldLeftOut.add(key);
   const names = left.fields.map((id) => S().ws.fields[id]?.name).filter(Boolean), km = Math.round(left.farthest / 1000);
-  const t = toast(tx`${left.count} shape${left.count === 1 ? '' : 's'} in ${names.length === 1 ? `"${names[0]}"` : tx`${names.length} layers`} lie${left.count === 1 ? 's' : ''} far from the rest (up to ${km.toLocaleString('en').replace(/,/g, ' ')} km) and ${left.count === 1 ? 'is' : 'are'} left out of the zoom.`, 'warn');
-  t.querySelector('span').after(h('button', { class: 'btn small', id: 'strays-open', onclick: () => { t.remove(); left.fields.length === 1 ? straysSheet(left.fields[0]) : allStraysSheet(); } }, tx('Look')));
+  const t = toast(tx`${left.count} shape${left.count === 1 ? '' : 's'} in ${names.length === 1 ? tx`"${names[0]}"` : tx`${names.length} layers`} lie${left.count === 1 ? 's' : ''} far from the rest (up to ${km.toLocaleString('en').replace(/,/g, ' ')} km) and ${left.count === 1 ? 'is' : 'are'} left out of the zoom.`, 'warn');
+  t.querySelector('span').after(h('button', { class: 'btn small', id: 'strays-open', onclick: () => { t.remove(); left.fields.length === 1 ? straysSheet(left.fields[0]) : allStraysSheet(); } }, tx('Show')));
 }
 /** Every layer with misplaced shapes. */
 function allStraysSheet() {
@@ -1155,7 +1160,7 @@ function straysSheet(fieldId) {
         h('button', { class: 'btn small', 'data-st': 'table', onclick: () => { sheet.close(); openTable(fieldId, x.n, { row: rows[0] }); } }, tx('Table…')),
         !x.found.whole && x.kind !== 'plots' ? h('button', { class: 'btn small', 'data-st': 'move', onclick: async () => { if (await moveShapes(fieldId, x.n, rows, false)) again(); } }, tx('Move to a layer…')) : null,
         !x.found.whole ? h('button', { class: 'btn small', 'data-st': 'delete', onclick: async () => {
-          if (!(await confirmSheet(tx`Delete ${rows.length} misplaced shape${rows.length === 1 ? '' : 's'}?`, tx`They leave "${f.name}" in this app. The file they came from is not touched.`, 'Delete'))) return;
+          if (!(await confirmSheet(tx`Delete ${rows.length} misplaced shape${rows.length === 1 ? '' : 's'}?`, tx`They leave "${f.name}" in this app. The file they came from is not touched.`, tx('Delete')))) return;
           const drop = new Set(rows);
           updateLayer(fieldId, x.n, { features: feats(x.n).filter((_, i) => !drop.has(i)) }, logged`Deleted ${FE.countText(drop.size, S().ws.fields[fieldId].layers[x.n].kind)} from "${S().ws.fields[fieldId].name}" that lay far from the rest`);
           again();
@@ -1575,7 +1580,7 @@ function zoneShapes(o = {}) {
 function zoneAroundField(fieldId) {
   const list = zoneShapes({ skipField: null }).filter((x) => x.fieldId === fieldId).map((x) => ({ kind: x.kind, coords: x.coords }));
   if (!list.length) { toast(tx('This layer has no shapes to put a zone around.')); return; }
-  mapTools.buffer(list, `"${S().ws.fields[fieldId].name}"`, fieldId);
+  mapTools.buffer(list, tx`"${S().ws.fields[fieldId].name}"`, fieldId);
 }
 
 /** The field outline in the map's zone, or null. */
@@ -1896,7 +1901,7 @@ async function fieldMenu(id) {
     if (c) setWs(L.setFieldCategory(S().ws, [id], c), { style: true });
   } else if (key === 'details') {
     openSheet({ title: f.name, body: [h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, [
-      [tx('Season'), g.name], [tx('Last changed'), (() => { const e = H.linesAbout(S().ws, f.name)[0]; return e ? `${releaseTime(e.at)} by ${tx(e.by)}: ${shownText(e.what)}` : tx('Nothing written down yet'); })()], [tx('From file'), shownText(f.source || '-')], [tx('Coordinate system'), `${zoneName(f.epsg)} (EPSG ${f.epsg})`], [tx('Conversion to the map'), conversionName(f.epsg, S().ws.zone)],
+      [tx('Season'), g.name], [tx('Last changed'), (() => { const e = H.linesAbout(S().ws, f.name)[0]; return e ? tx`${releaseTime(e.at)} by ${tx(e.by)}: ${shownText(e.what)}` : tx('Nothing written down yet'); })()], [tx('From file'), shownText(f.source || '-')], [tx('Coordinate system'), `${zoneName(f.epsg)} (EPSG ${f.epsg})`], [tx('Conversion to the map'), conversionName(f.epsg, S().ws.zone)],
       ...f.layers.map((l) => [l.name, counted(l.count, KIND_NOUN[l.kind])]),
     ].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v))))))] });
   } else if (key === 'remove') {
@@ -2140,7 +2145,7 @@ function styleSheet(groupId) {
     };
     const SHAPE_SVG = { circle: '<circle cx="12" cy="12" r="7"/>', square: '<rect x="5" y="5" width="14" height="14"/>', triangle: '<path d="M12 4l8 15H4z"/>' };
     const shapePick = (value, onPick) => h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Point shape')),
-      h('div', { class: 'seg lsamples', role: 'radiogroup', 'aria-label': tx('Point shape'), id: 'point-shape' }, M.POINT_SHAPES.map((k) => h('button', { class: 'lsample shape', role: 'radio', 'aria-checked': String(k === value), 'data-key': k, title: k[0].toUpperCase() + k.slice(1), 'aria-label': k[0].toUpperCase() + k.slice(1), onclick: () => onPick(k),
+      h('div', { class: 'seg lsamples', role: 'radiogroup', 'aria-label': tx('Point shape'), id: 'point-shape' }, M.POINT_SHAPES.map((k) => h('button', { class: 'lsample shape', role: 'radio', 'aria-checked': String(k === value), 'data-key': k, title: SHAPE_NAMES[k], 'aria-label': SHAPE_NAMES[k], onclick: () => onPick(k),
         html: `<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">${SHAPE_SVG[k]}</svg>` }))));
     const presets = async () => {
       const saved = S().ws.stylePresets || [];
@@ -2351,7 +2356,7 @@ function featureSheet(hit) {
       if (!k) return;
       close();
       const kindNow = layer.kind === 'ab' ? 'lines' : layer.kind;
-      if (k === 'one') { const zc = toZone(hit.fieldId, where()[hit.index].coords); if (zc) mapTools.buffer([{ kind: kindNow, coords: zc }], `"${feat.label || layer.name}"`, hit.fieldId); }
+      if (k === 'one') { const zc = toZone(hit.fieldId, where()[hit.index].coords); if (zc) mapTools.buffer([{ kind: kindNow, coords: zc }], tx`"${feat.label || layer.name}"`, hit.fieldId); }
       else zoneAroundField(hit.fieldId);
     }),
     editable && ['plots', 'lines'].includes(layer.kind) ? tool('feature-offset', tx('Offset copy…'), async () => { if (!(await allow(tx('add offset copies of the shape')))) return; close(); shapeTools.offsetSheet(hit.fieldId, n, hit.index); }) : null,
@@ -2578,7 +2583,7 @@ function satelliteSettings(redraw) {
   // Sentinel Hub: the layers of the configuration, so nobody has to find the name in the dashboard
   const listLayers = async (quiet = false) => {
     const url = capabilitiesUrl(E());
-    if (!url) { if (!quiet) note.textContent = tx`Paste the ${p.keyName || 'key'} first.`; return null; }
+    if (!url) { if (!quiet) note.textContent = tx`Paste the ${tx(p.keyName || 'key')} first.`; return null; }
     if (!quiet) note.textContent = tx('Reading the layers of your configuration…');
     let layers = [], msg;
     try {
@@ -2657,7 +2662,7 @@ function satelliteSettings(redraw) {
       h('ol', {}, p.setup.map((step) => h('li', {}, stepParts(step, location.origin).map((x) => (x.href ? h('a', { href: x.href, target: '_blank', rel: 'noopener' }, x.label) : x.text)))))) : null,
     p.custom ? field('sat-url', p.kind === 'wms' ? tx('Address of the service') : tx('Tile address'), 'url', p.kind === 'wms' ? 'https://…/wms' : 'https://…/{z}/{x}/{y}.jpg?key={key}') : null,
     p.kind === 'wms' && p.custom ? field('sat-layers', tx('Layer'), 'layers', p.layers || '') : null,
-    p.needsKey || p.custom || p.optionalKey ? field('sat-key', p.keyName || (p.custom ? tx('Key (if the address has {key})') : tx('Key')), 'key', teamHas ? tx('Shared by the team (hidden). Paste your own to use it instead') : '', 'password',
+    p.needsKey || p.custom || p.optionalKey ? field('sat-key', p.keyName ? tx(p.keyName) : (p.custom ? tx('Key (if the address has {key})') : tx('Key')), 'key', teamHas ? tx('Shared by the team (hidden). Paste your own to use it instead') : '', 'password',
       { 'data-source': d.preset, oncopy: (e) => e.preventDefault(), oncut: (e) => e.preventDefault() }) : null,
     p.needsKey || p.custom || p.optionalKey ? teamBox(d, p, redraw) : null,
     ...(p.kind === 'wms' && !p.custom ? [
@@ -2680,7 +2685,7 @@ function teamBox(d, p, redraw) {
   const say = (t) => { teamMsg = t; msg.textContent = t; msg.hidden = !t; };
   const pw = (id, label, auto) => h('input', { class: 'textfield', type: 'password', id, placeholder: label, 'aria-label': label, autocomplete: auto, spellcheck: 'false' });
   const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (ex) { console.error(ex); say(tx`It did not work: ${ex.message || ex}`); } btn.disabled = false; };
-  const head = h('summary', {}, team.keys ? tx`Keys shared with the team: ${names(sharedSources(team.keys)) || 'none'}` : isSealed(sealed) ? tx('This workspace holds keys shared by the team') : tx('Share this key with the team'));
+  const head = h('summary', {}, team.keys ? tx`Keys shared with the team: ${names(sharedSources(team.keys)) || tx('none')}` : isSealed(sealed) ? tx('This workspace holds keys shared by the team') : tx('Share this key with the team'));
   const parts = [];
   if (isSealed(sealed) && !team.keys) {
     // locked here: the passphrase opens them
@@ -2696,7 +2701,7 @@ function teamBox(d, p, redraw) {
         // the key is the team's now: this browser uses it from there and no longer keeps a copy of its own
         d.key = '';
         savePref('satellite', normalSatellite(d));
-        say(''); toast(tx`The ${p.keyName || 'key'} of ${p.name} is shared, sealed, with everyone who opens this workspace.`); redraw();
+        say(''); toast(tx`The ${tx(p.keyName || 'key')} of ${p.name} is shared, sealed, with everyone who opens this workspace.`); redraw();
       } }) }, has ? tx('Share this key instead') : tx('Share this key with the team'));
     const stop = has ? h('button', { class: 'btn', id: 'team-stop', onclick: () => busy(stop, async () => { const { [d.preset]: _, ...rest } = team.keys; if (await sealTeam(rest)) { say(''); toast(tx`${p.name} no longer has a shared key.`); redraw(); } }) }, tx('Stop sharing this key')) : null;
     const forget = team.keys ? h('button', { class: 'btn', id: 'team-forget', onclick: () => busy(forget, async () => { await forgetTeam(); redraw(); }) }, tx('Forget the passphrase here')) : null;
@@ -2768,7 +2773,7 @@ function whatsNewSheet(list, title = tx('What is new')) {
   const sheet = openSheet({ title, body: h('div', { class: 'news', id: 'news' },
     list.map((r) => h('section', {},
       h('h3', {}, tx`Version ${r.version}`, h('span', { class: 'muted' }, ` · ${releaseTime(r.date)}`)),
-      h('ul', {}, r.items.map((it) => h('li', {}, tx(it.text), it.guide ? [' ', h('a', { href: `guide.html#${it.guide}`, target: '_blank', rel: 'noopener', onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); sheet.close(); help.open(it.guide); } }, tx('More in the guide'))] : null))))),
+      h('ul', {}, r.items.map((it) => h('li', {}, tx(it.text), it.guide ? [' ', h('a', { href: `${GUIDE_FILE}#${it.guide}`, target: '_blank', rel: 'noopener', onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); sheet.close(); help.open(it.guide); } }, tx('More in the guide'))] : null))))),
     h('p', { class: 'muted' }, tx('This list is always under Settings, About, and under the ? button at the top, with the guide.'))),
     foot: [h('button', { class: 'btn primary', id: 'news-ok', onclick: () => sheet.close() }, 'OK')] });
 }
@@ -2811,6 +2816,32 @@ function historySheet(about = null, title = tx('History of changes')) {
   foot: rows.length ? [h('button', { class: 'btn', id: 'history-csv', onclick: () => download(`planner-history_${timeStamp(new Date())}.csv`, H.logCsv({ log: [...rows].reverse() }), 'text/csv') }, tx('Save as CSV'))] : null });
 }
 
+/**
+ * Open the planner in another language. The page loads again: everything is kept in this browser, only undo and the
+ * session's timeline start over, so that is asked about once there is something in them.
+ */
+let changingLanguage = false;
+async function switchLanguage(v) {
+  if (v === lang) return;
+  if (timeline?.steps.length > 1 && !(await confirmSheet(tx('Change the language?'), tx('The page opens again in the other language. Your work stays; undo and the timeline of this session start over.'), LANGUAGES.find((l) => l.key === v).label))) return;
+  if (!chooseLanguage(v)) { toast(tx('This browser does not keep the choice of language.'), 'bad'); return; }
+  clearTimeout(saveTimer);
+  await dbPut('kv', { id: 'workspace', value: S().ws }).catch(() => {});
+  changingLanguage = true;
+  location.reload();
+}
+/**
+ * The language in a backup is that of the person who made it: it comes along to their other computer, but a
+ * colleague's shared folder does not change it, and neither does a backup once a language was chosen here.
+ */
+function takeLanguage(p, shared) {
+  const v = LANGUAGES.find((l) => l.key === p?.lang)?.key, me = myName(), by = String(p?.langBy || '');
+  if (!v || chosenLanguage() || !(by === me ? me || !shared : !shared && (!me || !by))) return;
+  if (!chooseLanguage(v) || v === lang) return;
+  const box = toast(tx`Your language, ${LANGUAGES.find((l) => l.key === v).label}, came along. It is used the next time the page opens.`, '', true);
+  box.firstChild.after(h('button', { class: 'btn small', id: 'language-now', onclick: () => switchLanguage(v) }, tx('Change now')));
+}
+
 /** Settings in six sections: Look, You and sharing, Images, Data, Tools, About. `at`: a section to scroll to. */
 function settingsSheet(at = '') {
   if (typeof at !== 'string') at = '';
@@ -2825,6 +2856,7 @@ function settingsSheet(at = '') {
     const body = [
       h('nav', { class: 'setnav', 'aria-label': tx('Sections of the settings') }, SECTIONS.map(([k, t]) => h('button', { class: 'chip', onclick: () => go(k) }, t))),
       head('look', tx('Look')),
+      seg('Språk / Language', LANGUAGES, lang, switchLanguage),
       seg(tx('Theme'), [{ key: 'device', label: tx('As the device') }, { key: 'day', label: tx('Day') }, { key: 'soft', label: tx('Soft grey') }, { key: 'night', label: tx('Night') }], s.theme, set('theme')),
       seg(tx('Size'), [{ key: 'auto', label: tx('Auto') }, { key: 'compact', label: tx('Compact') }, { key: 'comfort', label: tx('Comfort') }, { key: 'large', label: tx('Large') }], s.size, set('size')),
       seg(tx('Animation'), [{ key: 'full', label: tx('On') }, { key: 'device', label: tx('Follow the device') }, { key: 'off', label: tx('Off') }], s.motion, set('motion')),
@@ -2888,8 +2920,9 @@ $('#btn-newtrial').addEventListener('click', () => { noteAction('new-trial'); tr
 if (TEST_PAGE) $('#test-tag').hidden = false;
 // on a phone, Help and Settings sit behind one button
 $('#btn-more').addEventListener('click', async () => {
-  const key = await ask(tx('Help and settings'), [{ key: 'help', icon: 'help', label: tx('Help'), sub: tx('The guide, the tour and what is new') }, { key: 'settings', icon: 'settings', label: tx('Settings'), sub: tx('Look, your name and sharing, images, data, tools') }]);
-  if (key === 'help') help.open(); else if (key === 'settings') settingsSheet();
+  const key = await ask(tx('Help and settings'), [{ key: 'help', icon: 'help', label: tx('Help'), sub: tx('The guide, the tour and what is new') }, { key: 'settings', icon: 'settings', label: tx('Settings'), sub: tx('Look, your name and sharing, images, data, tools') },
+    { key: 'language', icon: 'names', label: otherLanguage.label, sub: tx('Change the language of the app') }]);
+  if (key === 'help') help.open(); else if (key === 'settings') settingsSheet(); else if (key === 'language') switchLanguage(otherLanguage.key);
 });
 // Measure: one button on the map opens the three ways to measure; the last one used is first in mind
 {
@@ -2906,7 +2939,9 @@ $('#btn-more').addEventListener('click', async () => {
   new MutationObserver(() => { const on = [...fly.querySelectorAll('[aria-pressed="true"]')]; btn.classList.toggle('on', on.length > 0); btn.setAttribute('aria-pressed', String(on.length > 0)); btn.title = on.length ? tx`${on[0].getAttribute('aria-label')}: tap to stop` : tx('Measure: a distance, an area, or the coordinates of a point'); })
     .observe(fly, { subtree: true, attributes: true, attributeFilter: ['aria-pressed'] });
 }
+for (const id of ['#btn-lang', '#btn-lang2']) { $(id).textContent = id === '#btn-lang' ? otherLanguage.short : otherLanguage.label; $(id).lang = otherLanguage.key; $(id).title = otherLanguage.label; $(id).setAttribute('aria-label', otherLanguage.label); $(id).addEventListener('click', () => switchLanguage(otherLanguage.key)); }
 $('#btn-sample').addEventListener('click', addSample);
+$('#btn-help').href = GUIDE_FILE;
 $('#btn-help').addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); help.open(); });   // with a key held, the guide opens in its own tab as any link does
 $('#btn-tour').addEventListener('click', () => help.tour());
 $('#btn-layers').addEventListener('click', openLayerSheet);
@@ -3074,8 +3109,9 @@ const notes = setupNotes({ S, setWs, mapview, toast, ask, confirmSheet, tools: m
 const shapeTools = setupShapeTools({ S, mapview, toast, ask, confirmSheet, tools: mapTools, shapes: () => shapes, updateLayer, toZone, fromZone });
 images.bind($('#panel'));
 const backup = setupBackup({ replaceFields, askPassword: passwordSheet, onSaved: () => markSaved(), onRole: () => { document.body.dataset.role = roleNow(); }, S, toast, confirmSheet, myName, askName: async () => { const n = await nameSheet(tx('Your name, for your own copy'), myName()); if (!n) return null; savePref('me', n.trim()); return n.trim(); }, ask, takeFields, shapes: () => shapes, images, fmtBytes, version: APP_VERSION, restoreWorkspace: applyWorkspace,
-  prefs: () => { const sat = loadPref('satellite', null); return { theme: S().theme, size: S().size, motion: S().motion, ...(sat ? { satellite: withoutKeys(sat) } : {}) }; },
-  applyPrefs: (p) => {
+  prefs: () => { const sat = loadPref('satellite', null); return { theme: S().theme, size: S().size, motion: S().motion, ...(chosenLanguage() ? { lang: chosenLanguage(), langBy: myName() } : {}), ...(sat ? { satellite: withoutKeys(sat) } : {}) }; },
+  applyPrefs: (p, shared = false) => {
+    takeLanguage(p, shared);
     for (const k of ['theme', 'size', 'motion']) if (typeof p?.[k] === 'string') { store.set({ [k]: p[k] }); savePref(k, p[k]); }
     if (p?.satellite && !loadPref('satellite', null)) savePref('satellite', withoutKeys(p.satellite));
   } });

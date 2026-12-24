@@ -6,7 +6,7 @@
 
 Field layers and the user's own orthomosaics on one map, grouped by season. Runs in the browser; files are read on the device.
 
-**New to the planner?** Read the [short guide for MiniGIS users](guide.html) ([online](https://pheno-nmbu.github.io/pages/planner/guide.html)): one trial from plan to field, in plain words. `guide.html` and the pictures in `guide/` are the guide; keep it in step when a button is renamed.
+**New to the planner?** Read the [short guide for MiniGIS users](guide.html) ([online](https://pheno-nmbu.github.io/pages/planner/guide.html)): one trial from plan to field, in plain words. `guide.html` and the pictures in `guide/` are the guide; keep it in step when a button is renamed. `guide.nb.html` and `guide/nb/` are the same guide in Norwegian: change both together. `python dev/guide-pictures.py` draws all the pictures again, in both languages.
 
 Built so far: the map view, the trial builder, and placing a trial by typed position and by turning around a corner. The WINTERSTEIGER and Trimble files follow what MiniGIS writes but have not been tried on a machine.
 
@@ -14,6 +14,10 @@ Built so far: the map view, the trial builder, and placing a trial by typed posi
 
 - **Help and the tour:** *?* in the top bar opens help inside the app (`ui/help.js`): the sections of `guide.html` as topics with a search box (every word must be in a topic), read from the guide itself so there is one text to keep; *Take the tour* (also on the empty map) points at seven parts of the screen in turn, on the sample, which it adds when it is not there (`helptopics.js` holds the steps); *What is new…* and the whole guide in its own tab are there too. A link into the guide from the tour or from what is new opens that topic in the sheet.
 - **Finding your way:** The Add sheet is in three parts (make new, bring in files, save and restore) and a trial's menu in five (place, design and plots, export, in the field, keep and tidy). A new trial is brought into view beside its position sheet; one made from the first starter design is named *Trial 1*, and a name that is taken gets the next number.
+- **Two languages:** Norwegian (bokmål) and English, changed with *NO*/*EN* in the top bar (on a phone under ⋯), on the empty map or in Settings. A new browser starts in Norwegian; one that used the planner before there was a choice stays in English until the user changes it. The choice is kept as `mgis2x.lang`, holds for every tool on the site, and goes along with the preferences in the user's own backup. The page opens again to change.
+  - **How it works** (`../mgis2x/i18n.js`): the English text in the code is the key: `tx('Save')`, or with values ``tx`Moved ${n} line${s}` ``. The Norwegian is in `lang/nb.js` (the planner), `../mgis2x/lang/nb.js` (the Manager and the shared parts) and `lang/nb-releases.js` (what is new). **Every new text and every release note needs its Norwegian there;** `tests/lang.test.mjs` names the ones that are missing.
+  - **Never translated:** what is written into files. Names such as *Alley*, *Way*, *Maintenance* and *Sowing*, column names and file names are the same in both languages; the test makes one of every kind of file in each language and compares them byte for byte. The history of changes is stored in English (`logged`) and translated when it is shown (`shownText`).
+  - **Not translated:** names the user gave, the names in the invented sample, messages that come from the browser itself. Numbers are typed and shown with a decimal point; a typed comma is read too.
 - **Version and what is new:** `releases.js` lists every release, newest first, with its time and one to four plain sentences, each with the guide section that says more. The app's version is its first entry. Settings, *About* shows the version and the release time, and *What is new…* the whole list. After an update the app opens with what is new since the version this browser last opened (kept as `plannerSeenVersion`); a first visit shows nothing. **With every release, add an entry at the top of `releases.js`.**
 - **Where the map opens:** an empty map opens far out on the equator over Africa (`START` in `mapview.js`); the app holds no place of its own.
 - **The sample:** *Try the sample* asks for a tap on the map and puts the sample there, in the map's zone or, on an empty map, the UTM zone that fits the place (the tour puts it in the middle of the map as it is shown, without asking). It adds the invented MiniGIS project of `../mgis2x/sample.js` as a season and, beside it (`sample.js`), a field boundary marked as the field outline, a guide line along its south edge and a placed trial of 4 replicates of 20 varieties, so the builder's result, placing, labels and export can be tried at once. It has no drone picture.
@@ -162,10 +166,12 @@ It cannot run from a file on disk: what is kept for images needs the browser's p
 | `ui/trial.js` | Builder, position, history and bin sheets |
 | `trial/starter.js` | Starter designs, written from MGIS2X Manager |
 | `crs.js`, `mapview.js` | Coordinate systems and the map (OpenLayers) |
+| `lang/` | The Norwegian texts of the planner and of what is new |
 | `ui/app.js`, `planner.css` | The page |
 | `vendor/` | OpenLayers 10.10.0 full build, unchanged, with its licence |
 | `../mgis2x/` | Shared: project reader, UTM code, field grouping, sheets, store, base styles |
 | `tests/`, `tests/fixtures/` | Unit tests and small test images (`dev/make-fixtures.py` writes them). `fixtures/trial-cases.json` is written by MGIS2X Manager's Python code and is the fixed table both versions must match |
+| `dev/guide-pictures.py` | Draws the pictures of the guide, in both languages |
 | `dev/checks/` | Browser checks at phone, tablet and desktop size |
 | `dev/bench.html` | Times getting an image ready and cutting full-resolution tiles from a file you pick |
 

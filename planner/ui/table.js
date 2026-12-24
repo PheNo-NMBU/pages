@@ -181,7 +181,7 @@ export function setupTable(app) {
               h('select', { class: 'textfield', 'aria-label': tx('Column'), 'data-part': 'column', onchange: (e) => { c.column = e.target.value; drawRule(); } }, all.map((x) => h('option', { value: x, selected: x === c.column }, colName(x)))),
               h('select', { class: 'textfield', 'aria-label': tx('How to compare'), 'data-part': 'op', onchange: (e) => { c.op = e.target.value; drawRule(); } }, R.OPS.map((o) => h('option', { value: o.key, selected: o.key === c.op }, o.label))),
               op.needs >= 1 ? h('input', { class: 'textfield', type: 'text', 'data-part': 'value', value: c.value || '', list: hints.length ? dl : null, inputmode: op.number ? 'decimal' : 'text', placeholder: op.key === 'in' ? 'A, B, C' : op.number ? tx('a number') : tx('a value'), 'aria-label': tx('Value'), oninput: (e) => { c.value = e.target.value; count(); } }) : null,
-              op.needs === 2 ? h('span', { class: 'muted' }, 'and') : null,
+              op.needs === 2 ? h('span', { class: 'muted' }, tx('and')) : null,
               op.needs === 2 ? h('input', { class: 'textfield', type: 'text', 'data-part': 'value2', value: c.value2 || '', inputmode: 'decimal', placeholder: tx('a number'), 'aria-label': tx('Other end'), oninput: (e) => { c.value2 = e.target.value; count(); } }) : null,
               hints.length ? h('datalist', { id: dl }, hints.map((v) => h('option', { value: v }))) : null,
               rule.conditions.length > 1 ? h('button', { class: 'btn icon small', 'aria-label': tx('Take this condition away'), onclick: () => { rule.conditions.splice(k, 1); drawRule(); } }, '✕') : null);
@@ -238,8 +238,8 @@ export function setupTable(app) {
       count.textContent = tx`${rows.length === feats.length ? feats.length : tx`${rows.length} of ${feats.length}`} row${feats.length === 1 ? '' : 's'}${ticked.size ? tx` · ${ticked.size} ticked` : ''}`;
       const allTicked = rows.length > 0 && rows.every((i) => ticked.has(i));
       const head = h('tr', {}, h('th', { class: 'at-n' }, h('input', { type: 'checkbox', id: 'at-all', checked: allTicked, 'aria-label': tx('Tick every row shown'), onchange: (e) => { for (const i of rows) e.target.checked ? ticked.add(i) : ticked.delete(i); markTicked(false); draw(); } })), h('th', { class: 'at-n' }, '#'),
-        all.map((c) => h('th', {}, h('button', { class: 'at-col', 'data-col': c, title: tx('Rename, fill, show on the map, colour by it'), onclick: () => columnMenu(c) }, c === A.LABEL ? 'label' : c,
-          st.label === src(c) ? h('span', { class: 'tag' }, 'text') : null, st.colorBy === `attr:${c}` ? h('span', { class: 'tag' }, 'colour') : null))));
+        all.map((c) => h('th', {}, h('button', { class: 'at-col', 'data-col': c, title: tx('Rename, fill, show on the map, colour by it'), onclick: () => columnMenu(c) }, c === A.LABEL ? tx('label') : c,
+          st.label === src(c) ? h('span', { class: 'tag' }, tx('text')) : null, st.colorBy === `attr:${c}` ? h('span', { class: 'tag' }, tx('colour')) : null))));
       const body = rows.slice(0, shown).map((i) => h('tr', { 'data-row': i, class: i === marked ? 'marked' : '' },
         h('td', { class: 'at-n' }, h('input', { type: 'checkbox', checked: ticked.has(i), 'aria-label': tx`Tick row ${i + 1}`, onchange: (e) => { e.target.checked ? ticked.add(i) : ticked.delete(i); draw(); markTicked(false); } })),
         h('td', { class: 'at-n' }, h('button', { class: 'at-go', title: tx('Show this shape on the map'), onclick: () => mark(i) }, String(i + 1))),

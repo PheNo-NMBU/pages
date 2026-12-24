@@ -161,7 +161,7 @@ export function satelliteProblem(pref) {
   if (!/^https:\/\/[^/]+/i.test(url)) return tx('The address needs a site name after https://');
   if (p.kind === 'xyz' && !['{z}', '{x}', '{y}'].every((t) => url.includes(t))) return tx('A tile address needs {z}, {x} and {y}.');
   if (p.kind === 'wms' && !String((p.custom ? pref.layers : pref.layers || p.layers) || '').trim()) return tx('Give the name of the layer.');
-  if (url.includes('{key}') && !key) return tx`${p.keyName || tx('A key')} is needed for this source.`;
+  if (url.includes('{key}') && !key) return tx`${p.keyName ? tx(p.keyName) : tx('A key')} is needed for this source.`;
   if (/[\s{}<>"]/.test(key)) return tx('The key has a character that cannot be in an address.');
   const other = keyOfAnother(p, key);
   if (other) return other;

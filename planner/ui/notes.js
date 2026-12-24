@@ -63,7 +63,7 @@ export function setupNotes(app) {
         tools.show(tx('Tap the new place of the note.'), [tools.snapButton()]);
         mapview.startShape({ kind: 'points', onCancel: tools.gaveUp, onDone: (pts) => { tools.done(); setWs(N.updateNote(S().ws, id, { at: pts[0], epsg: S().ws.zone })); toast(tx('The note was moved.')); } });
       } else if (key === 'delete') {
-        if (await app.confirmSheet(tx('Delete this note?'), N.noteTitle(n.text, 80), 'Delete')) setWs(N.removeNote(S().ws, id));
+        if (await app.confirmSheet(tx('Delete this note?'), N.noteTitle(n.text, 80), tx('Delete'))) setWs(N.removeNote(S().ws, id));
       }
     };
     const sheet = openSheet({ title: N.noteTitle(n.text) || tx('Note'), body: [

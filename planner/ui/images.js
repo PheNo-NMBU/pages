@@ -169,7 +169,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     if (known && kept === 2) {
       await show(id, file);
       await setImage(id, { visible: true, status: 'ready', old: false, light: false, lastModified: file.lastModified, print, ...(handle ? { handle } : {}), ...(where ? { where } : {}) });
-      note(tx`${file.name} is ${known.light ? tx('now shown at full quality') : 'known: shown at once'}.`);
+      note(tx`${file.name} is ${known.light ? tx('now shown at full quality') : tx('known: shown at once')}.`);
       if (known.pending && auto) makeLevels(id);
       setTimeout(() => mapview.fit(mapview.imageExtent(id)), 60);
       return id;
@@ -810,7 +810,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
           unsynced.length ? h('button', { class: 'btn small', id: 'm-folder-all', onclick: async () => { for (const r of unsynced) await folder?.add(r.id); paint(); } }, tx`Add ${unsynced.length === 1 ? unsynced[0].name : tx`all ${unsynced.length}`} to the sync folder`) : null) : null,
         h('ul', { class: 'mlist' }, ...facts.map(([r, f]) => h('li', { 'data-image': r.id },
           h('div', { class: 'mname' }, r.name),
-          h('div', { class: 'mfacts' }, line(tx('Where'), { ok: null, text: f.where }), line(tx('Shown'), f.shown), line(tx('In the sync folder'), f.synced), line(tx('Optimized'), f.optimized), line(tx('Light version'), f.light), line('Double', f.double)),
+          h('div', { class: 'mfacts' }, line(tx('Where'), { ok: null, text: f.where }), line(tx('Shown'), f.shown), line(tx('In the sync folder'), f.synced), line(tx('Optimized'), f.optimized), line(tx('Light version'), f.light), line(tx('Double'), f.double)),
           f.acts.length ? h('div', { class: 'row' }, ...f.acts.map(([act, label]) => h('button', { class: 'btn small', 'data-m': act, onclick: () => run(act, r.id) }, label))) : null)))].filter(Boolean));
     }
     async function run(act, id) {

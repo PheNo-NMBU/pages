@@ -9,7 +9,7 @@ Each tool lives in its own folder and uses only relative links, so it also runs 
 | MGIS2X Manager | <https://pheno-nmbu.github.io/pages/mgis2x/> | [`mgis2x/`](mgis2x/) | Open a MiniGIS `.mgis2x` project, pick layers, export KML for Google My Maps or GeoJSON, or send it to the planner with *On map* |
 | MGIS2X Manager, one file | <https://pheno-nmbu.github.io/pages/mgis2x/mgis2x-offline.html> | [`mgis2x/`](mgis2x/) | The same tool as a single file to save and open without a network |
 | Field Trial Planner | <https://pheno-nmbu.github.io/pages/planner/> | [`planner/`](planner/) | Field layers, trials and your own orthomosaics on one map, grouped by season: build and place trials, export for MiniGIS, Google My Maps and field machines (uses modules of `mgis2x/`) |
-| Field Trial Planner guide | <https://pheno-nmbu.github.io/pages/planner/guide.html> | [`planner/guide.html`](planner/guide.html) | A short guide to the planner for people who know MiniGIS: build a trial, place it, export for the tractor, set out and check |
+| Field Trial Planner guide | <https://pheno-nmbu.github.io/pages/planner/guide.html> | [`planner/guide.html`](planner/guide.html), [`planner/guide.nb.html`](planner/guide.nb.html) | A short guide to the planner for people who know MiniGIS: build a trial, place it, export for the tractor, set out and check |
 
 Each folder has its own README with what the tool does, what was checked and what was not: [`mgis2x/README.md`](mgis2x/README.md), [`planner/README.md`](planner/README.md).
 
@@ -18,4 +18,5 @@ Each folder has its own README with what the tool does, what was checked and wha
 - No build step: what is in the folder is what is served.
 - Workflow actions must be pinned to a full commit id (organisation rule); keep the version as a comment.
 - Never commit real project files, real data or personal names. Samples and tests use invented names.
+- The tools are in Norwegian and English. A new text needs its Norwegian; `planner/README.md`, *Two languages*, tells how.
 - Each tool has unit tests and browser checks; both run on every push (`.github/workflows/`).

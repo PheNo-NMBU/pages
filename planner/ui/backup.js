@@ -902,7 +902,7 @@ export function setupBackup(app) {
     const step = (text, frac) => { progress.set(text, frac); say(text); };
     step(tx`Seasons and layers: ${n} season${n === 1 ? '' : 's'}`, 0.08);
     await app.restoreWorkspace(parsed);
-    app.applyPrefs(parsed.prefs);
+    app.applyPrefs(parsed.prefs, Boolean(entries.shared));
     // the pictures take most of the time: 15 % to 90 % of the bar, one share each
     const total = Math.max(1, parsed.images.length);
     let done = 0;
@@ -994,7 +994,7 @@ export function setupBackup(app) {
 
   function open() {
     const sharedBox = h('div', { id: 'bk-shared' });
-    const when = (t) => (t ? t.slice(0, 16).replace('T', ' ') : 'unknown');
+    const when = (t) => (t ? t.slice(0, 16).replace('T', ' ') : tx('unknown'));
     const done = (r) => tx`Shared: folder "${r.name}"${r.copied ? tx`, ${r.copied} picture${r.copied === 1 ? '' : 's'} copied` : ''}${r.same ? tx`, ${r.same} there already` : ''}.${r.skipped.length ? tx` Not copied, because the file cannot be read now: ${r.skipped.join(', ')}. Choose the file again in the list of images, then share once more.` : ''}`;
     async function fillShared() {
       if (!canFolder()) { sharedBox.replaceChildren(); return; }

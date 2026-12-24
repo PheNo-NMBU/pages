@@ -109,7 +109,7 @@ export function setupGuides(app) {
     }
     else if (key === 'zoom') { app.closeLayerSheet(); mapview.fit([Math.min(g.a[0], g.b[0]), Math.min(g.a[1], g.b[1]), Math.max(g.a[0], g.b[0]), Math.max(g.a[1], g.b[1])]); }
     else if (key === 'rename') { const name = await nameSheet(tx('Rename the line'), g.name); if (name) setWs(G.renameGuide(S().ws, id, name)); }
-    else if (key === 'remove') { if (await confirmSheet(tx('Delete this guide line?'), tx`"${g.name}" leaves the map. Trials laid along it stay where they are.`, 'Delete')) setWs(G.removeGuide(S().ws, id)); }
+    else if (key === 'remove') { if (await confirmSheet(tx('Delete this guide line?'), tx`"${g.name}" leaves the map. Trials laid along it stay where they are.`, tx('Delete'))) setWs(G.removeGuide(S().ws, id)); }
   }
 
   /** The menu of a group of guide lines. */
@@ -126,7 +126,7 @@ export function setupGuides(app) {
     else if (key === 'rename') { const to = await nameSheet(tx('Rename the group'), name); if (to) setWs(G.renameGuideGroup(S().ws, name, to)); }
     else if (key === 'ungroup') setWs(G.ungroupGuides(S().ws, name));
     else if (key === 'colour') { const cur = S().ws.guideColors?.[name] || G.GUIDE_COLOUR; const c = await pickColour({ anchor: lastPressed(), title: tx`Colour of the lines of ${name}`, colours: G.GUIDE_COLOURS, value: cur, custom: false }); if (c) setWs(G.setGuideGroupColor(S().ws, name, c === G.GUIDE_COLOUR ? '' : c)); }
-    else if (key === 'remove') { if (await confirmSheet(tx('Delete this group?'), tx`"${name}" and its ${grp.guides.length} line${grp.guides.length === 1 ? '' : 's'} leave the map. Trials laid along them stay where they are.`, 'Delete')) setWs(G.removeGuideGroup(S().ws, name)); }
+    else if (key === 'remove') { if (await confirmSheet(tx('Delete this group?'), tx`"${name}" and its ${grp.guides.length} line${grp.guides.length === 1 ? '' : 's'} leave the map. Trials laid along them stay where they are.`, tx('Delete'))) setWs(G.removeGuideGroup(S().ws, name)); }
   }
 
   /** The panel's section, as HTML (the panel is drawn from text). */
