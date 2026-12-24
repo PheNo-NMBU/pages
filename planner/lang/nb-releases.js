@@ -2,6 +2,9 @@
 import { addTexts } from '../../mgis2x/i18n.js';
 
 addTexts({
+  // 0.101.0
+  'A layer switched on in the list always shows on the map, also when its type is off for the seasons. Others of that type stay hidden.': 'Et lag du slår på i listen, vises alltid på kartet, også når lagtypen er slått av for sesongene. Andre lag av typen forblir skjult.',
+  'A switch tells whether the layer is on the map. A ring around it: hidden by its season or its layer type. Press it to show the layer.': 'Bryteren viser om laget er på kartet. Ring rundt: skjult av sesongen eller lagtypen. Trykk på den for å vise laget.',
   // 0.100.0
   'Plan on a phone or tablet: open the master from the shared folder as a file, and send your changes back as a file.': 'Planlegg på telefon eller nettbrett: åpne hovedutgaven fra den delte mappen som en fil, og send endringene tilbake som en fil.',
   'An editor takes them into the master under Copies of colleagues. A layer changed in the master since then is marked first.': 'En redaktør tar dem inn i hovedutgaven under Kopier fra kolleger. Et lag som er endret i hovedutgaven siden, merkes først.',

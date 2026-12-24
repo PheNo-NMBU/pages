@@ -186,7 +186,21 @@ export function moveGroup(ws, id, step) {
 }
 
 export const toggleGroup = (ws, id, on) => mapGroup(ws, id, (g) => ({ ...g, visible: on ?? !g.visible }));
-export const toggleType = (ws, id, type, on) => mapGroup(ws, id, (g) => ({ ...g, types: { ...g.types, [type]: on ?? !g.types[type] } }));
+/** Switch a layer type of a group. It counts for every layer of that type, so layers shown on their own (`shown`) follow it again. */
+export function toggleType(ws, id, type, on) {
+  const next = mapGroup(ws, id, (g) => ({ ...g, types: { ...g.types, [type]: on ?? !g.types[type] } }));
+  const fields = { ...next.fields };
+  for (const k of next.groups.find((g) => g.id === id)?.fields || []) {
+    const f = fields[k];
+    if (f?.shown) fields[k] = withShown(f, f.shown.filter((n) => f.layers[n] && switchFor(f.layers[n]) !== type));
+  }
+  return { ...next, fields };
+}
+/** `shown`: the layers of a field (by place) that are drawn although their type is switched off in the season. */
+function withShown(field, list) {
+  const { shown: _, ...rest } = field;
+  return list.length ? { ...rest, shown: [...new Set(list)].sort((a, b) => a - b) } : rest;
+}
 export const toggleField = (ws, fieldId, on) => ({ ...ws, fields: { ...ws.fields, [fieldId]: { ...ws.fields[fieldId], visible: on ?? !ws.fields[fieldId].visible } } });
 
 /** Change part of a group's style: setStyle(ws, id, {polygon: {opacity: 50}}) */
@@ -291,7 +305,7 @@ export function protectField(ws, id, on = null) {
  * Looking is free: switching layers on and off, colours and labels, and the order are not changes to the layers.
  */
 export function protectedChange(prev, next) {
-  const core = (f) => { if (!f) return ''; const { visible, off, style, category, protected: _, ...rest } = f; return rest; };
+  const core = (f) => { if (!f) return ''; const { visible, off, shown, style, category, protected: _, ...rest } = f; return rest; };
   for (const [id, a] of Object.entries(prev.fields)) {
     if (!a.protected) continue;
     const b = next.fields[id];
@@ -336,13 +350,43 @@ export function toggleLayer(ws, fieldId, n, on = null) {
   if (!f || !f.layers[n]) return ws;
   const off = new Set(f.off || []), want = on === null ? off.has(n) : on;
   if (want) off.delete(n); else off.add(n);
-  const { off: _, ...rest } = f;
+  const { off: _, ...rest } = want || !f.shown ? f : withShown(f, f.shown.filter((x) => x !== n));
   return { ...ws, fields: { ...ws.fields, [fieldId]: off.size ? { ...rest, off: [...off].sort((a, b) => a - b) } : rest } };
 }
 
+/** Do the season's layer types let this layer through: its type is on, or the layer was switched on by itself? */
+export const typeOn = (group, field, layer) => !!(group.types[switchFor(layer)] || field.shown?.includes(field.layers.indexOf(layer)));
+
 /** Is this layer drawn now? */
 export function layerVisible(ws, group, field, layer) {
-  return !!(group && group.visible && field.visible && group.types[switchFor(layer)] && !(field.off?.length && field.off.includes(field.layers.indexOf(layer))));
+  return !!(group && group.visible && field.visible && typeOn(group, field, layer) && !(field.off?.length && field.off.includes(field.layers.indexOf(layer))));
+}
+
+/** Is anything of this field drawn now? A field without layers follows its own switch and its season's. */
+export function fieldVisible(ws, fieldId) {
+  const f = ws.fields[fieldId], g = groupOfField(ws, fieldId);
+  return !!(f && g && g.visible && f.visible && (!f.layers.length || f.layers.some((l) => layerVisible(ws, g, f, l))));
+}
+
+/** Show one layer of a field whatever hides it: its own switch, the field's, the season's or its type. Other layers of that type stay hidden. */
+export function revealLayer(ws, fieldId, n) {
+  const l = ws.fields[fieldId]?.layers[n], g = groupOfField(ws, fieldId);
+  if (!l || !g) return ws;
+  let next = toggleField(toggleLayer(ws, fieldId, n, true), fieldId, true);
+  if (!g.visible) next = toggleGroup(next, g.id, true);
+  const f = next.fields[fieldId];
+  return typeOn(g, f, l) ? next : { ...next, fields: { ...next.fields, [fieldId]: withShown(f, [...(f.shown || []), n]) } };
+}
+
+/** Show a field. When the season's layer types or its own switches would leave nothing of it to see, its layers are shown too. */
+export function revealField(ws, fieldId) {
+  const f = ws.fields[fieldId], g = groupOfField(ws, fieldId);
+  if (!f || !g) return ws;
+  let next = toggleField(ws, fieldId, true);
+  if (!g.visible) next = toggleGroup(next, g.id, true);
+  if (fieldVisible(next, fieldId)) return next;
+  const on = f.layers.map((_, n) => n).filter((n) => !f.off?.includes(n));
+  return (on.length ? on : f.layers.map((_, n) => n)).reduce((w, n) => revealLayer(w, fieldId, n), next);
 }
 
 export function rgba(hex, opacityPct) {

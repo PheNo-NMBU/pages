@@ -3142,4 +3142,5 @@ addTexts({}, {
   ': send your changes first': ': send endringene dine først',
   'Send my changes…': 'Send endringene mine…',
   'As {0}, based on the master saved {1}. Then put it into the folder {2} of the shared folder with the OneDrive app.': 'Som {0}, basert på hovedutgaven lagret {1}. Legg den så i mappen {2} i den delte mappen med OneDrive-appen.',
+  'Hidden by its season, its field or its layer type. Press to show it': 'Skjult av sesongen, feltet eller lagtypen. Trykk for å vise det',
 });

@@ -666,6 +666,8 @@ function shownGuides(ws) {
   return shownFor[2];
 }
 const sw = (on, act, id, label, extra = '') => `<button class="switch" role="switch" aria-checked="${on}" data-act="${act}" data-id="${esc(id)}" ${extra} aria-label="${esc(label)}"><i></i></button>`;
+/** A row's switch tells what is on the map. One that is on by itself but hidden by something wider is marked, and a press shows it. */
+const heldBy = (held) => (held ? `data-held title="${tx`Hidden by its season, its field or its layer type. Press to show it`}"` : '');
 const SHAPE_NAMES = { circle: tx('Circle'), square: tx('Square'), triangle: tx('Triangle') };
 const KIND_NOUN = { plots: 'plot', ab: 'AB line', lines: 'line', points: 'point', labels: 'label' };
 
@@ -725,12 +727,12 @@ function panelHtml() {
       const f = ws.fields[id];
       if (!f) continue;
       const cat = L.categoryOf(ws, f), other = cat.id !== L.DEFAULT_CATEGORY;
-      o += `<div class="prow sub${s.selField === id ? ' sel' : ''}" data-field="${esc(id)}">${picking ? `<input type="checkbox" class="ptick" data-act="pick" data-id="${esc(id)}" ${s.picked.has(id) ? 'checked' : ''} aria-label="${tx`Tick ${esc(f.name)}`}">` : ''}${sw(f.visible, 'f-toggle', id, tx`Show ${f.name}`)}
+      o += `<div class="prow sub${s.selField === id ? ' sel' : ''}" data-field="${esc(id)}">${picking ? `<input type="checkbox" class="ptick" data-act="pick" data-id="${esc(id)}" ${s.picked.has(id) ? 'checked' : ''} aria-label="${tx`Tick ${esc(f.name)}`}">` : ''}${sw(M.fieldVisible(ws, id), 'f-toggle', id, tx`Show ${f.name}`, heldBy(f.visible && !M.fieldVisible(ws, id)))}
         <button class="grow" data-act="f-zoom" data-id="${esc(id)}" title="${tx`Zoom to it and flash it; double click for its table`}">${other ? `<i class="swatch" style="background:${esc(cat.color)}"></i>` : ''}<span><div class="pname">${esc(f.name)}${f.trial ? ` <span class="tag">${f.trial.record.final ? tx('Trial, final') : tx('Trial')}</span>` : ''}${f.protected ? ` ${LOCK_ICON(tx('Locked against changes until you allow it in its menu'))}` : ''}</div><div class="psub">${other ? `${esc(cat.name)} · ` : ''}${esc(fieldSub(f))}</div></span></button>
         ${f.layers.length > 1 ? `<button class="iconbtn" data-act="f-expand" data-id="${esc(id)}" aria-expanded="${s.openFields.has(id)}" aria-label="${tx`Show the layers inside ${esc(f.name)}`}" title="${tx`The layers inside it`}">${CHEVRON}</button>` : ''}
         <button class="iconbtn" data-act="f-menu" data-id="${esc(id)}" aria-label="${tx`More for ${esc(f.name)}`}">⋯</button></div>`;
       if (f.layers.length > 1 && s.openFields.has(id)) f.layers.forEach((l, n) => {
-        o += `<div class="prow sub2" data-field="${esc(id)}" data-layer="${n}">${sw(!f.off?.includes(n), 'fl-toggle', `${id}|${n}`, tx`Show ${l.name} of ${f.name}`)}
+        o += `<div class="prow sub2" data-field="${esc(id)}" data-layer="${n}">${sw(M.layerVisible(ws, g, f, l), 'fl-toggle', `${id}|${n}`, tx`Show ${l.name} of ${f.name}`, heldBy(!f.off?.includes(n) && !M.layerVisible(ws, g, f, l)))}
           <button class="grow" data-act="fl-table" data-id="${esc(id)}|${n}" title="${tx`Click to fly to it and flash it; double click for its table`}"><span><div class="pname">${esc(l.name)}</div><div class="psub">${counted(l.count, KIND_NOUN[l.kind])}</div></span></button>
           <button class="iconbtn" data-act="fl-menu" data-id="${esc(id)}|${n}" aria-label="${tx`More for ${esc(l.name)} of ${esc(f.name)}`}">⋯</button></div>`;
       });
@@ -961,13 +963,13 @@ store.subscribe(fieldNamesSoon);
 function drawLegend() {
   const ws = S().ws, blocks = [];
   for (const g of ws.groups) {
-    if (!g.visible || !g.style.colorBy || !g.types.plots) continue;
+    if (!g.visible || !g.style.colorBy) continue;
     // every field is coloured from its own values, so each has its own block, folded by a tap on its name
     for (const id of g.fields) {
       const f = ws.fields[id];
       if (!f?.visible || f.style?.colorBy) continue;
       const values = [];
-      f.layers.forEach((l, n) => { if (l.kind === 'plots' && !f.off?.includes(n)) for (const x of shapes[id]?.[n]?.features || []) if (!x.removed) values.push(valueOf(x, g.style.colorBy)); });
+      f.layers.forEach((l, n) => { if (l.kind === 'plots' && M.layerVisible(ws, g, f, l)) for (const x of shapes[id]?.[n]?.features || []) if (!x.removed) values.push(valueOf(x, g.style.colorBy)); });
       if (!values.length) continue;
       const scale = colourScale(values, g.style.colorBy);
       if (scale.kind === 'none') continue;
@@ -1042,7 +1044,7 @@ async function panelAction(e) {
   }
     else if (act === 'expand-all') store.set({ expanded: ws.groups.some((g) => s.expanded.has(g.id)) ? new Set() : new Set(ws.groups.map((g) => g.id)) });
   else if (act === 'f-expand') { const o = new Set(s.openFields); o.has(id) ? o.delete(id) : o.add(id); store.set({ openFields: o }); }
-  else if (act === 'fl-toggle') { const [fid, n] = id.split('|'), on = (ws.fields[fid]?.off || []).includes(Number(n)); const next = M.toggleLayer(ws, fid, Number(n)); setWs(on ? showWith(M.toggleField(next, fid, true), fid) : next); }
+  else if (act === 'fl-toggle') { const [fid, n] = id.split('|'); switchLayer(fid, Number(n)); }
   else if ((act === 'fl-table' || act === 'f-zoom') && panelDouble(act, id)) return;
   else if (act === 'fl-table') { const [fid, n] = id.split('|'); layerClick(fid, Number(n)); }
   else if (act === 'g-zoom') {       // a closed season opens and shows all of it; an open one closes, and the map stays
@@ -1058,7 +1060,7 @@ async function panelAction(e) {
   else if (act === 'bulk') bulkSheet([...s.picked].filter((k) => ws.fields[k]));
   else if (act === 'new-perm') { const name = await nameSheet(tx('New group that is not a season'), tx('Permanent'), tx('Create')); if (name) setWs(M.addGroup(S().ws, name, undefined, true)); }
   else if (act === 'g-toggle') setWs(M.toggleGroup(ws, id));
-  else if (act === 'f-toggle') { const on = !ws.fields[id]?.visible; setWs(on ? showWith(M.toggleField(ws, id, true), id) : M.toggleField(ws, id, false)); }
+  else if (act === 'f-toggle') setWs(M.fieldVisible(ws, id) ? M.toggleField(ws, id, false) : M.revealField(ws, id));
   else if (act === 't-toggle') setWs(M.toggleType(ws, id, t.dataset.type));
   else if (act === 'search-scope') setSearch({ searchScope: id });
   else if (act === 'names-toggle') { const on = !S().fieldNames; store.set({ fieldNames: on }); savePref('fieldNames', on); }
@@ -1237,7 +1239,7 @@ async function editLayerAsk(fieldId) {
 async function layerMenu(fieldId, n) {
   const f = S().ws.fields[fieldId], l = f?.layers[n];
   if (!l) return;
-  const on = !f.off?.includes(n);
+  const on = M.layerVisible(S().ws, M.groupOfField(S().ws, fieldId), f, l);
   const key = await ask(tx`${l.name} of ${f.name}`, [
     { head: tx('View') },
     { key: 'zoom', label: tx('Zoom to'), sub: tx`Selects its ${counted(l.count, KIND_NOUN[l.kind])} and shows them` },
@@ -1249,7 +1251,7 @@ async function layerMenu(fieldId, n) {
   ]);
   if (key === 'zoom') { selectField(fieldId, { layer: n }); const list = pickedList(fieldId, { layer: n }); if (list.length) { closeLayerSheet(); mapview.setPicked(list, true); } }
   else if (key === 'table') { closeLayerSheet(); openTable(fieldId, n); }
-  else if (key === 'toggle') setWs(M.toggleLayer(S().ws, fieldId, n));
+  else if (key === 'toggle') switchLayer(fieldId, n);
   else if (key === 'edit') { closeLayerSheet(); edit.toggle(fieldId, n); }
   else if (key === 'field') (f.trial ? trials.trialMenu(fieldId) : fieldMenu(fieldId));
 }
@@ -1297,7 +1299,7 @@ async function groupMenu(id) {
   if (key === 'names') { const name = `layer-names_${safeName(g.name)}_${timeStamp(new Date())}.csv`; download(name, L.namesCsv(S().ws, id), 'text/csv'); toast(tx`Saved ${name}. Fill the column new_name and read the file back from this menu.`); return; }
   if (key === 'renamemany') { const shut = g.protected ? g.name : g.fields.map(protectedName).find(Boolean); if (shut) { tellProtected(shut); return; } renameManySheet([...g.fields]); return; }
   if (key === 'names-in') { namesFromFile(); return; }
-  if (key === 'showall' || key === 'hideall') { setWs(L.setFieldsVisible(key === 'showall' ? M.toggleGroup(S().ws, id, true) : S().ws, g.fields, key === 'showall')); return; }
+  if (key === 'showall' || key === 'hideall') { setWs(key === 'showall' ? g.fields.reduce((w, k) => M.revealField(w, k), M.toggleGroup(S().ws, id, true)) : L.setFieldsVisible(S().ws, g.fields, false)); return; }
   if (key === 'style') styleSheet(id);
   else if (key === 'rename') { const name = await nameSheet(tx('Rename season'), g.name); if (name) setWs(M.renameGroup(S().ws, id, name)); }
   else if (key === 'zoom') zoomToGroup(id);
@@ -1672,7 +1674,7 @@ async function bulkSheet(ids) {
   if (key === 'export') { closeLayerSheet(); groupsOf.size === 1 ? exporter.open([...groupsOf][0], { fields: ids }) : exporter.open(null, { fields: ids, name: tx('Ticked layers') }); }
   else if (key === 'rename') renameManySheet(ids);
   else if (key === 'category') { const c = await pickCategory(tx`Category for ${n}`); if (c) { setWs(L.setFieldCategory(S().ws, ids, c), { style: true }); untick(ids); } }
-  else if (key === 'show' || key === 'hide') { setWs(L.setFieldsVisible(ws, ids, key === 'show')); untick(ids); }
+  else if (key === 'show' || key === 'hide') { setWs(key === 'show' ? ids.reduce((w, k) => M.revealField(w, k), ws) : L.setFieldsVisible(ws, ids, false)); untick(ids); }
   else if (key === 'copy') { if (await copyFieldsAsk(ids, tx`Copy ${n} to`, groupsOf.size === 1 ? ws.groups.find((g) => g.id === [...groupsOf][0]) : null)) untick(ids); }
   else if (key === 'move') {
     const to = await ask(tx`Move ${n} to`, ws.groups.map((x) => ({ key: x.id, label: x.name, sub: x.permanent ? tx('not a season') : '' })));
@@ -1913,10 +1915,11 @@ async function fieldMenu(id) {
 }
 
 /** Layers that are here twice: the same shapes, or one name twice in a season. */
-/** A layer turned on is seen: its season or group is shown too when it was hidden. */
-function showWith(ws, fieldId) {
-  const g = M.groupOfField(ws, fieldId);
-  return g && !g.visible ? M.toggleGroup(ws, g.id, true) : ws;
+/** Hide a layer that is on the map, or show it whatever hides it (its field, its season or its layer type). */
+function switchLayer(fieldId, n) {
+  const ws = S().ws, f = ws.fields[fieldId];
+  if (!f?.layers[n]) return;
+  setWs(M.layerVisible(ws, M.groupOfField(ws, fieldId), f, f.layers[n]) ? M.toggleLayer(ws, fieldId, n, false) : M.revealLayer(ws, fieldId, n));
 }
 
 let dupSeasons = null;      // the seasons the doubles are looked for in: null = all
