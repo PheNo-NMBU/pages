@@ -2,6 +2,9 @@
 import { addTexts } from '../../mgis2x/i18n.js';
 
 addTexts({
+  // 0.103.1
+  "Changing from your own copy to the master no longer turns the map grey when you click a layer. The map always shows the master's own shapes.": 'Når du bytter fra din egen kopi til hovedutgaven, blir ikke kartet lenger grått når du klikker på et lag. Kartet viser alltid hovedutgavens egne former.',
+  'If one layer or picture cannot be drawn, the rest of the map still shows, and a message names it.': 'Hvis ett lag eller bilde ikke kan tegnes, vises resten av kartet likevel, og en melding sier hvilket det er.',
   // 0.103.0
   'Large trials are easy to read in the trial builder: plots stand apart, and rows and columns are numbered along the edges.': 'Store forsøk er lette å lese i forsøksbyggeren: rutene skiller seg fra hverandre, og rader og kolonner er nummerert langs kantene.',
   'Guidance lines are faint from afar and clear when you zoom in. Press lines or GCPs in the legend to hide them in the drawing.': 'Kjørelinjene er svake på avstand og tydelige når du zoomer inn. Trykk på linjer eller GCP i tegnforklaringen for å skjule dem i tegningen.',

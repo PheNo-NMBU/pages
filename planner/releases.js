@@ -10,6 +10,10 @@
 import { locale } from '../mgis2x/i18n.js';
 
 export const RELEASES = [
+  { version: '0.103.1', date: '2026-12-24T19:20:00Z', items: [
+    { text: "Changing from your own copy to the master no longer turns the map grey when you click a layer. The map always shows the master's own shapes.", guide: '' },
+    { text: 'If one layer or picture cannot be drawn, the rest of the map still shows, and a message names it.', guide: '' },
+  ] },
   { version: '0.103.0', date: '2026-12-24T19:15:00Z', items: [
     { text: 'Large trials are easy to read in the trial builder: plots stand apart, and rows and columns are numbered along the edges.', guide: '' },
     { text: 'Guidance lines are faint from afar and clear when you zoom in. Press lines or GCPs in the legend to hide them in the drawing.', guide: '' },
