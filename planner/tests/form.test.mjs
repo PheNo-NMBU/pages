@@ -82,3 +82,32 @@ test('the drawing shows the ground control points where they will lie, and makes
   assert.equal((trialSvg(more).match(/class="tp-gcp"/g) || []).length, trialGcps(more).length);
   assert.ok(!trialSvg(four, { gcps: false }).includes('tp-gcp'));
 });
+
+test('a large trial can be read: faint lines, numbers along the edges, plots told apart, layers hidden on their own', async () => {
+  const { axisStep, turnsBetter } = await import('../trial/preview.js');
+  const { build } = await import('../trial/design.js');
+  assert.deepEqual([[30, 20], [12, 20], [5, 20], [1.2, 20], [0.1, 25]].map(([p, n]) => axisStep(p, n)), [1, 2, 5, 20, 500]);
+  const t = build({ rows: 8, cols: 97, parcel_width: 1.65, parcel_length: 5, way_width: 2.2, base_width: 0, maintenance_ways: true, maintenance_ways_distance_to_parcels: 0.5 });
+  t.plots.forEach((f, i) => { f.label = String(i + 1); });
+  const strength = (svg, cls) => Number(svg.match(new RegExp(`<g opacity="([\\d.]+)" stroke-width="[\\d.]+"><polyline class="${cls}"`))?.[1]);
+  const far = trialSvg(t, { width: 560, height: 960 }), near = trialSvg(t, { width: 560, height: 960, view: { k: 8, x: 100, y: 450 } });
+  assert.ok(far.includes('tp-thin') && strength(far, 'tp-guide') < 0.2 && strength(near, 'tp-guide') === 1 && !near.includes('tp-thin'));
+  assert.ok(!far.includes('tp-num"') && near.includes('tp-num"'));
+  assert.ok((near.match(/<polygon/g) || []).length < 300, 'only what is in view is drawn');
+  const axis = (svg) => [...svg.slice(svg.indexOf('tp-axis')).matchAll(/<text x="([\d.-]+)" y="([\d.-]+)" text-anchor="(middle|end)"[^>]*>(\d+)</g)].map((m) => ({ x: +m[1], y: +m[2], side: m[3], n: +m[4] }));
+  const top = axis(far).filter((a) => a.side === 'middle'), left = axis(far).filter((a) => a.side === 'end');
+  assert.deepEqual(left.map((a) => a.n), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.ok(left[0].y > left[7].y, 'row 1 lies at the bottom');
+  assert.ok(top.length > 5 && top.length < 30 && top.every((a, i) => !i || a.x > top[i - 1].x));
+  for (const [key, cls] of [['guides', 'tp-guide'], ['maint', 'tp-maint']]) assert.ok(far.includes(`class="${cls}"`) && !trialSvg(t, { [key]: false }).includes(`class="${cls}"`));
+  // a quarter turn: the picture is larger, rows and columns change places, row 1 column 1 lies top left
+  assert.ok(turnsBetter(t, 560, 960) && !turnsBetter(t, 960, 560));
+  const turned = trialSvg(t, { width: 560, height: 960, turned: true, anchor: 'bl' });
+  const size = (svg) => Math.abs(axis(svg).filter((a) => a.n === 8)[0][svg === turned ? 'x' : 'y'] - axis(svg).filter((a) => a.n === 1 && a.side === (svg === turned ? 'middle' : 'end'))[0][svg === turned ? 'x' : 'y']);
+  assert.ok(size(turned) > size(far) * 1.4);
+  assert.deepEqual(axis(turned).filter((a) => a.side === 'middle').map((a) => a.n), [1, 2, 3, 4, 5, 6, 7, 8]);
+  const down = axis(turned).filter((a) => a.side === 'end');
+  assert.ok(down[0].n === 1 && down[0].y < down.at(-1).y, 'column 1 on top');
+  const start = turned.match(/tp-anchor" cx="([\d.]+)" cy="([\d.]+)"/);
+  assert.ok(+start[1] < 280 && +start[2] < 480);
+});
