@@ -8,7 +8,7 @@ import { timeStamp } from '../../mgis2x/exporter.js';
 import { normalizeTractors, tractorForm, tractorProblem } from '../tractors.js';
 import { TrialError, machineWidthMismatch, parseDesigns, serializeDesigns, valuesToText } from '../trial/design.js';
 import { designFromForm, formFromDesign } from '../trial/form.js';
-import { trialGcps, trialSummary, trialSvg } from '../trial/preview.js';
+import { trialGcps, trialSummary, trialSvg, turnsBetter } from '../trial/preview.js';
 import { CORNERS, EDGES, alignToLine, alignToTwoLines, axesOf, corners, turnParallel, turnPoint } from '../trial/place.js';
 import { foundText, trialFromShapes } from '../trial/fromshapes.js';
 import { MAX_PLOTS, designProblems, effectivePattern, makeRecord, normalizeDesign, recordAtCorner, trialFromRecord } from '../trial/record.js';
@@ -224,7 +224,7 @@ export function setupTrials(app) {
       };
       const s = openSheet({ title: tx('Plot data'), body: [
         pick('data-layout', tx('Layout'), LAYOUTS.map((l) => [l.key, l.name]), key, (v) => { key = v; }), help, ownBox, area, err, fileIn,
-        h('p', { class: 'muted' }, tx('Row 1 is the bottom row and column 1 the left column. In copied cells the top line is the far end of the field.')) ],
+        h('p', { class: 'muted' }, tx('In copied cells the bottom line is row 1 and the first column is column 1: the top line is the far end of the field.')) ],
       foot: [h('button', { class: 'btn', id: 'data-choose', onclick: () => fileIn.click() }, tx('Choose a file…')), h('button', { class: 'btn primary', id: 'data-use', onclick: use }, tx('Use this data'))] });
       draw();
       return s;
@@ -237,10 +237,10 @@ export function setupTrials(app) {
       section(tx('Sizes'), tx('Metres. One number, or a sequence that repeats, such as "8 4".'),
         h('div', { class: 'tb-grid' }, input('width', tx('Plot width'), { unit: 'm', help: SIZE_HELP }), input('length', tx('Plot length'), { unit: 'm', help: SIZE_HELP }),
           input('way', tx('Way between rows'), { unit: 'm', help: SIZE_HELP }), input('base', tx('Path between columns'), { unit: 'm', help: SIZE_HELP }),
-          input('firstWay', tx('First line offset'), { unit: 'm', help: tx('Optional. Width of the way below row 1; it only moves where the guidance lines start.') }))),
+          input('firstWay', tx('First line offset'), { unit: 'm', help: tx('Optional. Width of the way before row 1; it only moves where the guidance lines start.') }))),
       section(tx('Blocks and numbering'), tx('Rows per block adds a wider gap after each block. Numbers are shown in the drawing.'),
         h('div', { class: 'tb-grid' }, input('rowsPerBlock', tx('Rows per block'), { mode: 'numeric' }), input('blockGap', tx('Extra gap between blocks'), { unit: 'm' })),
-        segs(tx('Numbering starts'), [{ key: 'bl', label: tx('Bottom left') }, { key: 'br', label: tx('Bottom right') }, { key: 'tl', label: tx('Top left') }, { key: 'tr', label: tx('Top right') }], () => form.numbering.start, (k) => { form.numbering.start = k; }, 'tb-num-start'),
+        segs(tx('Numbering starts'), ['bl', 'br', 'tl', 'tr'].map((key) => ({ key, label: key === 'bl' ? tx('Row 1, column 1') : CORNER_NAMES[key] })), () => form.numbering.start, (k) => { form.numbering.start = k; }, 'tb-num-start'),
         segs(tx('Numbers run'), [{ key: 'rows', label: tx('Along rows') }, { key: 'columns', label: tx('Along columns') }], () => form.numbering.by, (k) => { form.numbering.by = k; }, 'tb-num-by'),
         segs(tx('Direction'), [{ key: 'no', label: tx('Always the same way') }, { key: 'yes', label: tx('Back and forth') }], () => (form.numbering.serpentine ? 'yes' : 'no'), (k) => { form.numbering.serpentine = k === 'yes'; }, 'tb-num-serp'),
         (() => {
@@ -287,19 +287,37 @@ export function setupTrials(app) {
       const [w, hh] = box;
       view.k = Math.min(40, Math.max(1, view.k));
       view.x = Math.min(w - w / view.k, Math.max(0, view.x)); view.y = Math.min(hh - hh / view.k, Math.max(0, view.y));
-      $('svg', drawing)?.setAttribute('viewBox', `${view.x.toFixed(2)} ${view.y.toFixed(2)} ${(w / view.k).toFixed(2)} ${(hh / view.k).toFixed(2)}`);
-      drawing.style.setProperty('--tp-zoom', view.k);      // the ring around a GCP keeps its size; the square inside it grows
+      if (!waiting) waiting = requestAnimationFrame(paint);
       preview.style.touchAction = view.k > 1 ? 'none' : 'pan-y';
       preview.classList.toggle('zoomed', view.k > 1);
       fitView.disabled = view.k === 1;
       preview.dataset.zoom = view.k.toFixed(2);
     }
+    // what the legend has switched off in the drawing; the design, the layers and the files do not know of it
+    const shown = { guides: true, maint: true, gcps: true };
+    let waiting = 0, zoomBox = [0, 0];
+    let turned = false, turnedByHand = false;      // the drawing lies a quarter turn round: when that uses the space better, or as the button says
+    /** Draw what the view shows: once a frame at most, so that a wheel or a pinch stays smooth. */
+    function paint() {
+      waiting = 0;
+      if (lastBuilt) drawing.innerHTML = trialSvg(lastBuilt, { anchor: 'bl', width: box[0], height: box[1], keep: zoomBox, turned, view, ...shown });
+    }
     function redraw() {
       if (!lastBuilt) return;
       const r = drawing.getBoundingClientRect();
+      const z = $('.tb-zoom', preview)?.getBoundingClientRect();
+      zoomBox = z?.width ? [z.width + 14, z.height + 14] : [0, 0];
       box = [Math.max(240, Math.round(r.width) || 600), Math.max(180, Math.round(r.height) || 440)];
-      drawing.innerHTML = trialSvg(lastBuilt, { anchor: 'bl', width: box[0], height: box[1] });
+      if (!turnedByHand) setTurned(turnsBetter(lastBuilt, ...box, turned));
       showView();
+      cancelAnimationFrame(waiting);
+      paint();
+    }
+    function setTurned(on) {
+      if (on !== turned) { view.k = 1; view.x = 0; view.y = 0; }
+      turned = on;
+      turnView.setAttribute('aria-pressed', String(turned));
+      preview.dataset.turned = String(turned);
     }
     /** Zoom by a factor, keeping the point at (px, py) of the box where it is. */
     function zoomBy(f, px = box[0] / 2, py = box[1] / 2) {
@@ -308,7 +326,8 @@ export function setupTrials(app) {
       showView();
     }
     const fitView = h('button', { class: 'btn small', id: 'tb-zoom-fit', 'aria-label': tx('Show the whole trial'), onclick: () => { view.k = 1; view.x = 0; view.y = 0; showView(); } }, tx('Fit'));
-    preview.append(h('div', { class: 'tb-zoom' }, h('button', { class: 'btn small', id: 'tb-zoom-in', 'aria-label': tx('Zoom in'), onclick: () => zoomBy(1.5) }, '+'),
+    const turnView = h('button', { class: 'btn small', id: 'tb-turn', 'aria-pressed': 'false', 'aria-label': tx('Turn the drawing a quarter turn'), title: tx('Turn the drawing a quarter turn. The trial itself does not turn.'), onclick: () => { turnedByHand = true; setTurned(!turned); redraw(); }, html: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' });
+    preview.append(h('div', { class: 'tb-zoom' }, turnView, h('button', { class: 'btn small', id: 'tb-zoom-in', 'aria-label': tx('Zoom in'), onclick: () => zoomBy(1.5) }, '+'),
       h('button', { class: 'btn small', id: 'tb-zoom-out', 'aria-label': tx('Zoom out'), onclick: () => zoomBy(1 / 1.5) }, '−'), fitView));
     const fingers = new Map();
     const at = (e) => { const r = drawing.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -331,6 +350,7 @@ export function setupTrials(app) {
     function setForm(next, name) {
       form = next;
       view.k = 1;
+      turnedByHand = false;
       current = name;
       for (const [key, { el }] of Object.entries(els)) el.value = form[key] ?? '';
       for (const key of ['machine', 'maint', 'maintInside', 'gcp']) $(`#tb-${key}`, formEl)?.setAttribute('aria-pressed', String(!!form[key]));
@@ -384,8 +404,8 @@ export function setupTrials(app) {
         const nGcp = trialGcps(built).length;
         summary.textContent = trialSummary(built) + (nGcp ? ' · ' + tx`${nGcp} GCP${nGcp === 1 ? '' : 's'}` : '');
         const maint = built.lineTypes.some((k) => k.startsWith('maintenance'));
-        legend.replaceChildren(...[['tp-plot' + (built.spray ? ' tp-spray' : ''), tx('Plots')], built.lines.length ? ['tp-guide', tx('Guidance lines')] : null, maint ? ['tp-maint', tx('Maintenance lines')] : null, built.points.length ? ['tp-point', tx('Lane points')] : null, nGcp ? ['tp-gcp', tx('Ground control points, 50 × 50 cm')] : null, ['tp-anchor', tx('Row 1, column 1')]]
-          .filter(Boolean).map(([cls, label]) => h('span', { class: 'tb-key' }, h('span', { html: `<svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true">${cls.startsWith('tp-plot') ? `<rect class="${cls}" x="2" y="1" width="18" height="12"/>` : cls === 'tp-point' ? '<circle class="tp-point" cx="11" cy="7" r="3.5"/>' : cls === 'tp-gcp' ? '<g class="tp-gcp"><path class="tp-gcpwhite" d="M6 2H16V12H6Z"/><path class="tp-gcpdark" d="M6 2H11V7H6ZM11 7H16V12H11Z"/></g>' : cls === 'tp-anchor' ? '<circle class="tp-anchor" cx="11" cy="7" r="5"/>' : `<line class="${cls}" x1="1" y1="7" x2="21" y2="7"/>`}</svg>` }), label)));
+        legend.replaceChildren(...[['tp-plot' + (built.spray ? ' tp-spray' : ''), tx('Plots')], built.lines.length ? ['tp-guide', tx('Guidance lines'), 'guides'] : null, maint ? ['tp-maint', tx('Maintenance lines'), 'maint'] : null, built.points.length ? ['tp-point', tx('Lane points')] : null, nGcp ? ['tp-gcp', tx('Ground control points, 50 × 50 cm'), 'gcps'] : null, ['tp-anchor', tx('Row 1, column 1')]]
+          .filter(Boolean).map(([cls, label, key]) => h(key ? 'button' : 'span', { class: 'tb-key', ...(key ? { 'data-shows': key, 'aria-pressed': String(shown[key]), title: tx('Show or hide in this drawing only'), onclick: (e) => { shown[key] = !shown[key]; e.currentTarget.setAttribute('aria-pressed', String(shown[key])); paint(); } } : {}) }, h('span', { html: `<svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true">${cls.startsWith('tp-plot') ? `<rect class="${cls}" x="2" y="1" width="18" height="12"/>` : cls === 'tp-point' ? '<circle class="tp-point" cx="11" cy="7" r="3.5"/>' : cls === 'tp-gcp' ? '<g class="tp-gcp"><path class="tp-gcpwhite" d="M6 2H16V12H6Z"/><path class="tp-gcpdark" d="M6 2H11V7H6ZM11 7H16V12H11Z"/></g>' : cls === 'tp-anchor' ? '<circle class="tp-anchor" cx="11" cy="7" r="5"/>' : `<line class="${cls}" x1="1" y1="7" x2="21" y2="7"/>`}</svg>` }), label)));
       }
       for (const b of [placeBtn, saveBtn]) b.disabled = !design;
     }
