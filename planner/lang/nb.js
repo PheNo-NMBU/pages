@@ -2692,6 +2692,8 @@ addTexts({
   'Also where the gap is narrower': 'Også der mellomrommet er smalere',
   'Distance from the plots': 'Avstand fra rutene',
   'Most between two GCPs': 'Største avstand mellom to GCP-er',
+  'Ground control points, 50 × 50 cm': 'Bakkekontrollpunkter (GCP), 50 × 50 cm',
+  '{0} GCP{1}': '{0} GCP{1|s:-er|*:}',
   'Empty or 0: the corners only': 'Tomt eller 0: bare hjørnene',
   'Run-in before row 1': 'Innkjøring før rad 1',
   'Run-out after the last row': 'Utkjøring etter siste rad',

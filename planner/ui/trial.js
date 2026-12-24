@@ -8,7 +8,7 @@ import { timeStamp } from '../../mgis2x/exporter.js';
 import { normalizeTractors, tractorForm, tractorProblem } from '../tractors.js';
 import { TrialError, machineWidthMismatch, parseDesigns, serializeDesigns, valuesToText } from '../trial/design.js';
 import { designFromForm, formFromDesign } from '../trial/form.js';
-import { trialSummary, trialSvg } from '../trial/preview.js';
+import { trialGcps, trialSummary, trialSvg } from '../trial/preview.js';
 import { CORNERS, EDGES, alignToLine, alignToTwoLines, axesOf, corners, turnParallel, turnPoint } from '../trial/place.js';
 import { foundText, trialFromShapes } from '../trial/fromshapes.js';
 import { MAX_PLOTS, designProblems, effectivePattern, makeRecord, normalizeDesign, recordAtCorner, trialFromRecord } from '../trial/record.js';
@@ -288,6 +288,7 @@ export function setupTrials(app) {
       view.k = Math.min(40, Math.max(1, view.k));
       view.x = Math.min(w - w / view.k, Math.max(0, view.x)); view.y = Math.min(hh - hh / view.k, Math.max(0, view.y));
       $('svg', drawing)?.setAttribute('viewBox', `${view.x.toFixed(2)} ${view.y.toFixed(2)} ${(w / view.k).toFixed(2)} ${(hh / view.k).toFixed(2)}`);
+      drawing.style.setProperty('--tp-zoom', view.k);      // the ring around a GCP keeps its size; the square inside it grows
       preview.style.touchAction = view.k > 1 ? 'none' : 'pan-y';
       preview.classList.toggle('zoomed', view.k > 1);
       fitView.disabled = view.k === 1;
@@ -380,10 +381,11 @@ export function setupTrials(app) {
       if (built) {
         lastBuilt = built;
         redraw();
-        summary.textContent = trialSummary(built);
+        const nGcp = trialGcps(built).length;
+        summary.textContent = trialSummary(built) + (nGcp ? ' · ' + tx`${nGcp} GCP${nGcp === 1 ? '' : 's'}` : '');
         const maint = built.lineTypes.some((k) => k.startsWith('maintenance'));
-        legend.replaceChildren(...[['tp-plot' + (built.spray ? ' tp-spray' : ''), tx('Plots')], built.lines.length ? ['tp-guide', tx('Guidance lines')] : null, maint ? ['tp-maint', tx('Maintenance lines')] : null, built.points.length ? ['tp-point', tx('Lane points')] : null, ['tp-anchor', tx('Row 1, column 1')]]
-          .filter(Boolean).map(([cls, label]) => h('span', { class: 'tb-key' }, h('span', { html: `<svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true">${cls.startsWith('tp-plot') ? `<rect class="${cls}" x="2" y="1" width="18" height="12"/>` : cls === 'tp-point' ? '<circle class="tp-point" cx="11" cy="7" r="3.5"/>' : cls === 'tp-anchor' ? '<circle class="tp-anchor" cx="11" cy="7" r="5"/>' : `<line class="${cls}" x1="1" y1="7" x2="21" y2="7"/>`}</svg>` }), label)));
+        legend.replaceChildren(...[['tp-plot' + (built.spray ? ' tp-spray' : ''), tx('Plots')], built.lines.length ? ['tp-guide', tx('Guidance lines')] : null, maint ? ['tp-maint', tx('Maintenance lines')] : null, built.points.length ? ['tp-point', tx('Lane points')] : null, nGcp ? ['tp-gcp', tx('Ground control points, 50 × 50 cm')] : null, ['tp-anchor', tx('Row 1, column 1')]]
+          .filter(Boolean).map(([cls, label]) => h('span', { class: 'tb-key' }, h('span', { html: `<svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true">${cls.startsWith('tp-plot') ? `<rect class="${cls}" x="2" y="1" width="18" height="12"/>` : cls === 'tp-point' ? '<circle class="tp-point" cx="11" cy="7" r="3.5"/>' : cls === 'tp-gcp' ? '<g class="tp-gcp"><path class="tp-gcpwhite" d="M6 2H16V12H6Z"/><path class="tp-gcpdark" d="M6 2H11V7H6ZM11 7H16V12H11Z"/></g>' : cls === 'tp-anchor' ? '<circle class="tp-anchor" cx="11" cy="7" r="5"/>' : `<line class="${cls}" x1="1" y1="7" x2="21" y2="7"/>`}</svg>` }), label)));
       }
       for (const b of [placeBtn, saveBtn]) b.disabled = !design;
     }

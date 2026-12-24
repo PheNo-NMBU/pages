@@ -1,4 +1,5 @@
 """Trial builder: design, place, position, undo, history, final, bin, reload."""
+import base64
 import json
 import os
 import math
@@ -59,6 +60,24 @@ with server() as base, browser() as b:
         assert page.locator('#tb-preview .tp-maint').count() > 0
         assert 'Maintenance lines' in page.inner_text('#tb-legend')
 
+        # ground control points: shown in the drawing where they will lie, and they follow the design
+        assert page.locator('#tb-preview .tp-gcp').count() == 0
+        page.click('#tb-gcp')
+        page.wait_for_function("document.querySelectorAll('#tb-preview .tp-gcp').length === 4")
+        assert page.locator('#tb-legend .tp-gcp').count() == 1 and '4 GCP' in page.inner_text('#tb-summary')
+        page.fill('#tb-gcpSpacing', '15')
+        page.wait_for_function("document.querySelectorAll('#tb-preview .tp-gcp').length > 4")
+        page.locator('#tb-preview').scroll_into_view_if_needed()
+        shot(page, f'trial-builder-gcps-{device}')
+        page.evaluate("""() => { const d = document.querySelector('#tb-drawing'), r = document.querySelector('#tb-preview .tp-gcpring').getBoundingClientRect();
+            for (let i = 0; i < 6; i++) d.dispatchEvent(new WheelEvent('wheel', { deltaY: -350, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, bubbles: true, cancelable: true })); }""")
+        shot(page, f'trial-builder-gcp-close-{device}')
+        ring = page.evaluate("document.querySelector('#tb-preview .tp-gcpring').getBoundingClientRect().width")
+        assert 9 < ring < 16, ring      # the ring keeps its size on screen; the square grows with the drawing
+        page.click('#tb-zoom-fit')
+        page.click('#tb-gcp')
+        page.wait_for_function("document.querySelectorAll('#tb-preview .tp-gcp').length === 0")
+
         print('a wrong value is explained beside its field and nothing can be placed', flush=True) if TRACE else None
         # a wrong value is explained beside its field and nothing can be placed
         page.fill('#tb-cols', 'many')
@@ -116,6 +135,32 @@ with server() as base, browser() as b:
         ws = page.evaluate("planner.store.get().ws")
         assert ws['groups'][0]['fields'] == [fid] and ws['fields'][fid]['name'] == 'Oats 2027'
         assert [l['kind'] for l in ws['fields'][fid]['layers']] == ['plots', 'ab']
+        # the checkered squares of GCPs are painted on the map, and are in no layer: tried on a turned copy, then taken away
+        page.wait_for_timeout(300)
+        page.wait_for_function("!planner.mapview.map.getView().getAnimating()")      # the zoom to the new trial comes first
+        cpid = page.evaluate("""async (id) => {
+            const T = await import('./trials.js'), R = await import('./trial/record.js'), ws = planner.store.get().ws, f = ws.fields[id];
+            const made = T.newTrialField('Gcp trial', { design: { ...f.trial.design, gcp: { distance: 2, spacing: 15 } }, record: R.makeRecord({ zone: f.trial.record.zone, position: [f.trial.record.origin_e_mm / 1000 + 300, f.trial.record.origin_n_mm / 1000], angle: 25, ground: false }) });
+            planner.shapes()[made.field.id] = made.shapes;
+            planner.setWs({ ...ws, fields: { ...ws.fields, [made.field.id]: made.field }, groups: ws.groups.map((g, i) => (i ? g : { ...g, fields: [...g.fields, made.field.id] })) }, { style: true });
+            return made.field.id; }""", fid)
+        page.wait_for_function("id => planner.mapview.debug().vectors.some(v => v.key.startsWith(id))", arg=cpid)
+        got = page.evaluate("""(id) => new Promise((done) => {
+            const n = planner.store.get().ws.fields[id].layers.findIndex((l) => l.name.endsWith('_GCP')), map = planner.mapview.map;
+            const layer = map.getLayers().getArray().find((l) => l.get('ref')?.fieldId === id && l.get('ref').n === n), squares = layer.get('targets');
+            planner.mapview.renderAt({ center: layer.getSource().getFeatures()[0].getGeometry().getCoordinates(), ground: [2, 2], px: [400, 400] }).then((c) => {
+                // half a metre is 100 pixels here: look at the four quarters of the square, turned 25 degrees, and just outside it
+                const k = c.width / 400, x = c.getContext('2d'), at = (u, v) => { const t = 25 * Math.PI / 180; return [...x.getImageData(Math.round((200 + u * Math.cos(t) - v * Math.sin(t)) * k), Math.round((200 - u * Math.sin(t) - v * Math.cos(t)) * k), 1, 1).data.slice(0, 3)].reduce((a, b) => a + b) / 3; };
+                done({ squares: squares.length, features: layer.getSource().getFeatures().length, stored: planner.shapes()[id][n].features.length, kinds: [...new Set(layer.getSource().getFeatures().map((f) => f.getGeometry().getType()))],
+                    side: Math.hypot(squares[0][1][0] - squares[0][0][0], squares[0][1][1] - squares[0][0][1]), quarters: [at(-25, 25), at(25, 25), at(25, -25), at(-25, -25)], edge: [at(46, 46), at(-46, 46)], picture: c.toDataURL() });
+            }); })""", cpid)
+        with open(f'{SHOTS}/trial-gcp-on-map-{device}.png', 'wb') as out:
+            out.write(base64.b64decode(got.pop('picture').split(',')[1]))
+        q, edge = got['quarters'], got['edge']
+        assert q[0] < 60 and q[2] < 60 and q[1] > 235 and q[3] > 235 and edge[0] > 235 and edge[1] < 60, got
+        assert got['squares'] == got['features'] == got['stored'] > 4 and got['kinds'] == ['Point'] and abs(got['side'] - 0.5) < 0.001, got
+        page.evaluate("""(id) => { const ws = planner.store.get().ws, fields = { ...ws.fields }; delete fields[id]; delete planner.shapes()[id];
+            planner.setWs({ ...ws, fields, groups: ws.groups.map((g) => ({ ...g, fields: g.fields.filter((x) => x !== id) })) }, { style: true }); }""", cpid)
         r0 = record(page, fid)
         assert r0['method'] == 'trial/1' and r0['bearing_udeg'] == 90000000 and isinstance(r0['origin_e_mm'], int)
         stored = page.evaluate("""async () => { const db = await new Promise(r => { const q = indexedDB.open('pheno-planner'); q.onsuccess = () => r(q.result); });
