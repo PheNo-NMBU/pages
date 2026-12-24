@@ -7,6 +7,7 @@ import { $, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import * as G from '../geometry.js';
 import * as D from '../drawing.js';
+import { shapesText } from '../featedit.js';
 import { lengthText } from '../measure.js';
 
 /** @param app {{S, mapview, toast, ask, confirmSheet, tools, shapes, updateLayer, toZone, fromZone}} */
@@ -14,6 +15,8 @@ export function setupShapeTools(app) {
   const { mapview, toast, ask, tools } = app;
   const feats = (fieldId, n) => app.shapes()[fieldId]?.[n]?.features || [];
   const kindOf = (fieldId, n) => app.S().ws.fields[fieldId]?.layers[n]?.kind;
+  /** How the history names a change: 'Cut area 12 in "Buildings"'. */
+  const said = (fieldId, n, index, did) => `${did} ${shapesText(feats(fieldId, n), [index], kindOf(fieldId, n))} in "${app.S().ws.fields[fieldId].name}"`;
   const asMark = (kind, coords) => ({ kind: kind === 'plots' ? 'area' : 'line', coords });
 
   /** Copies of a line or an area moved sideways by a distance, as new shapes of the same layer. */
@@ -48,7 +51,7 @@ export function setupShapeTools(app) {
       if (r.problem) { $('#off-note').textContent = r.problem; return; }
       let list = feats(fieldId, n);
       const add = r.out.map((c) => { const f = D.newFeature(kind === 'plots' ? 'plots' : 'lines', app.fromZone(fieldId, c), D.nextLabel(kind === 'plots' ? 'plots' : 'lines', list), ft.attrs); list = [...list, f]; return f; });
-      if (app.updateLayer(fieldId, n, { features: list }) !== false) { sheet.close(); toast(`Added ${add.length} offset cop${add.length === 1 ? 'y' : 'ies'} to the layer.`); }
+      if (app.updateLayer(fieldId, n, { features: list }, said(fieldId, n, index, 'Made an offset copy of')) !== false) { sheet.close(); toast(`Added ${add.length} offset cop${add.length === 1 ? 'y' : 'ies'} to the layer.`); }
     } }, 'Add the copies') });
     dock(sheet);
     sheet.body.style.overflow = 'auto';
@@ -66,7 +69,7 @@ export function setupShapeTools(app) {
       const list = feats(fieldId, n), out = [...list], made = [];
       out[index] = { ...ft, coords: app.fromZone(fieldId, pieces[0]) };
       for (const p of pieces.slice(1)) { const f = { ...D.newFeature(kind === 'plots' ? 'plots' : 'lines', app.fromZone(fieldId, p), D.nextLabel(kind === 'plots' ? 'plots' : 'lines', [...out, ...made])), attrs: { ...(ft.attrs || {}) } }; made.push(f); }
-      if (app.updateLayer(fieldId, n, { features: [...out, ...made] }) !== false) toast(`Cut into ${pieces.length} pieces. The first keeps the name "${ft.label || 'as it was'}"; the others are new shapes with the same values.`);
+      if (app.updateLayer(fieldId, n, { features: [...out, ...made] }, said(fieldId, n, index, 'Cut')) !== false) toast(`Cut into ${pieces.length} pieces. The first keeps the name "${ft.label || 'as it was'}"; the others are new shapes with the same values.`);
     };
     if (kind === 'plots') {
       tools.show('Cut the area: tap two points on the cutting line. It runs on past both points.', [tools.snapButton()]);
@@ -98,7 +101,7 @@ export function setupShapeTools(app) {
       pick = options.find((o) => String(o.i) === k);
     } else if (!(await app.confirmSheet(`Join with "${pick.label}"?`, `The two become one ${area ? 'area' : 'line'} with the name and values of "${ft.label || 'this one'}".`, 'Join'))) return;
     const out = list.map((x, i) => (i === index ? { ...x, coords: app.fromZone(fieldId, pick.joined) } : x)).filter((_, i) => i !== pick.i);
-    if (app.updateLayer(fieldId, n, { features: out }) !== false) { mapview.setPicked(null); toast('Joined.'); }
+    if (app.updateLayer(fieldId, n, { features: out }, said(fieldId, n, index, 'Joined a neighbour to')) !== false) { mapview.setPicked(null); toast('Joined.'); }
   }
 
   return { offsetSheet, split, merge };

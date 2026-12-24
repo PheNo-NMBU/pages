@@ -9,6 +9,7 @@ import { h } from '../../mgis2x/ui/dom.js';
 import { chooseFrom, openSheet } from '../../mgis2x/ui/sheet.js';
 import * as A from '../attrs.js';
 import * as R from '../rules.js';
+import { shapesText } from '../featedit.js';
 import * as U from '../measure.js';
 import { epsgInfo } from '../../mgis2x/utm.js';
 import { transformer } from '../crs.js';
@@ -87,6 +88,8 @@ export function setupTable(app) {
       fe.touched();
       for (const tr of wrap.querySelectorAll('tr[data-row]')) tr.classList.toggle('marked', Number(tr.dataset.row) === i);
     };
+    const colText = (col) => (col === A.LABEL ? 'the label' : col), inHere = () => ` in "${now().f.name}"`;
+    const setText = (feats, rows, col) => `Set ${colText(col)} of ${shapesText(feats, rows, now().l.kind)}${inHere()}`;
     const save = (features, columns, what) => { const { l } = now(); return app.updateLayer(fieldId, n, { features, columns: columns || l.columns }, what); };
 
     async function edit(td, i, col) {
@@ -101,7 +104,7 @@ export function setupTable(app) {
       const end = (keep) => {
         if (done) return; done = true;
         const v = input.value;
-        if (keep && v !== old) { save(A.setCells(now().feats, [i], col, v), cols); draw(); } else td.textContent = old;
+        if (keep && v !== old) { save(A.setCells(now().feats, [i], col, v), cols, setText(now().feats, [i], col)); draw(); } else td.textContent = old;
       };
       input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); end(true); } else if (e.key === 'Escape') { e.preventDefault(); end(false); } e.stopPropagation(); };
       input.onblur = () => end(true);
@@ -114,7 +117,7 @@ export function setupTable(app) {
       const name = await nameSheet('Name of the new column', '', 'Add');
       if (!name) return;
       const { feats, cols } = now();
-      try { save(feats, A.addColumn(cols, name)); draw(); wrap.scrollLeft = wrap.scrollWidth; } catch (e) { toast(e.message, 'bad'); }
+      try { save(feats, A.addColumn(cols, name), `Added the column ${name.trim()}${inHere()}`); draw(); wrap.scrollLeft = wrap.scrollWidth; } catch (e) { toast(e.message, 'bad'); }
     }
 
     async function columnMenu(col) {
@@ -132,11 +135,11 @@ export function setupTable(app) {
       if (key === 'rename') {
         const to = await nameSheet(`Rename column ${col}`, col);
         if (!to) return;
-        try { const r = A.renameColumn(cols, feats, col, to); save(r.features, r.columns); if (st.colorBy === `attr:${col}` || st.label === `attr:${col}`) app.setLayerStyle(fieldId, { ...(st.colorBy === `attr:${col}` ? { colorBy: `attr:${to.trim()}` } : {}), ...(st.label === `attr:${col}` ? { label: `attr:${to.trim()}` } : {}) }); draw(); } catch (e) { toast(e.message, 'bad'); }
+        try { const r = A.renameColumn(cols, feats, col, to); save(r.features, r.columns, `Renamed the column ${col} to ${to.trim()}${inHere()}`); if (st.colorBy === `attr:${col}` || st.label === `attr:${col}`) app.setLayerStyle(fieldId, { ...(st.colorBy === `attr:${col}` ? { colorBy: `attr:${to.trim()}` } : {}), ...(st.label === `attr:${col}` ? { label: `attr:${to.trim()}` } : {}) }); draw(); } catch (e) { toast(e.message, 'bad'); }
       } else if (key === 'fill') {
         const rows = A.filterRows(feats, cols, filter), v = await nameSheet(`Value of ${col} in ${rows.length} row${rows.length === 1 ? '' : 's'}`, '', 'Set', true);
         if (v === null) return;
-        save(A.setCells(feats, rows, col, v), cols); draw();
+        save(A.setCells(feats, rows, col, v), cols, setText(feats, rows, col)); draw();
       } else if (key === 'label') { app.setLayerStyle(fieldId, { label: st.label === src(col) ? '' : src(col) }); draw(); }
       else if (key === 'colour') { app.setLayerStyle(fieldId, { colorBy: st.colorBy === `attr:${col}` ? '' : `attr:${col}` }); draw(); }
       else if (key === 'values') {
@@ -145,7 +148,7 @@ export function setupTable(app) {
         if (pick) { const want = pick.slice(2); ticked.clear(); feats.forEach((ft, i) => { if (A.cellText(ft, col) === want) ticked.add(i); }); draw(); }
       } else if (key === 'remove') {
         if (!(await confirmSheet(`Remove column ${col}?`, `Its values in ${feats.length} row${feats.length === 1 ? '' : 's'} are removed too.`, 'Remove'))) return;
-        const r = A.removeColumn(cols, feats, col); save(r.features, r.columns);
+        const r = A.removeColumn(cols, feats, col); save(r.features, r.columns, `Removed the column ${col}${inHere()}`);
         if (st.colorBy === `attr:${col}` || st.label === `attr:${col}`) app.setLayerStyle(fieldId, { ...(st.colorBy === `attr:${col}` ? { colorBy: '' } : {}), ...(st.label === `attr:${col}` ? { label: '' } : {}) });
         draw();
       }
@@ -213,7 +216,7 @@ export function setupTable(app) {
       if (!col) return;
       const v = await nameSheet(`Value of ${col} in ${ticked.size} row${ticked.size === 1 ? '' : 's'}`, '', 'Set', true);
       if (v === null) return;
-      save(A.setCells(feats, [...ticked], col, v), cols); draw();
+      save(A.setCells(feats, [...ticked], col, v), cols, setText(feats, ticked, col)); draw();
     }
 
     async function moveTicked(copy) {

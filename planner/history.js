@@ -109,6 +109,14 @@ export function copyAgainstMaster(copy, master) {
 }
 
 /**
+ * The lines of a change that was named by what made it ("Deleted 3 lines from ..."): the name takes the place of the
+ * plain "Changed ..." lines, and what else changed with it (a layer that was made) stays beside it.
+ */
+export function namedChange(lines, what) {
+  return what ? [what, ...lines.filter((l) => !l.startsWith('Changed "'))] : lines;
+}
+
+/**
  * The workspace with these lines written down.
  * @param who the name of the person, or '' @param when Date
  */

@@ -64,6 +64,9 @@ test('words for counts and distances', () => {
   assert.equal(F.countText(1, 'plots'), '1 area');
   assert.equal(F.countText(3, 'ab'), '3 lines');
   assert.equal(F.countText(2, 'points'), '2 points');
+  assert.equal(F.shapesText([{ label: 'x' }, { label: '107' }], [1], 'plots'), 'area 107');
+  assert.equal(F.shapesText([{ label: '' }], [0], 'lines'), '1 line');
+  assert.equal(F.shapesText([{ label: 'a' }, { label: 'b' }], new Set([0, 1]), 'plots'), '2 areas');
   assert.equal(F.moveText(3, 4), '5.00 m');
   assert.equal(F.moveText(300, 400), '500 m');
   assert.equal(F.moveText(1, 1, false), '', 'a map in degrees gives no metres');
