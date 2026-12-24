@@ -1,6 +1,8 @@
 // The table of a layer: one row per shape, its label and its columns. Pure: every change gives a
 // new list of features and a new list of columns; the caller stores them.
 
+import { tx } from '../mgis2x/i18n.js';
+
 export class TableError extends Error {}
 export const LABEL = '(label)';      // the name shown on the map; a column in the table, not in `attrs`
 
@@ -33,9 +35,9 @@ export function setCells(features, rows, column, value) {
 
 function checkNew(columns, name) {
   const n = clean(name);
-  if (!n) throw new TableError('A column needs a name.');
-  if (n === LABEL || n.toLowerCase() === 'label') throw new TableError('"label" is the name shown on the map; it is always there.');
-  if (columns.some((c) => c.toLowerCase() === n.toLowerCase())) throw new TableError(`There is already a column "${n}".`);
+  if (!n) throw new TableError(tx('A column needs a name.'));
+  if (n === LABEL || n.toLowerCase() === 'label') throw new TableError(tx('"label" is the name shown on the map; it is always there.'));
+  if (columns.some((c) => c.toLowerCase() === n.toLowerCase())) throw new TableError(tx`There is already a column "${n}".`);
   return n;
 }
 
@@ -44,7 +46,7 @@ export function addColumn(columns, name) { return [...columns, checkNew(columns,
 
 /** @returns {{columns: string[], features: object[]}} */
 export function renameColumn(columns, features, from, to) {
-  if (!columns.includes(from)) throw new TableError(`There is no column "${from}".`);
+  if (!columns.includes(from)) throw new TableError(tx`There is no column "${from}".`);
   if (clean(to) === from) return { columns, features };
   const n = checkNew(columns.filter((c) => c !== from), to);
   return { columns: columns.map((c) => (c === from ? n : c)), features: features.map((f) => {

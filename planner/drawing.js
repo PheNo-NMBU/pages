@@ -1,10 +1,12 @@
 // Shapes drawn by hand on the map: which layers they may go to, what a finished shape needs, and what ends the adding.
 // Pure: no DOM, no map.
 
+import { tx } from '../mgis2x/i18n.js';
+
 export const DRAW_KINDS = [
-  { key: 'plots', label: 'Area', noun: 'area', sub: 'A shape with corners: a field edge, a building, a wet spot', need: 3 },
-  { key: 'lines', label: 'Line', noun: 'line', sub: 'A path, a pipe, a fence; as many bends as you like', need: 2 },
-  { key: 'points', label: 'Point', noun: 'point', sub: 'A sensor, a well, a gate', need: 1 },
+  { key: 'plots', label: tx('Area'), noun: 'area', sub: tx('A shape with corners: a field edge, a building, a wet spot'), need: 3 },
+  { key: 'lines', label: tx('Line'), noun: 'line', sub: tx('A path, a pipe, a fence; as many bends as you like'), need: 2 },
+  { key: 'points', label: 'Point', noun: 'point', sub: tx('A sensor, a well, a gate'), need: 1 },
 ];
 export const DRAWN_SOURCE = 'drawn here';
 export const kindOf = (key) => DRAW_KINDS.find((k) => k.key === key) || DRAW_KINDS[0];
@@ -25,8 +27,8 @@ export function cleanCoords(kind, coords) {
 /** '' when the shape can be kept, else what is wrong with it. */
 export function shapeProblem(kind, coords) {
   const c = cleanCoords(kind, coords), k = kindOf(kind);
-  if (c.length < k.need) return kind === 'plots' ? 'An area needs at least three corners.' : kind === 'lines' ? 'A line needs at least two points.' : 'Tap the map to set the point.';
-  if (kind === 'plots' && Math.abs(ringArea(c)) < 1e-6) return 'These corners lie on one line, so the area is empty.';
+  if (c.length < k.need) return kind === 'plots' ? tx('An area needs at least three corners.') : kind === 'lines' ? tx('A line needs at least two points.') : tx('Tap the map to set the point.');
+  if (kind === 'plots' && Math.abs(ringArea(c)) < 1e-6) return tx('These corners lie on one line, so the area is empty.');
   return '';
 }
 
@@ -44,7 +46,7 @@ export function pathLength(c, closed = false) {
 /** What a shape measures, as text: '1 250 m², 150 m around' or '84.2 m'. Coordinates in metres. */
 export function measureText(kind, coords) {
   const c = cleanCoords(kind, coords), n = (v) => (v >= 100 ? Math.round(v).toLocaleString('en').replace(/,/g, ' ') : v.toFixed(1));
-  if (kind === 'plots' && c.length >= 3) return `${n(Math.abs(ringArea(c)))} m², ${n(pathLength(c, true))} m around`;
+  if (kind === 'plots' && c.length >= 3) return tx`${n(Math.abs(ringArea(c)))} m², ${n(pathLength(c, true))} m around`;
   if (kind === 'lines' && c.length >= 2) return `${n(pathLength(c))} m`;
   return '';
 }

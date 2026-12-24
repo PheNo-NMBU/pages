@@ -8,6 +8,8 @@
 // the passphrase can find the key in the browser's network tools. Limit each key at its source where the source
 // allows it (Mapbox URL restrictions, MapTiler allowed origins, Esri referrers).
 
+import { tx } from '../mgis2x/i18n.js';
+
 export const SEALED_VERSION = 1;
 export const ITERATIONS = 310000;
 export const MIN_PASSPHRASE = 10;
@@ -20,8 +22,8 @@ const subtle = () => globalThis.crypto?.subtle;
 /** What is wrong with a new passphrase, in words; '' when it can be used. */
 export function passphraseProblem(pass, again) {
   const p = String(pass || '');
-  if (p.length < MIN_PASSPHRASE) return `The passphrase needs at least ${MIN_PASSPHRASE} characters. A few words in a row are easy to remember.`;
-  if (again !== undefined && p !== again) return 'The two passphrases are not the same.';
+  if (p.length < MIN_PASSPHRASE) return tx`The passphrase needs at least ${MIN_PASSPHRASE} characters. A few words in a row are easy to remember.`;
+  if (again !== undefined && p !== again) return tx('The two passphrases are not the same.');
   return '';
 }
 

@@ -5,6 +5,7 @@
 //   {type: 'halfband', req, id, n, width, y, h}   rows y .. y+h across the whole picture, at half size
 // Messages out: {req, bitmap|null} or {req, rgba} or {req, error, known}.
 
+import { tx } from '../mgis2x/i18n.js';
 import { TiffError, openTiff } from './tiff.js';
 import { createBlockReader, decodeJpeg, fileReader, halfBand } from './blocks.js';
 import { TILE } from './pyramid.js';
@@ -37,9 +38,9 @@ self.onmessage = async (e) => {
   if (m.type === 'close') { files.delete(m.id); return; }
   try {
     const src = files.get(m.id);
-    if (!src) throw new Error('The image is not open.');
+    if (!src) throw new Error(tx('The image is not open.'));
     const reader = (await src).readers[m.n];
-    if (!reader) throw new Error('The image has no such level.');
+    if (!reader) throw new Error(tx('The image has no such level.'));
     reader.used = ++clock;
     if (m.type === 'halfband') {
       const rgba = await halfBand(reader.r, m.width, m.y, m.h);

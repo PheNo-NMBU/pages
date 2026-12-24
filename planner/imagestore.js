@@ -3,6 +3,7 @@
 // user's own file (or an exact copy of it), never from a reduced copy. Original files are only read.
 
 import { dbAll, dbDelete, dbGet, dbPut } from './db.js';
+import { shownText } from '../mgis2x/i18n.js';
 import { levelScales } from './pyramid.js';
 
 const STORE_DIR = 'planner-images';
@@ -111,7 +112,7 @@ function tileWorkers() {
         const p = waiting.get(e.data.req);
         waiting.delete(e.data.req);
         if (!p) return;
-        if (e.data.error) p.reject(new Error(e.data.error)); else p.resolve(e.data.bitmap);
+        if (e.data.error) p.reject(new Error(shownText(e.data.error))); else p.resolve(e.data.bitmap);
       };
       return w;
     });
@@ -242,7 +243,7 @@ function job(message, cb) {
       else if (m.type === 'progress') cb.onProgress?.(m);
       else if (m.type === 'done') { worker.terminate(); resolve(m); }
       else if (m.type === 'cancelled') { worker.terminate(); const err = new Error('Cancelled'); err.name = 'Cancelled'; reject(err); }
-      else if (m.type === 'error') { worker.terminate(); const err = new Error(m.message); err.known = m.known; reject(err); }
+      else if (m.type === 'error') { worker.terminate(); const err = new Error(shownText(m.message)); err.known = m.known; reject(err); }
     };
     worker.onerror = (e) => { worker.terminate(); reject(new Error(e.message || 'The background work stopped.')); };
   });

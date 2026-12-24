@@ -1,5 +1,7 @@
 // Help inside the app, the part without a screen: finding a topic of the guide, and the steps of the tour. Pure.
 
+import { tx } from '../mgis2x/i18n.js';
+
 /**
  * The topics that hold every word of the query, those with a word in the title first.
  * @param {{id: string, title: string, text: string}[]} topics
@@ -22,14 +24,14 @@ export function matchTopics(topics, query) {
  * `guide` is the section of guide.html that says more.
  */
 export const TOUR_STEPS = [
-  { key: 'welcome', targets: [], title: 'A one-minute tour',
-    text: 'Three steps: design a trial, place it on the map, save files for the machine. The tour uses an invented sample, which is added to the map now if it is not there.', guide: 'words' },
-  { key: 'trial', targets: ['#inspector:not([hidden])', '#map'], title: 'The selected trial',
-    text: 'Tap a shape on the map and this bar shows what it is and its main work. For a trial: Move (drag it, turn it, or type the place), Design, Labels and Export. The ⋯ button has everything else.', guide: 'place' },
-  { key: 'add', targets: ['#btn-add'], title: 'Everything comes in here',
-    text: 'Add opens a MiniGIS project or other layers, starts a new trial, and takes drone pictures.', guide: 'start' },
-  { key: 'list', targets: ['#panel .ptabs', '#btn-layers'], title: 'Layers, images and the map',
-    text: 'A season holds everything for one year: each row has a switch and ⋯ for its menu. The Images tab lists your orthomosaics; the Map tab holds the background and the coordinate system. On a phone this is behind the Layers button.', guide: 'start' },
-  { key: 'help', targets: ['#btn-help', '#btn-more'], title: 'Help is always here',
-    text: 'Help opens the guide inside the app, with a search box, this tour and what is new. Remove the sample from its season\'s menu when you are done.', guide: '' },
+  { key: 'welcome', targets: [], title: tx('A one-minute tour'),
+    text: tx('Three steps: design a trial, place it on the map, save files for the machine. The tour uses an invented sample, which is added to the map now if it is not there.'), guide: 'words' },
+  { key: 'trial', targets: ['#inspector:not([hidden])', '#map'], title: tx('The selected trial'),
+    text: tx('Tap a shape on the map and this bar shows what it is and its main work. For a trial: Move (drag it, turn it, or type the place), Design, Labels and Export. The ⋯ button has everything else.'), guide: 'place' },
+  { key: 'add', targets: ['#btn-add'], title: tx('Everything comes in here'),
+    text: tx('Add opens a MiniGIS project or other layers, starts a new trial, and takes drone pictures.'), guide: 'start' },
+  { key: 'list', targets: ['#panel .ptabs', '#btn-layers'], title: tx('Layers, images and the map'),
+    text: tx('A season holds everything for one year: each row has a switch and ⋯ for its menu. The Images tab lists your orthomosaics; the Map tab holds the background and the coordinate system. On a phone this is behind the Layers button.'), guide: 'start' },
+  { key: 'help', targets: ['#btn-help', '#btn-more'], title: tx('Help is always here'),
+    text: tx('Help opens the guide inside the app, with a search box, this tour and what is new. Remove the sample from its season\'s menu when you are done.'), guide: '' },
 ];

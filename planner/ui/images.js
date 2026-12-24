@@ -2,6 +2,7 @@
 // An image is shown from the user's own file at full resolution; only small levels for looking
 // from far away are made and kept here, and only when the file does not carry them.
 
+import { tx, shownText, locale } from '../../mgis2x/i18n.js';
 import { $, esc, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import { loadPref, savePref } from '../../mgis2x/ui/store.js';
@@ -19,9 +20,9 @@ import { bareImage, canRemember, contentPrint, copyImage, findSource, fingerprin
 
 const BYTES_PER_PIXEL = 0.5;      // measured size of a kept small level, per pixel of it
 const SORTS = [
-  { key: 'name', label: 'Name, A to Z' }, { key: 'name-desc', label: 'Name, Z to A' },
-  { key: 'date', label: 'Date in the name, newest on top' },
-  { key: 'new', label: 'Added last, first' }, { key: 'old', label: 'Added first, first' },
+  { key: 'name', label: tx('Name, A to Z') }, { key: 'name-desc', label: tx('Name, Z to A') },
+  { key: 'date', label: tx('Date in the name, newest on top') },
+  { key: 'new', label: tx('Added last, first') }, { key: 'old', label: tx('Added first, first') },
 ];
 const GRIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></g></svg>';
 export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw, shiftImage, unshiftImage }) {
@@ -70,7 +71,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     let handles;
     try {
       handles = await window.showOpenFilePicker({ multiple: !forId, id: 'planner-images',
-        types: [{ description: 'Orthomosaics (GeoTIFF)', accept: { 'image/tiff': ['.tif', '.tiff'] } }] });
+        types: [{ description: tx('Orthomosaics (GeoTIFF)'), accept: { 'image/tiff': ['.tif', '.tiff'] } }] });
     } catch (ex) {
       if (ex.name === 'AbortError') return;
       pendingId = forId; $('#file-images').click();       // the chooser is not allowed here: the plain one works everywhere
@@ -91,13 +92,13 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       // removed from this computer on purpose: a workspace or the sync folder does not bring it back; adding it by hand does
       if (!quiet && !forId) undismiss(e.file);
       else if (isDismissed(e.file)) { onEach(e.file.name); continue; }
-      const note = quiet ? () => {} : (t) => toast(n > 1 ? `${i + 1} of ${n}: ${t}` : t, '', false, 'ortho-add');
+      const note = quiet ? () => {} : (t) => toast(n > 1 ? tx`${i + 1} of ${n}: ${t}` : t, '', false, 'ortho-add');
       try { const id = await addOne(e.file, await e.handle || null, forId, note, e.where || '', auto); if (id && !auto && find(id)?.pending) bare.push(id); } catch (ex) { toast(`${e.file.name}: ${ex.message}`, 'bad'); }
       onEach(e.file.name);
     }
     if (bare.length) {
       const one = bare.length === 1;
-      toast(`${one ? find(bare[0]).name : `${bare.length} orthomosaics`} ${one ? 'is' : 'are'} not cloud optimized (no small levels for zooming out). ${one ? 'It is' : 'They are'} shown straight from the file when you zoom in. To zoom out over ${one ? 'it' : 'them'}, use Make small levels in My images: that runs in the background. Saving ${one ? 'it' : 'them'} as a Cloud Optimized GeoTIFF makes this unnecessary.`, 'warn', true, 'ortho-bare');
+      toast(tx`${one ? find(bare[0]).name : tx`${bare.length} orthomosaics`} ${one ? 'is' : 'are'} not cloud optimized (no small levels for zooming out). ${one ? 'It is' : 'They are'} shown straight from the file when you zoom in. To zoom out over ${one ? 'it' : 'them'}, use Make small levels in My images: that runs in the background. Saving ${one ? 'it' : 'them'} as a Cloud Optimized GeoTIFF makes this unnecessary.`, 'warn', true, 'ortho-bare');
     }
   }
   // ---- pictures removed from this computer only: name and size, kept in this browser ----
@@ -143,7 +144,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     return addFiles(forId ? files.slice(0, 1) : files, forId);
   }
 
-  const laterHint = (handle) => (handle ? '' : ' The next time you open this page, choose the file again, or use "Keep a copy in this browser" in its menu.');
+  const laterHint = (handle) => (handle ? '' : tx(' The next time you open this page, choose the file again, or use "Keep a copy in this browser" in its menu.'));
 
   /** @returns the id of the picture on the map, or nothing when it was not added */
   async function addOne(file, handle, forId, note = toast, where = '', auto = true) {
@@ -151,7 +152,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     const print = await contentPrint(file);
     // the date of a file changes when it is synced or copied: the same name, size and content is the same picture
     if (forId && id !== forId) {
-      if (!(await sameFile(find(forId), file, print))) { toast(`${file.name} is not the file this entry was made from (name, size or content differ).`, 'bad'); return; }
+      if (!(await sameFile(find(forId), file, print))) { toast(tx`${file.name} is not the file this entry was made from (name, size or content differ).`, 'bad'); return; }
       id = forId;
     } else if (!find(id)) {
       // the full file of a light picture takes its place, with its season, order and opacity
@@ -168,12 +169,12 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     if (known && kept === 2) {
       await show(id, file);
       await setImage(id, { visible: true, status: 'ready', old: false, light: false, lastModified: file.lastModified, print, ...(handle ? { handle } : {}), ...(where ? { where } : {}) });
-      note(`${file.name} is ${known.light ? 'now shown at full quality' : 'known: shown at once'}.`);
+      note(tx`${file.name} is ${known.light ? tx('now shown at full quality') : 'known: shown at once'}.`);
       if (known.pending && auto) makeLevels(id);
       setTimeout(() => mapview.fit(mapview.imageExtent(id)), 60);
       return id;
     }
-    const tiff = await openTiff(fileReader(file), file.size, { decodeJpeg: async () => new Uint8ClampedArray(0) }).catch((ex) => { throw ex instanceof TiffError ? ex : new Error(`could not be read (${ex.message})`); });
+    const tiff = await openTiff(fileReader(file), file.size, { decodeJpeg: async () => new Uint8ClampedArray(0) }).catch((ex) => { throw ex instanceof TiffError ? ex : new Error(tx`could not be read (${ex.message})`); });
     if (tiff.geo.problem) throw new Error(tiff.geo.problem);
     const epsg = known?.geo?.epsg || await supportedEpsg(tiff.geo.epsg, file.name);
     if (!epsg) return;
@@ -203,14 +204,14 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       const meta = await importLevels(id, carried, (m) => m.width === tiff.width && m.height === tiff.height && m.levels.length === plan.length);
       if (meta) {
         await finish({ width: tiff.width, height: tiff.height, geo: tiff.geo, bytes: meta.bytes || 0, inFile: plan.filter((L) => L.from === 'file').length - 1, made: toMake.length, ms: 0, notes: tiff.notes });
-        note(`${file.name} is on the map: its small levels came along from the other computer, so nothing was made again.${laterHint(handle)}`);
+        note(tx`${file.name} is on the map: its small levels came along from the other computer, so nothing was made again.${laterHint(handle)}`);
         return id;
       }
     }
     if (!toMake.length) {       // the file carries its own small levels: nothing to make, nothing to wait for
       const done = await prepareImage(file, id).promise;
       await finish(done);
-      note(`${file.name} is on the map at full resolution, read straight from your file.${laterHint(handle)}`);
+      note(tx`${file.name} is on the map at full resolution, read straight from your file.${laterHint(handle)}`);
       return id;
     }
     // not cloud optimized: on the map at once, read from the file when zoomed in; the small levels for zooming out are made
@@ -218,7 +219,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     await finish(await bareImage(file, id).promise);
     if (auto) {
       makeLevels(id, { quietStart: true });
-      note(`${file.name} is on the map: zoom in to see it at full resolution. It is not cloud optimized, so small levels for zooming out are being made in the background; you can keep working.${laterHint(handle)}`);
+      note(tx`${file.name} is on the map: zoom in to see it at full resolution. It is not cloud optimized, so small levels for zooming out are being made in the background; you can keep working.${laterHint(handle)}`);
     }
     return id;
   }
@@ -238,7 +239,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     if (!needsLevels(r) || levelJobs.has(id)) return levelJobs.has(id);
     const need = (r.pending ? planLevels({ width: r.width, height: r.height, overviews: [] }).slice(1).reduce((a, L) => a + L.w * L.h, 0) / 4 ** (r.inFile || 0) : 0) * BYTES_PER_PIXEL;
     const space = await storageEstimate(), free = space.quota ? space.quota - space.used : Infinity;
-    if (need > free) { toast(`${r.name}: not enough space in this browser for its small levels (about ${fmtBytes(need)}, ${fmtBytes(free)} free). It stays shown from the file when zoomed in.`, 'warn', true); return false; }
+    if (need > free) { toast(tx`${r.name}: not enough space in this browser for its small levels (about ${fmtBytes(need)}, ${fmtBytes(free)} free). It stays shown from the file when zoomed in.`, 'warn', true); return false; }
     keepStorage();
     levelJobs.set(id, { job: null, done: 0, queued: true });
     levelQueue.push(id);
@@ -258,7 +259,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   /** The words on a picture's row only, without drawing the whole list again. */
   function showProgress(id) {
     const el = document.querySelector(`[data-image="${CSS.escape(id)}"] .ilevels`);
-    if (el) el.textContent = `Making small levels in the background: ${levelState(id)}`;
+    if (el) el.textContent = tx`Making small levels in the background: ${levelState(id)}`;
   }
 
   let levelRunning = false;
@@ -284,12 +285,12 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
           if (!r) continue;          // removed meanwhile
           await patch(id, { pending: null, made: done.made, bytes: done.bytes, ms: done.ms, inFile: done.inFile });
           if (files.get(id) === file) { await show(id, file); refresh(); }      // the map now uses the small levels too
-          toast(`${r.name}: small levels made in ${fmtTime(Date.now() - t0)} (${fmtBytes(done.bytes)}). It now shows when zoomed out as well.`, '', false, 'ortho-levels');
+          toast(tx`${r.name}: small levels made in ${fmtTime(Date.now() - t0)} (${fmtBytes(done.bytes)}). It now shows when zoomed out as well.`, '', false, 'ortho-levels');
         } catch (ex) {
           levelJobs.delete(id);
           refresh();
           const r = find(id);
-          if (ex.name !== 'Cancelled' && r) toast(`${r.name}: the small levels could not be made (${ex.message}). It stays shown from the file when zoomed in.`, 'warn', true);
+          if (ex.name !== 'Cancelled' && r) toast(tx`${r.name}: the small levels could not be made (${ex.message}). It stays shown from the file when zoomed in.`, 'warn', true);
         }
       }
     } finally { levelRunning = false; }
@@ -318,9 +319,9 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   async function allow(id) {
     const r = find(id), src = await unlockSource(r);
     if (src?.file) { await show(id, src.file); await setImage(id, { status: 'ready' }); return; }
-    if (src?.locked) { toast(`${r.name}: the browser did not give leave to read the file.`, 'warn'); return; }
+    if (src?.locked) { toast(tx`${r.name}: the browser did not give leave to read the file.`, 'warn'); return; }
     await setImage(id, { status: 'missing' });
-    toast(`${r.name} is no longer where it was, or was changed. Choose the file.`, 'warn');
+    toast(tx`${r.name} is no longer where it was, or was changed. Choose the file.`, 'warn');
   }
 
   /** The map could not read from the file any more (moved, renamed, changed, or the disk is gone). */
@@ -329,7 +330,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     if (!r || r.status !== 'ready') return;
     hide(id);
     setImage(id, { status: 'missing' });
-    toast(`${r.name} can no longer be read: was the file moved or changed, or its disk taken out? Choose the file again.`, 'warn', true);
+    toast(tx`${r.name} can no longer be read: was the file moved or changed, or its disk taken out? Choose the file again.`, 'warn', true);
   }
 
   // ---- the list ------------------------------------------------------------------------------------------------
@@ -397,20 +398,20 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     const ready = r.status === 'ready', facts = O.nameFacts(r.name);
     const mix = ws.zone && datumOf(r.geo.epsg) && datumOf(ws.zone) && datumOf(r.geo.epsg) !== datumOf(ws.zone);
     let out = `<div class="pimg${grouped ? ' ingroup' : ''}" data-image="${esc(r.id)}"><div class="prow">
-        ${n > 1 && !grouped ? `<button class="draghandle" data-act="i-drag" data-id="${esc(r.id)}" data-own-touch aria-label="Move ${esc(r.name)}: drag, or press the up or down arrow key" title="Drag to change the order">${GRIP}</button>` : ''}
-        ${sw(r.visible !== false && ready, 'i-toggle', r.id, `Show ${r.name}`, ready ? '' : 'disabled')}
-        <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="Zoom to this image"><span><div class="pname inames"><span class="pn" title="${esc(r.name)}">${esc(r.name)}</span><span class="itags">${r.shift ? itag('moved', 'move', 'Moved into place by hand; the file is unchanged') : ''}${r.preview ? itag('preview', 'toggle', 'Preview: a light picture from a backup; the full file is not on this device') : ''}${r.light ? itag('light', 'feather', 'Light: half resolution and less, from the prepared levels; the full file is not opened on this computer') : ''}${folderTag(r)}${r.pending && !r.preview && !r.light ? itag('notcog', 'layers', 'Not cloud optimized: no small levels for zooming out yet. Shown from the file when zoomed in') : ''}${r.status === 'missing' || r.status === 'locked' ? itag('missing', 'missing', 'Not available: the file is not here') : ''}</span></div>
+        ${n > 1 && !grouped ? `<button class="draghandle" data-act="i-drag" data-id="${esc(r.id)}" data-own-touch aria-label="${tx`Move ${esc(r.name)}: drag, or press the up or down arrow key`}" title="${tx`Drag to change the order`}">${GRIP}</button>` : ''}
+        ${sw(r.visible !== false && ready, 'i-toggle', r.id, tx`Show ${r.name}`, ready ? '' : 'disabled')}
+        <button class="grow" data-act="i-zoom" data-id="${esc(r.id)}" title="${tx`Zoom to this image`}"><span><div class="pname inames"><span class="pn" title="${esc(r.name)}">${esc(r.name)}</span><span class="itags">${r.shift ? itag('moved', 'move', tx('Moved into place by hand; the file is unchanged')) : ''}${r.preview ? itag('preview', 'toggle', tx('Preview: a light picture from a backup; the full file is not on this device')) : ''}${r.light ? itag('light', 'feather', tx('Light: half resolution and less, from the prepared levels; the full file is not opened on this computer')) : ''}${folderTag(r)}${r.pending && !r.preview && !r.light ? itag('notcog', 'layers', tx('Not cloud optimized: no small levels for zooming out yet. Shown from the file when zoomed in')) : ''}${r.status === 'missing' || r.status === 'locked' ? itag('missing', 'missing', tx('Not available: the file is not here')) : ''}</span></div>
           ${s.imagesCompact ? '' : `<div class="psub">${facts ? `${esc(facts)} · ` : ''}${fmtInt(r.width)} × ${fmtInt(r.height)} · ${esc(zoneName(r.geo.epsg))}</div>`}
-          ${r.status === 'missing' ? '<div class="pwarn">Choose the file again to show it.</div>' : ''}
-          ${ready && r.pending && !r.preview && !r.light ? `<div class="pnote ilevels">${levelJobs.has(r.id) ? `Making small levels in the background: ${levelState(r.id)}` : 'Not cloud optimized: zoom in to see it. Make small levels to see it from further out.'}</div>` : ''}
-          ${r.status === 'locked' ? '<div class="pwarn">The browser asks before it reads the file again.</div>' : ''}
-          ${r.old && ready ? '<div class="pwarn">An older, reduced copy is shown. Choose the file once to see it at full resolution.</div>' : ''}
-          ${mix ? `<div class="pwarn">${datumOf(r.geo.epsg)} image on an ${datumOf(ws.zone)} map: it may sit up to about 0.8 m off.</div>` : ''}</span></button>
-        <button class="iconbtn" data-act="i-menu" data-id="${esc(r.id)}" aria-label="More for ${esc(r.name)}">⋯</button></div>`;
-    if (r.status === 'missing' || (r.old && ready)) out += `<div class="pact"><button class="btn small" data-act="i-file" data-id="${esc(r.id)}">Choose the file</button></div>`;
-    if (r.status === 'locked') out += `<div class="pact"><button class="btn small" data-act="i-allow" data-id="${esc(r.id)}">Allow</button></div>`;
-    if (needsLevels(r)) out += `<div class="pact">${levelJobs.has(r.id) ? `<button class="btn small" data-act="i-levels-stop" data-id="${esc(r.id)}">Stop</button>` : `<button class="btn small" data-act="i-levels" data-id="${esc(r.id)}" title="Made in the background; the picture stays on the map and you can keep working">Make small levels</button>`}</div>`;
-    if (ready && !s.imagesCompact) out += `<div class="prange"><input type="range" min="0" max="100" step="5" value="${r.opacity ?? 100}" data-act="i-opacity" data-id="${esc(r.id)}" aria-label="Opacity of ${esc(r.name)}"><span>${r.opacity ?? 100} %</span></div>`;
+          ${r.status === 'missing' ? `<div class="pwarn">${tx`Choose the file again to show it.`}</div>` : ''}
+          ${ready && r.pending && !r.preview && !r.light ? `<div class="pnote ilevels">${levelJobs.has(r.id) ? tx`Making small levels in the background: ${levelState(r.id)}` : tx('Not cloud optimized: zoom in to see it. Make small levels to see it from further out.')}</div>` : ''}
+          ${r.status === 'locked' ? `<div class="pwarn">${tx`The browser asks before it reads the file again.`}</div>` : ''}
+          ${r.old && ready ? `<div class="pwarn">${tx`An older, reduced copy is shown. Choose the file once to see it at full resolution.`}</div>` : ''}
+          ${mix ? `<div class="pwarn">${tx`${datumOf(r.geo.epsg)} image on an ${datumOf(ws.zone)} map: it may sit up to about 0.8 m off.`}</div>` : ''}</span></button>
+        <button class="iconbtn" data-act="i-menu" data-id="${esc(r.id)}" aria-label="${tx`More for ${esc(r.name)}`}">⋯</button></div>`;
+    if (r.status === 'missing' || (r.old && ready)) out += `<div class="pact"><button class="btn small" data-act="i-file" data-id="${esc(r.id)}">${tx`Choose the file`}</button></div>`;
+    if (r.status === 'locked') out += `<div class="pact"><button class="btn small" data-act="i-allow" data-id="${esc(r.id)}">${tx`Allow`}</button></div>`;
+    if (needsLevels(r)) out += `<div class="pact">${levelJobs.has(r.id) ? `<button class="btn small" data-act="i-levels-stop" data-id="${esc(r.id)}">${tx`Stop`}</button>` : `<button class="btn small" data-act="i-levels" data-id="${esc(r.id)}" title="${tx`Made in the background; the picture stays on the map and you can keep working`}">${tx`Make small levels`}</button>`}</div>`;
+    if (ready && !s.imagesCompact) out += `<div class="prange"><input type="range" min="0" max="100" step="5" value="${r.opacity ?? 100}" data-act="i-opacity" data-id="${esc(r.id)}" aria-label="${tx`Opacity of ${esc(r.name)}`}"><span>${r.opacity ?? 100} %</span></div>`;
     return `${out}</div>`;
   }
 
@@ -420,18 +421,18 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     const ICONS = { season: 'calendar', area: 'area', location: 'goto', drone: 'flight', list: 'field' };
     const ib = (act, id, icon, tip, pressed = null, extra = '') => `<button class="iconbtn secbtn" data-act="${act}"${id ? ` data-id="${id}"` : ''} title="${esc(tip)}" aria-label="${esc(tip)}"${pressed === null ? '' : ` aria-pressed="${pressed}"`}${extra}>${svgIcon(icon)}</button>`;
     const anyOn = s.images.some((r) => r.visible !== false && r.status === 'ready'), gone = unavailable().length, keys = grouped ? groupsNow().map((g) => g.key) : [], allShut = keys.length && keys.every((k) => shut.has(k));
-    let out = `<div class="psec"><h3>My images</h3><span class="secbtns">${n ? ib('i-all', '', anyOn ? 'showall' : 'hideall', anyOn ? 'Hide every image' : 'Show every image', anyOn) : ''}${keys.length > 1 ? ib('i-allopen', '', allShut ? 'down' : 'up', allShut ? 'Open every group' : 'Close every group') : ''}${n > 1 ? ib('i-sort', '', 'sortaz', 'Sort: which picture is drawn on top') : ''}${gone ? ib('i-clear-gone', '', 'remove', `Clear ${gone} image${gone === 1 ? '' : 's'} that ${gone === 1 ? 'is' : 'are'} not available here`, null, ' id="i-clear-gone"') : ''}${n ? '<button class="btn small" data-act="i-manage" id="i-manage" title="Where each orthomosaic is, whether it is in the sync folder, optimized and has a light version, and how it is shown in this browser">Manage</button>' : ''}<button class="btn small" data-act="add-images">Add image</button></span></div>`;
-    if (n > 1) out += `<div class="ptypes imgby" role="group" aria-label="List the images">${O.GROUPINGS.map((g) => ib('i-by', g.key, ICONS[g.key] || 'dot', `${g.label}: ${g.sub}`, by === g.key)).join('')}<span class="imgsep"></span>${ib('i-compact', '', s.imagesCompact !== false ? 'names' : 'details', s.imagesCompact !== false ? 'Show details under each name' : 'Names only', s.imagesCompact === false)}</div>`;
+    let out = `<div class="psec"><h3>${tx`My images`}</h3><span class="secbtns">${n ? ib('i-all', '', anyOn ? 'showall' : 'hideall', anyOn ? tx('Hide every image') : tx('Show every image'), anyOn) : ''}${keys.length > 1 ? ib('i-allopen', '', allShut ? 'down' : 'up', allShut ? tx('Open every group') : tx('Close every group')) : ''}${n > 1 ? ib('i-sort', '', 'sortaz', tx('Sort: which picture is drawn on top')) : ''}${gone ? ib('i-clear-gone', '', 'remove', tx`Clear ${gone} image${gone === 1 ? '' : 's'} that ${gone === 1 ? 'is' : 'are'} not available here`, null, ' id="i-clear-gone"') : ''}${n ? `<button class="btn small" data-act="i-manage" id="i-manage" title="${tx`Where each orthomosaic is, whether it is in the sync folder, optimized and has a light version, and how it is shown in this browser`}">${tx`Manage`}</button>` : ''}<button class="btn small" data-act="add-images">${tx`Add image`}</button></span></div>`;
+    if (n > 1) out += `<div class="ptypes imgby" role="group" aria-label="${tx`List the images`}">${O.GROUPINGS.map((g) => ib('i-by', g.key, ICONS[g.key] || 'dot', `${g.label}: ${g.sub}`, by === g.key)).join('')}<span class="imgsep"></span>${ib('i-compact', '', s.imagesCompact !== false ? 'names' : 'details', s.imagesCompact !== false ? tx('Show details under each name') : tx('Names only'), s.imagesCompact === false)}</div>`;
     const lacking = s.images.filter((r) => needsLevels(r) && !levelJobs.has(r.id));
-    if (lacking.length > 1) out += `<div class="pact"><button class="btn small" data-act="i-levels-all" title="One picture after another, in the background">Make small levels for all ${lacking.length} not cloud optimized</button></div>`;
-    if (!n) out += '<div class="pnote">Orthomosaics (GeoTIFF) are shown at full resolution, read from your own file. They stay listed here until you remove them.</div>';
+    if (lacking.length > 1) out += `<div class="pact"><button class="btn small" data-act="i-levels-all" title="${tx`One picture after another, in the background`}">${tx`Make small levels for all ${lacking.length} not cloud optimized`}</button></div>`;
+    if (!n) out += `<div class="pnote">${tx`Orthomosaics (GeoTIFF) are shown at full resolution, read from your own file. They stay listed here until you remove them.`}</div>`;
     if (!grouped) { for (const r of s.images) out += rowHtml(r, n, s, ws, false); return out; }
     for (const g of groupsNow()) {
       const ready = g.items.filter((r) => r.status === 'ready'), on = ready.filter((r) => r.visible !== false).length, open = !shut.has(g.key);
-      out += `<div class="prow igroup" data-igroup="${esc(g.key)}">${sw(on > 0, 'i-gtoggle', g.key, `Show the images of ${g.label}`, ready.length ? '' : 'disabled')}
-        <button class="grow" data-act="i-gzoom" data-id="${esc(g.key)}" title="Zoom to the images shown of ${esc(g.label)}"><span><div class="pname">${esc(g.label)}</div><div class="psub">${on} of ${g.items.length} shown</div></span></button>
-        <button class="iconbtn" data-act="i-gexpand" data-id="${esc(g.key)}" aria-expanded="${open}" aria-label="Show the images of ${esc(g.label)}">${CHEV}</button>
-        <button class="iconbtn" data-act="i-gmenu" data-id="${esc(g.key)}" aria-label="More for ${esc(g.label)}">⋯</button></div>`;
+      out += `<div class="prow igroup" data-igroup="${esc(g.key)}">${sw(on > 0, 'i-gtoggle', g.key, tx`Show the images of ${g.label}`, ready.length ? '' : 'disabled')}
+        <button class="grow" data-act="i-gzoom" data-id="${esc(g.key)}" title="${tx`Zoom to the images shown of ${esc(g.label)}`}"><span><div class="pname">${esc(g.label)}</div><div class="psub">${tx`${on} of ${g.items.length} shown`}</div></span></button>
+        <button class="iconbtn" data-act="i-gexpand" data-id="${esc(g.key)}" aria-expanded="${open}" aria-label="${tx`Show the images of ${esc(g.label)}`}">${CHEV}</button>
+        <button class="iconbtn" data-act="i-gmenu" data-id="${esc(g.key)}" aria-label="${tx`More for ${esc(g.label)}`}">⋯</button></div>`;
       if (open) for (const r of g.items) out += rowHtml(r, n, s, ws, true);
     }
     return out;
@@ -439,8 +440,8 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
 
   async function groupingMenu() {
     const compact = S().imagesCompact !== false;
-    const key = await ask('List the images', [{ head: 'Group' }, ...O.GROUPINGS.map((g) => ({ ...g })), { head: 'Show' },
-      { key: 'x-compact', icon: compact ? 'names' : 'compact', label: compact ? 'Show details' : 'Names only', sub: compact ? 'Date, place, size and opacity under each name' : 'One short line for each picture' },
+    const key = await ask(tx('List the images'), [{ head: tx('Group') }, ...O.GROUPINGS.map((g) => ({ ...g })), { head: tx('Show') },
+      { key: 'x-compact', icon: compact ? 'names' : 'compact', label: compact ? tx('Show details') : tx('Names only'), sub: compact ? tx('Date, place, size and opacity under each name') : tx('One short line for each picture') },
 ], grouping());
     if (!key) return;
     if (key === 'x-compact') { store.set({ imagesCompact: !compact }); savePref('imagesCompact', !compact); return; }
@@ -456,20 +457,20 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     const g = groupOf(key);
     if (!g) return;
     const ready = g.items.filter((r) => r.status === 'ready'), ids = ready.map((r) => r.id), newest = O.newestPerLocation(ready);
-    const pick = await ask(`${g.label}: ${g.items.length} image${g.items.length === 1 ? '' : 's'}`, [
-      { key: 'all', label: 'Show all' }, { key: 'none', label: 'Hide all' },
-      ...(newest.size && newest.size < ready.length ? [{ key: 'newest', label: 'Show only the newest of each location', sub: 'By the date at the start of the name; the others here are hidden' }] : []),
-      { key: 'only', label: 'Show only these', sub: 'Hides every image outside this group' },
-      { key: 'opacity', label: 'Opacity for all of them…' }, { key: 'top', label: 'Draw them on top of the other images' }, { key: 'zoom', label: 'Zoom to' },
+    const pick = await ask(tx`${g.label}: ${g.items.length} image${g.items.length === 1 ? '' : 's'}`, [
+      { key: 'all', label: tx('Show all') }, { key: 'none', label: tx('Hide all') },
+      ...(newest.size && newest.size < ready.length ? [{ key: 'newest', label: tx('Show only the newest of each location'), sub: tx('By the date at the start of the name; the others here are hidden') }] : []),
+      { key: 'only', label: tx('Show only these'), sub: tx('Hides every image outside this group') },
+      { key: 'opacity', label: tx('Opacity for all of them…') }, { key: 'top', label: tx('Draw them on top of the other images') }, { key: 'zoom', label: tx('Zoom to') },
     ]);
     if (pick === 'all') await setMany(ids, { visible: true });
     else if (pick === 'none') await setMany(ids, { visible: false });
     else if (pick === 'newest') await setMany(ids, (r) => ({ visible: newest.has(r.id) }));
     else if (pick === 'only') { const mine = new Set(ids); await setMany(S().images.map((r) => r.id), (r) => ({ visible: mine.has(r.id) })); }
     else if (pick === 'opacity') {
-      const v = await ask('Opacity', [100, 80, 60, 40, 20].map((x) => ({ key: String(x), label: `${x} %` })));
+      const v = await ask(tx('Opacity'), [100, 80, 60, 40, 20].map((x) => ({ key: String(x), label: `${x} %` })));
       if (v) await setMany(ids, { opacity: Number(v) });
-    } else if (pick === 'top') { const mine = new Set(g.items.map((r) => r.id)); await setOrder([...g.items, ...S().images.filter((r) => !mine.has(r.id))], `The images of ${g.label} are drawn on top.`); }
+    } else if (pick === 'top') { const mine = new Set(g.items.map((r) => r.id)); await setOrder([...g.items, ...S().images.filter((r) => !mine.has(r.id))], tx`The images of ${g.label} are drawn on top.`); }
     else if (pick === 'zoom') zoomGroup(key);
   }
 
@@ -514,24 +515,24 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   /** Take the pictures that are not available here off the list: those only this browser had, and synced ones only while that is allowed. */
   async function clearGone() {
     const list = unavailable(), held = S().images.filter((r) => (r.status === 'missing' || r.status === 'locked' || r.status === 'failed') && !mayRemove(r)).length;
-    if (!list.length) { toast(held ? `Pictures in the sync folder are cleared only while editing the master or in your own copy (${held} not available here).` : 'Every picture is available.'); return; }
-    if (!(await confirmSheet(`Clear ${list.length} picture${list.length === 1 ? '' : 's'}?`, `Not available here: ${list.map((r) => r.name).join(', ')}. They leave the list; the files are not touched.${held ? ` ${held} in the sync folder stay${held === 1 ? 's' : ''}: those are cleared only while editing the master or in your own copy.` : ''}`, 'Clear'))) return;
+    if (!list.length) { toast(held ? tx`Pictures in the sync folder are cleared only while editing the master or in your own copy (${held} not available here).` : tx('Every picture is available.')); return; }
+    if (!(await confirmSheet(tx`Clear ${list.length} picture${list.length === 1 ? '' : 's'}?`, tx`Not available here: ${list.map((r) => r.name).join(', ')}. They leave the list; the files are not touched.${held ? tx` ${held} in the sync folder stay${held === 1 ? 's' : ''}: those are cleared only while editing the master or in your own copy.` : ''}`, tx('Clear')))) return;
     const ids = new Set(list.map((r) => r.id));
     for (const id of ids) { hide(id); await removeImage(id); }
     store.set({ images: S().images.filter((x) => !ids.has(x.id)) });
-    toast(`${list.length} picture${list.length === 1 ? '' : 's'} cleared.`);
+    toast(tx`${list.length} picture${list.length === 1 ? '' : 's'} cleared.`);
   }
 
   async function sortMenu() {
-    const key = await ask('Sort the images', SORTS.map((o) => ({ ...o, sub: o.key === 'name' ? 'Numbers and dates in a name are put in order' : '' })));
-    if (key) await setOrder(key === 'date' ? O.sortedByDate(S().images) : sortedImages(S().images, key), `Images sorted: ${SORTS.find((o) => o.key === key).label}.`);
+    const key = await ask(tx('Sort the images'), SORTS.map((o) => ({ ...o, sub: o.key === 'name' ? tx('Numbers and dates in a name are put in order') : '' })));
+    if (key) await setOrder(key === 'date' ? O.sortedByDate(S().images) : sortedImages(S().images, key), tx`Images sorted: ${SORTS.find((o) => o.key === key).label}.`);
   }
 
   function move(id, to) {
     const list = S().images, from = list.findIndex((r) => r.id === id);
     to = Math.max(0, Math.min(list.length - 1, to));
     if (from < 0 || to === from) return Promise.resolve();
-    return setOrder(moved(list, from, to), `${list[from].name} moved to place ${to + 1} of ${list.length}.`);
+    return setOrder(moved(list, from, to), tx`${list[from].name} moved to place ${to + 1} of ${list.length}.`);
   }
 
   // the shared (sync) folder: set by the backup once it is known; has(r) is true, false or null (no folder, or not readable now)
@@ -539,7 +540,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   const setFolder = (f) => { folder = f; store.set({ folderTick: Date.now() }); };
   const inFolder = (r) => (folder && !r.preview ? folder.has(r) : null);
   const itag = (cls, icon, tip) => `<span class="itag ${cls}" title="${esc(tip)}" aria-label="${esc(tip)}" role="img">${svgIcon(icon)}</span>`;
-  const folderTag = (r) => { const x = inFolder(r); return x === true ? itag('infolder', 'cloud', 'In the sync folder: the full .tif lies in its images folder, with its light version') : x === false ? itag('notinfolder', 'device', 'This browser only: not in the sync folder. Its menu has Add to the sync folder.') : ''; };
+  const folderTag = (r) => { const x = inFolder(r); return x === true ? itag('infolder', 'cloud', tx('In the sync folder: the full .tif lies in its images folder, with its light version')) : x === false ? itag('notinfolder', 'device', tx('This browser only: not in the sync folder. Its menu has Add to the sync folder.')) : ''; };
   // what may be taken out of the list: a picture only this browser has, always; one in the sync folder only while the master is edited or in one's own copy
   const mayRemove = (r) => inFolder(r) !== true || !folder?.locked?.();
   const unavailable = () => S().images.filter((r) => (r.status === 'missing' || r.status === 'locked' || r.status === 'failed') && mayRemove(r));
@@ -547,24 +548,24 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   async function menu(id) {
     const r = find(id), i = S().images.indexOf(r), n = S().images.length, ready = r.status === 'ready';
     const key = await ask(r.name, [
-      ...(ready ? [{ key: 'zoom', label: 'Zoom to' }] : []), ...(r.preview ? [{ key: 'full', label: 'Choose the full file…', sub: 'This is a light preview from a backup. With the file on this device it is shown at full resolution.' }] : [{ key: 'details', label: 'Details' }]),
-      ...(r.light ? [{ key: 'full', icon: 'open', label: 'Use full quality…', sub: 'Choose the .tif file (in images of the backup or shared folder). It is read from there; OneDrive fetches it if it is online only.' }] : []),
-      ...(needsLevels(r) && !levelJobs.has(id) ? [{ key: 'levels', label: 'Make small levels', sub: 'Not cloud optimized: made in the background, so it shows when zoomed out too. You can keep working.' }] : []),
-      ...(levelJobs.has(id) ? [{ key: 'levels-stop', label: 'Stop making small levels', sub: `${levelState(id)}; it stays shown from the file when zoomed in` }] : []),
-      ...(ready && !r.old && !r.kept && !r.preview && !r.light ? [{ key: 'keep', label: 'Keep a copy in this browser…', sub: `An exact copy of the file (${fmtBytes(r.size)}), so it opens by itself next time` }] : []),
-      ...(r.kept ? [{ key: 'unkeep', label: 'Delete the copy kept in this browser…', sub: fmtBytes(r.size) }] : []),
-      ...(i > 0 ? [{ key: 'top', label: 'Move to the top', sub: 'Images higher in the list are drawn on top' }, { key: 'up', label: 'Move up' }] : []),
-      ...(i < n - 1 ? [{ key: 'down', label: 'Move down' }, { key: 'bottom', label: 'Move to the bottom' }] : []),
-      ...(ready && shiftImage ? [{ key: 'shift', label: 'Move it into place…', sub: 'For a picture that sits a little off: tap a spot on it, then where that spot really is' }] : []),
-      ...(r.shift ? [{ key: 'unshift', label: 'Put it back where the file says', sub: 'Takes the move by hand away' }] : []),
-      ...(ready && S().imagesCompact !== false ? [{ key: 'opacity', label: 'Opacity…', sub: `${r.opacity ?? 100} %` }] : []),
-      ...(inFolder(r) === false ? [{ key: 'tofolder', icon: 'open', label: 'Add to the sync folder', sub: 'The full .tif and its light version are copied into images of the shared folder' }] : []),
-      { key: 'where', icon: 'open', label: 'Where is it?', sub: `${whereText(r)}${inFolder(r) === true ? '. Also in images of the sync folder' : ''}` },
-      { key: 'season', label: 'Season…', sub: r.season ? `Set by hand: ${r.season}` : O.parseOrthoName(r.name) ? `${O.seasonOf(r)}, from the date in the name` : 'The name has no date: set the year by hand' },
-      { key: 'remove', label: 'Remove…', danger: true },
+      ...(ready ? [{ key: 'zoom', label: tx('Zoom to') }] : []), ...(r.preview ? [{ key: 'full', label: tx('Choose the full file…'), sub: tx('This is a light preview from a backup. With the file on this device it is shown at full resolution.') }] : [{ key: 'details', label: tx('Details') }]),
+      ...(r.light ? [{ key: 'full', icon: 'open', label: tx('Use full quality…'), sub: tx('Choose the .tif file (in images of the backup or shared folder). It is read from there; OneDrive fetches it if it is online only.') }] : []),
+      ...(needsLevels(r) && !levelJobs.has(id) ? [{ key: 'levels', label: tx('Make small levels'), sub: tx('Not cloud optimized: made in the background, so it shows when zoomed out too. You can keep working.') }] : []),
+      ...(levelJobs.has(id) ? [{ key: 'levels-stop', label: tx('Stop making small levels'), sub: tx`${levelState(id)}; it stays shown from the file when zoomed in` }] : []),
+      ...(ready && !r.old && !r.kept && !r.preview && !r.light ? [{ key: 'keep', label: tx('Keep a copy in this browser…'), sub: tx`An exact copy of the file (${fmtBytes(r.size)}), so it opens by itself next time` }] : []),
+      ...(r.kept ? [{ key: 'unkeep', label: tx('Delete the copy kept in this browser…'), sub: fmtBytes(r.size) }] : []),
+      ...(i > 0 ? [{ key: 'top', label: tx('Move to the top'), sub: tx('Images higher in the list are drawn on top') }, { key: 'up', label: tx('Move up') }] : []),
+      ...(i < n - 1 ? [{ key: 'down', label: tx('Move down') }, { key: 'bottom', label: tx('Move to the bottom') }] : []),
+      ...(ready && shiftImage ? [{ key: 'shift', label: tx('Move it into place…'), sub: tx('For a picture that sits a little off: tap a spot on it, then where that spot really is') }] : []),
+      ...(r.shift ? [{ key: 'unshift', label: tx('Put it back where the file says'), sub: tx('Takes the move by hand away') }] : []),
+      ...(ready && S().imagesCompact !== false ? [{ key: 'opacity', label: tx('Opacity…'), sub: `${r.opacity ?? 100} %` }] : []),
+      ...(inFolder(r) === false ? [{ key: 'tofolder', icon: 'open', label: tx('Add to the sync folder'), sub: tx('The full .tif and its light version are copied into images of the shared folder') }] : []),
+      { key: 'where', icon: 'open', label: tx('Where is it?'), sub: `${whereText(r)}${inFolder(r) === true ? tx('. Also in images of the sync folder') : ''}` },
+      { key: 'season', label: tx('Season…'), sub: r.season ? tx`Set by hand: ${r.season}` : O.parseOrthoName(r.name) ? tx`${O.seasonOf(r)}, from the date in the name` : tx('The name has no date: set the year by hand') },
+      { key: 'remove', label: tx('Remove…'), danger: true },
     ]);
     if (key === 'opacity') {
-      const v = await ask(`Opacity of "${r.name}"`, [100, 80, 60, 40, 20].map((x) => ({ key: String(x), label: `${x} %` })), String(r.opacity ?? 100));
+      const v = await ask(tx`Opacity of "${r.name}"`, [100, 80, 60, 40, 20].map((x) => ({ key: String(x), label: `${x} %` })), String(r.opacity ?? 100));
       if (v) setImage(id, { opacity: Number(v) });
       return;
     }
@@ -577,7 +578,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     if (key === 'unshift') { unshiftImage(id); return; }
     if (key === 'season') {
       const now = new Date().getFullYear(), years = Array.from({ length: 8 }, (_, k) => String(now + 1 - k));
-      const y = await ask(`Season of "${r.name}"`, [{ key: '-', label: 'From the name', sub: O.parseOrthoName(r.name)?.year || 'no date in the name' }, ...years.map((x) => ({ key: x, label: x }))], r.season ? String(r.season) : '-');
+      const y = await ask(tx`Season of "${r.name}"`, [{ key: '-', label: tx('From the name'), sub: O.parseOrthoName(r.name)?.year || tx('no date in the name') }, ...years.map((x) => ({ key: x, label: x }))], r.season ? String(r.season) : '-');
       if (y) { const { season: _, ...rest } = find(id); const next = y === '-' ? rest : { ...rest, season: y }; store.set({ images: S().images.map((x) => (x.id === id ? next : x)) }); await saveImage(next); }
       return;
     }
@@ -585,8 +586,8 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     else if (key === 'details') details(r);
     else if (key === 'keep') keepCopy(id);
     else if (key === 'unkeep') {
-      const found = r.handle ? 'The browser still knows where your file is.' : 'The next time you open this page, you choose the file again.';
-      if (!(await confirmSheet('Delete the copy?', `The copy of "${r.name}" (${fmtBytes(r.size)}) is deleted from this browser. The image stays on the map and in the list. ${found} Your original file is not touched.`, 'Delete the copy'))) return;
+      const found = r.handle ? tx('The browser still knows where your file is.') : tx('The next time you open this page, you choose the file again.');
+      if (!(await confirmSheet(tx('Delete the copy?'), tx`The copy of "${r.name}" (${fmtBytes(r.size)}) is deleted from this browser. The image stays on the map and in the list. ${found} Your original file is not touched.`, tx('Delete the copy')))) return;
       const src = r.handle ? await findSource({ ...r, id: '-' }) : null;     // the file itself, not the copy
       hide(id);
       await removeCopy(id);
@@ -599,13 +600,13 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     else if (key === 'remove') {
       if (!mayRemove(r)) {
         // viewing the master: it stays there for colleagues, and leaves this computer's list for good
-        if (!(await confirmSheet('Remove it from this computer?', `"${r.name}" leaves the list here and is not brought back when the shared folder is opened again. It stays in the master for colleagues (removing it there needs Edit the master). Adding the file by hand brings it back. Your file is not touched.`, 'Remove here'))) return;
+        if (!(await confirmSheet(tx('Remove it from this computer?'), tx`"${r.name}" leaves the list here and is not brought back when the shared folder is opened again. It stays in the master for colleagues (removing it there needs Edit the master). Adding the file by hand brings it back. Your file is not touched.`, tx('Remove here')))) return;
         dismiss(r);
         await drop([id]);
         return;
       }
       const keptBytes = (r.bytes || 0) + (r.kept ? r.size : 0);
-      if (!(await confirmSheet('Remove this image?', `"${r.name}" leaves the list${keptBytes ? ` and what was kept for it in this browser (${fmtBytes(keptBytes)}) is deleted` : ''}. Your original file is not touched.`, 'Remove'))) return;
+      if (!(await confirmSheet(tx('Remove this image?'), tx`"${r.name}" leaves the list${keptBytes ? tx` and what was kept for it in this browser (${fmtBytes(keptBytes)}) is deleted` : ''}. Your original file is not touched.`, tx('Remove')))) return;
       await drop([id]);
     }
   }
@@ -616,65 +617,65 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
    * full path of a file on the computer: what is known is the file's name and, for the sync folder, the folder's name.
    */
   function whereSheet(r) {
-    const copy = async (t) => { try { await navigator.clipboard.writeText(t); toast('Copied.', '', false, 'copied'); } catch { toast('This browser did not allow copying. Select the text and copy it by hand.', 'warn'); } };
+    const copy = async (t) => { try { await navigator.clipboard.writeText(t); toast(tx('Copied.'), '', false, 'copied'); } catch { toast(tx('This browser did not allow copying. Select the text and copy it by hand.'), 'warn'); } };
     const fileName = r.handle?.name || r.name;
-    const rows = [['The file', fileName]];
-    if (r.where && !r.where.startsWith('inside ')) rows.push(['Found in', r.where]);
-    if (inFolder(r) === true && folder?.name) rows.push(['In the sync folder', `${folder.name}/images/${r.name}`]);
+    const rows = [[tx('The file'), fileName]];
+    if (r.where && !r.where.startsWith('inside ')) rows.push([tx('Found in'), r.where]);
+    if (inFolder(r) === true && folder?.name) rows.push([tx('In the sync folder'), `${folder.name}/images/${r.name}`]);
     const row = ([label, value], i) => h('div', { class: 'field wherefield' }, h('div', { class: 'lab' }, label),
-      h('div', { class: 'row' }, h('code', { class: 'wherepath', id: `where-${i}` }, value), h('button', { class: 'btn small', id: `where-copy-${i}`, onclick: () => copy(value) }, 'Copy')));
-    openSheet({ title: `Where is ${r.name}?`, body: h('div', { class: 'wherebox', id: 'where-box' },
+      h('div', { class: 'row' }, h('code', { class: 'wherepath', id: `where-${i}` }, value), h('button', { class: 'btn small', id: `where-copy-${i}`, onclick: () => copy(value) }, tx('Copy'))));
+    openSheet({ title: tx`Where is ${r.name}?`, body: h('div', { class: 'wherebox', id: 'where-box' },
       h('p', {}, `${whereText(r)}.`), ...rows.map(row),
-      h('p', { class: 'muted' }, 'A web page cannot open Explorer or Finder, and the browser does not tell it the full path of a file. To find the file, copy its name and paste it into the search box of Explorer (or Finder), or open the sync folder and its images folder.')) });
+      h('p', { class: 'muted' }, tx('A web page cannot open Explorer or Finder, and the browser does not tell it the full path of a file. To find the file, copy its name and paste it into the search box of Explorer (or Finder), or open the sync folder and its images folder.'))) });
   }
 
   function whereText(r) {
     const from = r.where ? ` (${r.where})` : '';
-    if (r.preview) return 'Only a light preview, kept in this browser: the file is not on this device';
-    if (r.light) return `Light levels kept in this browser, made from ${r.where || 'images/prepared of the backup'}; the .tif is not opened`;
-    if (r.old) return 'A reduced copy kept in this browser';
-    if (r.kept) return `An exact copy in this browser's own storage${from}`;
-    if (r.where) return r.where.startsWith('inside ') ? `Read ${r.where}` : `${r.where}`;
-    return `${r.handle?.name || r.name}: a file you chose. The browser does not tell which folder it is in`;
+    if (r.preview) return tx('Only a light preview, kept in this browser: the file is not on this device');
+    if (r.light) return tx`Light levels kept in this browser, made from ${r.where || tx('images/prepared of the backup')}; the .tif is not opened`;
+    if (r.old) return tx('A reduced copy kept in this browser');
+    if (r.kept) return tx`An exact copy in this browser's own storage${from}`;
+    if (r.where) return r.where.startsWith('inside ') ? tx`Read ${r.where}` : `${r.where}`;
+    return tx`${r.handle?.name || r.name}: a file you chose. The browser does not tell which folder it is in`;
   }
   function details(r) {
-    const levels = r.old ? 'A reduced copy made by an older version of this app' : 'Your file, every pixel as it is stored: nothing is reduced';
-    const small = r.old ? '-' : [r.inFile ? `${r.inFile} in the file` : '', r.made ? `${r.made} made here (${fmtBytes(r.bytes)})` : '',
-      r.pending ? `${r.pending} not made yet: the file is not cloud optimized. Make small levels (in its menu) runs in the background; or save it as a Cloud Optimized GeoTIFF, for example with gdal_translate -of COG` : ''].filter(Boolean).join(', ') || 'none needed';
-    const again = r.kept ? `An exact copy is kept in this browser (${fmtBytes(r.size)})` : r.handle ? 'The browser remembers where the file is; it may ask before reading it' : 'You choose the file again when you open this page the next time';
+    const levels = r.old ? tx('A reduced copy made by an older version of this app') : tx('Your file, every pixel as it is stored: nothing is reduced');
+    const small = r.old ? '-' : [r.inFile ? tx`${r.inFile} in the file` : '', r.made ? tx`${r.made} made here (${fmtBytes(r.bytes)})` : '',
+      r.pending ? tx`${r.pending} not made yet: the file is not cloud optimized. Make small levels (in its menu) runs in the background; or save it as a Cloud Optimized GeoTIFF, for example with gdal_translate -of COG` : ''].filter(Boolean).join(', ') || tx('none needed');
+    const again = r.kept ? tx`An exact copy is kept in this browser (${fmtBytes(r.size)})` : r.handle ? tx('The browser remembers where the file is; it may ask before reading it') : tx('You choose the file again when you open this page the next time');
     const sheet = openSheet({ title: r.name, body: [h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, [
-      ['Size', `${fmtInt(r.width)} × ${fmtInt(r.height)} pixels`], ['Pixel size on the ground', `${(r.geo.resX * 100).toFixed(2)} cm`],
-      ['Original file', `${fmtBytes(r.size)}, ${r.packing || ''}${r.old ? '' : r.tiled ? ', in tiles' : ', in strips'}`],
-      ['Shown from', levels], ['Small levels for zooming out', small], ...(r.old ? [['Copy for the map', fmtBytes(r.bytes)]] : [['On a later visit', again]]),
-      ['Where it is', whereText(r)], ['Added', new Date(r.added).toLocaleString()], ['Coordinate system', `${zoneName(r.geo.epsg)} (EPSG ${r.geo.epsg})${r.geo.epsgInFile ? '' : ', chosen by hand'}`],
-      ['Conversion to the map', conversionName(r.geo.epsg, S().ws.zone)], ...(r.notes?.length ? [['Notes', r.notes.join(' ')]] : []),
-    ].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v)))))), h('p', { class: 'muted' }, 'Your original file is only read and is never changed.')],
-      foot: [h('button', { class: 'btn', id: 'img-where', onclick: () => { sheet.close(); whereSheet(r); } }, 'Where is it…'), h('button', { class: 'btn', id: 'img-menu', onclick: () => { sheet.close(); menu(r.id); } }, 'More…')] });
+      [tx('Size'), tx`${fmtInt(r.width)} × ${fmtInt(r.height)} pixels`], [tx('Pixel size on the ground'), `${(r.geo.resX * 100).toFixed(2)} cm`],
+      [tx('Original file'), `${fmtBytes(r.size)}, ${r.packing || ''}${r.old ? '' : r.tiled ? tx(', in tiles') : tx(', in strips')}`],
+      [tx('Shown from'), levels], [tx('Small levels for zooming out'), small], ...(r.old ? [[tx('Copy for the map'), fmtBytes(r.bytes)]] : [[tx('On a later visit'), again]]),
+      [tx('Where it is'), whereText(r)], [tx('Added'), new Date(r.added).toLocaleString(locale())], [tx('Coordinate system'), `${zoneName(r.geo.epsg)} (EPSG ${r.geo.epsg})${r.geo.epsgInFile ? '' : tx(', chosen by hand')}`],
+      [tx('Conversion to the map'), conversionName(r.geo.epsg, S().ws.zone)], ...(r.notes?.length ? [[tx('Notes'), r.notes.map(shownText).join(' ')]] : []),
+    ].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v)))))), h('p', { class: 'muted' }, tx('Your original file is only read and is never changed.'))],
+      foot: [h('button', { class: 'btn', id: 'img-where', onclick: () => { sheet.close(); whereSheet(r); } }, tx('Where is it…')), h('button', { class: 'btn', id: 'img-menu', onclick: () => { sheet.close(); menu(r.id); } }, tx('More…'))] });
   }
 
   async function keepCopy(id) {
     const r = find(id), file = files.get(id), space = await storageEstimate();
     const free = space.quota ? space.quota - space.used : Infinity;
-    if (!file) { toast(`${r.name}: choose the file first.`, 'warn'); return; }
-    if (r.size > free) { toast(`Not enough space in this browser: the copy needs ${fmtBytes(r.size)}, ${fmtBytes(free)} is free.`, 'bad'); return; }
+    if (!file) { toast(tx`${r.name}: choose the file first.`, 'warn'); return; }
+    if (r.size > free) { toast(tx`Not enough space in this browser: the copy needs ${fmtBytes(r.size)}, ${fmtBytes(free)} is free.`, 'bad'); return; }
     await new Promise((resolve) => {
       let finished = false;
-      const status = h('p', { class: 'note', id: 'copy-status' }, 'Copying…');
+      const status = h('p', { class: 'note', id: 'copy-status' }, tx('Copying…'));
       const bar = h('div', { class: 'bar' }, h('i'));
-      const cancel = h('button', { class: 'btn', id: 'copy-cancel', onclick: () => { if (!finished) { cancel.disabled = true; job.cancel(); } else sheet.close(); } }, 'Cancel');
+      const cancel = h('button', { class: 'btn', id: 'copy-cancel', onclick: () => { if (!finished) { cancel.disabled = true; job.cancel(); } else sheet.close(); } }, tx('Cancel'));
       const sheet = openSheet({ title: r.name, onClose: () => { if (!finished) job.cancel(); resolve(); },
-        body: [h('p', {}, `An exact copy of the file (${fmtBytes(r.size)}) is put in this browser, byte for byte. Your file is only read.`), bar, status], foot: [cancel] });
+        body: [h('p', {}, tx`An exact copy of the file (${fmtBytes(r.size)}) is put in this browser, byte for byte. Your file is only read.`), bar, status], foot: [cancel] });
       keepStorage();
       const job = copyImage(file, id, { onProgress: (p) => { bar.firstChild.style.width = `${(p.done * 100).toFixed(1)}%`; status.textContent = `${Math.round(p.done * 100)} % · ${fmtBytes(p.bytes)}`; } });
       job.promise.then(async (done) => {
         finished = true;
         await setImage(id, { kept: true });
         sheet.close();
-        toast(`${r.name}: a copy is kept in this browser (${fmtBytes(done.bytes)}, ${fmtTime(done.ms)}). It opens by itself next time.`);
+        toast(tx`${r.name}: a copy is kept in this browser (${fmtBytes(done.bytes)}, ${fmtTime(done.ms)}). It opens by itself next time.`);
       }).catch((ex) => {
         finished = true;
-        if (ex.name === 'Cancelled') { sheet.close(); toast(`${r.name}: no copy was kept.`, 'warn'); return; }
-        bar.hidden = true; cancel.disabled = false; cancel.textContent = 'Close';
+        if (ex.name === 'Cancelled') { sheet.close(); toast(tx`${r.name}: no copy was kept.`, 'warn'); return; }
+        bar.hidden = true; cancel.disabled = false; cancel.textContent = tx('Close');
         status.className = 'note bad'; status.textContent = ex.message;
       });
     });
@@ -751,30 +752,30 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
   /** The facts of one picture, in plain words, with what can be done about each (pure apart from the state it reads). */
   function factsOf(r) {
     const job = levelJobs.has(r.id), open = files.has(r.id), sync = inFolder(r);
-    const shown = r.preview ? { ok: false, text: 'Light preview only: the .tif is not on this device' }
-      : r.light ? { ok: true, text: 'Light version (half resolution and less); the .tif is not opened' }
-        : r.status === 'ready' ? { ok: true, text: 'Full resolution, read from the .tif' }
-          : r.status === 'locked' ? { ok: false, text: 'The browser asks before it reads the .tif again' } : { ok: false, text: 'The .tif is not here' };
-    const synced = r.preview ? null : sync === true ? { ok: true, text: 'Yes: the .tif lies in images of the sync folder' }
-      : sync === false ? { ok: false, text: 'No: only this browser has it' } : { ok: null, text: 'No sync folder open in this browser (Backup and restore shares to one)' };
-    const optimized = r.preview || r.old ? null : r.inFile ? { ok: true, text: `Yes: the file is cloud optimized (${r.inFile} small level${r.inFile === 1 ? '' : 's'} inside)` }
-      : r.pending ? { ok: false, text: job ? `Making small levels: ${levelState(r.id)}` : 'No: shown only when zoomed in' }
-        : r.made ? { ok: true, text: `Small levels made here (${fmtBytes(r.bytes || 0)})` } : { ok: true, text: 'Not needed: a small picture' };
-    const light = r.preview || r.old ? null : r.light ? { ok: true, text: 'This is it' }
-      : r.made && !r.pending ? { ok: true, text: sync === true ? 'Yes: made here, and goes into images/prepared of the sync folder' : 'Yes: made here' }
-        : r.inFile ? { ok: null, text: 'In the file itself: Light shows a preview of it' }
-          : r.pending ? { ok: false, text: 'No: Make small levels makes it' } : { ok: true, text: 'Not needed: a small picture' };
+    const shown = r.preview ? { ok: false, text: tx('Light preview only: the .tif is not on this device') }
+      : r.light ? { ok: true, text: tx('Light version (half resolution and less); the .tif is not opened') }
+        : r.status === 'ready' ? { ok: true, text: tx('Full resolution, read from the .tif') }
+          : r.status === 'locked' ? { ok: false, text: tx('The browser asks before it reads the .tif again') } : { ok: false, text: tx('The .tif is not here') };
+    const synced = r.preview ? null : sync === true ? { ok: true, text: tx('Yes: the .tif lies in images of the sync folder') }
+      : sync === false ? { ok: false, text: tx('No: only this browser has it') } : { ok: null, text: tx('No sync folder open in this browser (Backup and restore shares to one)') };
+    const optimized = r.preview || r.old ? null : r.inFile ? { ok: true, text: tx`Yes: the file is cloud optimized (${r.inFile} small level${r.inFile === 1 ? '' : 's'} inside)` }
+      : r.pending ? { ok: false, text: job ? tx`Making small levels: ${levelState(r.id)}` : tx('No: shown only when zoomed in') }
+        : r.made ? { ok: true, text: tx`Small levels made here (${fmtBytes(r.bytes || 0)})` } : { ok: true, text: tx('Not needed: a small picture') };
+    const light = r.preview || r.old ? null : r.light ? { ok: true, text: tx('This is it') }
+      : r.made && !r.pending ? { ok: true, text: sync === true ? tx('Yes: made here, and goes into images/prepared of the sync folder') : tx('Yes: made here') }
+        : r.inFile ? { ok: null, text: tx('In the file itself: Light shows a preview of it') }
+          : r.pending ? { ok: false, text: tx('No: Make small levels makes it') } : { ok: true, text: tx('Not needed: a small picture') };
     const acts = [];
     const twin = S().images.find((x) => x.id !== r.id && !x.preview && !r.preview && x.size === r.size && String(x.name).toLowerCase() === String(r.name).toLowerCase());
-    if (twin) acts.push(['m-drop', 'Remove this entry']);
-    if (r.status === 'missing' && !r.preview) acts.push(['m-file', r.light ? 'Use full quality…' : 'Choose the file…']);
-    if (r.status === 'locked') acts.push(['m-allow', 'Allow']);
-    if (r.preview || (r.light && r.status === 'ready')) acts.push(['m-file', r.preview ? 'Choose the full file…' : 'Use full quality…']);
-    if (job) acts.push(['m-stop', 'Stop']);
-    else if (needsLevels(r)) acts.push(['m-levels', 'Make small levels']);
-    if (sync === false && !r.preview && (open || r.kept)) acts.push(['m-folder', 'Add to the sync folder']);
-    if (r.status === 'ready' && !r.preview) acts.push(['m-zoom', 'Zoom to']);
-    const double = twin ? { ok: false, text: `Listed twice: the other entry is read from ${whereText(twin)}. Remove one of them.` } : null;
+    if (twin) acts.push(['m-drop', tx('Remove this entry')]);
+    if (r.status === 'missing' && !r.preview) acts.push(['m-file', r.light ? tx('Use full quality…') : tx('Choose the file…')]);
+    if (r.status === 'locked') acts.push(['m-allow', tx('Allow')]);
+    if (r.preview || (r.light && r.status === 'ready')) acts.push(['m-file', r.preview ? tx('Choose the full file…') : tx('Use full quality…')]);
+    if (job) acts.push(['m-stop', tx('Stop')]);
+    else if (needsLevels(r)) acts.push(['m-levels', tx('Make small levels')]);
+    if (sync === false && !r.preview && (open || r.kept)) acts.push(['m-folder', tx('Add to the sync folder')]);
+    if (r.status === 'ready' && !r.preview) acts.push(['m-zoom', tx('Zoom to')]);
+    const double = twin ? { ok: false, text: tx`Listed twice: the other entry is read from ${whereText(twin)}. Remove one of them.` } : null;
     return { shown, synced, optimized, light, acts, double, where: whereText(r) };
   }
 
@@ -791,25 +792,25 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       const doubles = findDoubles(list, inFolder), extra = doubles.reduce((a, d) => a + d.drop.length, 0);
       const chip = (k, label, title) => h('button', { class: `chip${q === k ? ' on' : ''}`, id: `m-q-${k}`, 'aria-pressed': String(q === k), title, onclick: () => { localStorage.setItem(QUALITY_KEY, k); paint(); } }, label);
       body.replaceChildren(...[     // a part that is not needed is null, which replaceChildren would write as text
-        h('p', { class: 'muted' }, `${list.length} orthomosaic${list.length === 1 ? '' : 's'}: ${list.length - notHere.length} on the map here${folder ? `, ${list.filter((r) => inFolder(r) === true).length} in the sync folder` : ''}, ${list.filter((r) => r.pending).length} not optimized. Your .tif files are only read, never changed.`),
-        h('div', { class: 'mview' }, h('div', { class: 'mlabel' }, 'How this browser shows the orthomosaics of a workspace or sync folder'),
-          h('div', { class: 'row' }, chip('full', 'Full quality', 'Read each .tif at full resolution'), chip('light', 'Light', 'Half resolution and less, from the light versions; the .tif files are not opened')),
-          h('p', { class: 'muted' }, q === 'light' ? 'Light: the next time a workspace or the sync folder is opened, orthomosaics come from their light versions and the .tif files are not opened, so OneDrive can keep them online only. One that has no light version yet is shown in full.' : 'Full quality: each .tif is read, at full resolution. Light uses less of this computer and works with files that OneDrive keeps online only.')),
+        h('p', { class: 'muted' }, tx`${list.length} orthomosaic${list.length === 1 ? '' : 's'}: ${list.length - notHere.length} on the map here${folder ? tx`, ${list.filter((r) => inFolder(r) === true).length} in the sync folder` : ''}, ${list.filter((r) => r.pending).length} not optimized. Your .tif files are only read, never changed.`),
+        h('div', { class: 'mview' }, h('div', { class: 'mlabel' }, tx('How this browser shows the orthomosaics of a workspace or sync folder')),
+          h('div', { class: 'row' }, chip('full', tx('Full quality'), tx('Read each .tif at full resolution')), chip('light', tx('Light'), tx('Half resolution and less, from the light versions; the .tif files are not opened'))),
+          h('p', { class: 'muted' }, q === 'light' ? tx('Light: the next time a workspace or the sync folder is opened, orthomosaics come from their light versions and the .tif files are not opened, so OneDrive can keep them online only. One that has no light version yet is shown in full.') : tx('Full quality: each .tif is read, at full resolution. Light uses less of this computer and works with files that OneDrive keeps online only.'))),
         doubles.length ? h('div', { class: 'mdoubles', id: 'm-doubles' },
-          h('p', { class: 'note warn' }, `${doubles.length === 1 ? `${doubles[0].keep.name} is` : `${doubles.length} orthomosaics are`} listed twice: the same file, once as a file you chose and once read from another place. One entry of each is enough.`),
+          h('p', { class: 'note warn' }, tx`${doubles.length === 1 ? tx`${doubles[0].keep.name} is` : tx`${doubles.length} orthomosaics are`} listed twice: the same file, once as a file you chose and once read from another place. One entry of each is enough.`),
           h('button', { class: 'btn small primary', id: 'm-doubles-all', onclick: async () => {
-            const what = doubles.length === 1 ? `the second entry of ${doubles[0].keep.name}` : `${extra} second entries`;
-            if (!(await confirmSheet('Remove all doubles?', `${what[0].toUpperCase()}${what.slice(1)} leave${extra === 1 ? 's' : ''} the list. Of each file the entry that works best stays: the one on the map, read from the sync folder where it can be. Your files are not touched.`, 'Remove doubles'))) return;
+            const what = doubles.length === 1 ? tx`the second entry of ${doubles[0].keep.name}` : tx`${extra} second entries`;
+            if (!(await confirmSheet(tx('Remove all doubles?'), tx`${what[0].toUpperCase()}${what.slice(1)} leave${extra === 1 ? 's' : ''} the list. Of each file the entry that works best stays: the one on the map, read from the sync folder where it can be. Your files are not touched.`, tx('Remove doubles')))) return;
             const n = await tidyDoubles();
-            toast(`${n} double${n === 1 ? '' : 's'} removed. Each orthomosaic is listed once.`, '', false, 'doubles');
+            toast(tx`${n} double${n === 1 ? '' : 's'} removed. Each orthomosaic is listed once.`, '', false, 'doubles');
             paint();
-          } }, `Remove all doubles (${extra})`)) : null,
+          } }, tx`Remove all doubles (${extra})`)) : null,
         lacking.length || unsynced.length ? h('div', { class: 'row mall' },
-          lacking.length ? h('button', { class: 'btn small', id: 'm-levels-all', onclick: () => { for (const r of lacking) makeLevels(r.id, { quietStart: true }); refresh(); paint(); } }, `Make small levels for ${lacking.length === 1 ? lacking[0].name : `all ${lacking.length}`}`) : null,
-          unsynced.length ? h('button', { class: 'btn small', id: 'm-folder-all', onclick: async () => { for (const r of unsynced) await folder?.add(r.id); paint(); } }, `Add ${unsynced.length === 1 ? unsynced[0].name : `all ${unsynced.length}`} to the sync folder`) : null) : null,
+          lacking.length ? h('button', { class: 'btn small', id: 'm-levels-all', onclick: () => { for (const r of lacking) makeLevels(r.id, { quietStart: true }); refresh(); paint(); } }, tx`Make small levels for ${lacking.length === 1 ? lacking[0].name : tx`all ${lacking.length}`}`) : null,
+          unsynced.length ? h('button', { class: 'btn small', id: 'm-folder-all', onclick: async () => { for (const r of unsynced) await folder?.add(r.id); paint(); } }, tx`Add ${unsynced.length === 1 ? unsynced[0].name : tx`all ${unsynced.length}`} to the sync folder`) : null) : null,
         h('ul', { class: 'mlist' }, ...facts.map(([r, f]) => h('li', { 'data-image': r.id },
           h('div', { class: 'mname' }, r.name),
-          h('div', { class: 'mfacts' }, line('Where', { ok: null, text: f.where }), line('Shown', f.shown), line('In the sync folder', f.synced), line('Optimized', f.optimized), line('Light version', f.light), line('Double', f.double)),
+          h('div', { class: 'mfacts' }, line(tx('Where'), { ok: null, text: f.where }), line(tx('Shown'), f.shown), line(tx('In the sync folder'), f.synced), line(tx('Optimized'), f.optimized), line(tx('Light version'), f.light), line('Double', f.double)),
           f.acts.length ? h('div', { class: 'row' }, ...f.acts.map(([act, label]) => h('button', { class: 'btn small', 'data-m': act, onclick: () => run(act, r.id) }, label))) : null)))].filter(Boolean));
     }
     async function run(act, id) {
@@ -819,7 +820,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
       else if (act === 'm-allow') await allow(id);
       else if (act === 'm-drop') {
         const r = find(id);
-        if (!(await confirmSheet('Remove this entry?', `This entry of "${r.name}" leaves the list; the other one stays. Your file is not touched.`, 'Remove'))) return;
+        if (!(await confirmSheet(tx('Remove this entry?'), tx`This entry of "${r.name}" leaves the list; the other one stays. Your file is not touched.`, tx('Remove')))) return;
         await drop([id]);
       }
       else if (act === 'm-file') { sheet.close(); pick(find(id)?.light && !String(id).startsWith('light-') ? id : find(id)?.preview ? null : id); return; }
@@ -830,7 +831,7 @@ export function setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet
     let seen = [S().images, S().folderTick];
     const off = store.subscribe?.(() => { const now = [S().images, S().folderTick]; if (sheet && (now[0] !== seen[0] || now[1] !== seen[1])) { seen = now; paint(); } });
     timer = setInterval(() => { if (levelJobs.size) paint(); }, 1000);
-    sheet = openSheet({ title: 'Manage orthomosaics', body, onClose: () => { clearInterval(timer); off?.(); sheet = null; } });
+    sheet = openSheet({ title: tx('Manage orthomosaics'), body, onClose: () => { clearInterval(timer); off?.(); sheet = null; } });
   }
 
   /** Bytes kept in this browser for all images. */

@@ -1,6 +1,7 @@
 // Through time: the slider along the bottom of the map (throughtime.js has the logic). It steps through the flight
 // dates of the orthomosaics and the Sentinel-2 passes over the map. It only changes what is shown while it is open:
 // the switches in the list of images and the chosen background come back when it closes.
+import { tx } from '../../mgis2x/i18n.js';
 import { $, h } from '../../mgis2x/ui/dom.js';
 import { passAt, passSpan, stopNear, stopText, timeStops } from '../throughtime.js';
 import { SAT_PRESETS, satelliteBackground } from '../satellite.js';
@@ -12,7 +13,7 @@ export const FILL_DAYS = 60;
 export function setupTimebar({ S, store, mapview, satPref, fetchPasses, kept = null }) {
   const bar = $('#timebar'), btn = $('#btn-time');
   let stops = [], passes = [], at = -1, open = false, searched = '', busy = false, layer = '', showing = 0, fromHere = false;
-  const label = () => `${stopText(stops, at)}${fromHere ? ' · kept here' : ''}`;
+  const label = () => `${stopText(stops, at)}${fromHere ? tx(' · kept here') : ''}`;
 
   const ready = () => S().images.filter((r) => r.status === 'ready');
   const source = () => { const p = satPref(), preset = SAT_PRESETS.find((x) => x.id === p.preset); return preset?.dated && String(p.key || '').trim() ? p : null; };
@@ -43,7 +44,7 @@ export function setupTimebar({ S, store, mapview, satPref, fetchPasses, kept = n
     r.setAttribute('aria-valuetext', stopText(stops, at));
     $('#time-prev').disabled = at <= 0;
     $('#time-next').disabled = at >= n - 1;
-    $('#time-label').textContent = n ? label() : 'No dates yet: orthomosaics need the flight date at the start of the name (20260614 …).';
+    $('#time-label').textContent = n ? label() : tx('No dates yet: orthomosaics need the flight date at the start of the name (20260614 …).');
   }
 
   function rebuild() {
@@ -66,7 +67,7 @@ export function setupTimebar({ S, store, mapview, satPref, fetchPasses, kept = n
       const { from, to } = passSpan(ready());
       passes = await fetchPasses(src, bbox, from, to);
       searched = 'done';
-    } catch (ex) { searched = `failed:${ex.message || 'no answer'}`; }
+    } catch (ex) { searched = `failed:${ex.message || tx('no answer')}`; }
     busy = false;
     rebuild();
   }
@@ -77,26 +78,26 @@ export function setupTimebar({ S, store, mapview, satPref, fetchPasses, kept = n
     if (!open) return;
     const n = stops.length;
     let status = '';
-    if (busy) status = 'Looking for Sentinel-2 pictures over the map…';
-    else if (searched === 'none') status = kept?.areas().length ? 'Your orthomosaics and the Sentinel-2 pictures kept in this browser.' : 'Only your orthomosaics. For Sentinel-2 dates, choose Copernicus Sentinel-2 under Settings, Satellite imagery.';
-    else if (searched === 'zoom') status = 'Zoom in to your fields, then Search here, to add the Sentinel-2 dates.';
-    else if (searched.startsWith('failed:')) status = `Sentinel-2 dates could not be read (${searched.slice(7)}).`;
-    else if (searched === 'done') status = `${passes.length} Sentinel-2 date${passes.length === 1 ? '' : 's'} with at most the cloud set under Settings. Where a date's pass did not reach, the newest earlier picture fills in.`;
+    if (busy) status = tx('Looking for Sentinel-2 pictures over the map…');
+    else if (searched === 'none') status = kept?.areas().length ? tx('Your orthomosaics and the Sentinel-2 pictures kept in this browser.') : tx('Only your orthomosaics. For Sentinel-2 dates, choose Copernicus Sentinel-2 under Settings, Satellite imagery.');
+    else if (searched === 'zoom') status = tx('Zoom in to your fields, then Search here, to add the Sentinel-2 dates.');
+    else if (searched.startsWith('failed:')) status = tx`Sentinel-2 dates could not be read (${searched.slice(7)}).`;
+    else if (searched === 'done') status = tx`${passes.length} Sentinel-2 date${passes.length === 1 ? '' : 's'} with at most the cloud set under Settings. Where a date's pass did not reach, the newest earlier picture fills in.`;
     const ticks = stops.map((s, k) => h('span', { class: `tb-tick${s.orthoIds.length ? ' ortho' : ''}${s.pass ? ' pass' : ''}${s.pass?.kept ? ' kept' : ''}`, style: `left: ${n > 1 ? (k / (n - 1)) * 100 : 50}%` }));
     bar.replaceChildren(
       h('div', { class: 'tb-row' },
-        h('button', { class: 'btn', id: 'time-prev', 'aria-label': 'Earlier', title: 'Earlier (←)', disabled: at <= 0, onclick: () => show(at - 1) }, '‹'),
+        h('button', { class: 'btn', id: 'time-prev', 'aria-label': tx('Earlier'), title: tx('Earlier (←)'), disabled: at <= 0, onclick: () => show(at - 1) }, '‹'),
         h('div', { class: 'tb-track' },
-          h('input', { type: 'range', id: 'time-range', min: '0', max: String(Math.max(0, n - 1)), step: '1', value: String(Math.max(0, at)), disabled: !n, 'aria-label': 'Date', 'aria-valuetext': stopText(stops, at),
+          h('input', { type: 'range', id: 'time-range', min: '0', max: String(Math.max(0, n - 1)), step: '1', value: String(Math.max(0, at)), disabled: !n, 'aria-label': tx('Date'), 'aria-valuetext': stopText(stops, at),
             oninput: (e) => show(Number(e.target.value)) }),
           h('div', { class: 'tb-ticks', 'aria-hidden': 'true' }, ticks)),
-        h('button', { class: 'btn', id: 'time-next', 'aria-label': 'Later', title: 'Later (→)', disabled: at >= n - 1, onclick: () => show(at + 1) }, '›'),
-        h('button', { class: 'btn', id: 'time-close', 'aria-label': 'Close the slider', title: 'Close: the map shows your own choice again', onclick: close }, '×')),
+        h('button', { class: 'btn', id: 'time-next', 'aria-label': tx('Later'), title: tx('Later (→)'), disabled: at >= n - 1, onclick: () => show(at + 1) }, '›'),
+        h('button', { class: 'btn', id: 'time-close', 'aria-label': tx('Close the slider'), title: tx('Close: the map shows your own choice again'), onclick: close }, '×')),
       h('div', { class: 'tb-row tb-text' },
-        h('b', { id: 'time-label' }, n ? stopText(stops, at) : 'No dates yet: orthomosaics need the flight date at the start of the name (20260614 …).'),
+        h('b', { id: 'time-label' }, n ? stopText(stops, at) : tx('No dates yet: orthomosaics need the flight date at the start of the name (20260614 …).')),
         h('span', { class: 'muted', id: 'time-status' }, status),
-        layers().length > 1 ? h('button', { class: 'btn', id: 'time-layer', title: 'Which of the kept layers to show', onclick: () => { const L = layers(); layer = L[(L.indexOf(layer || L[0]) + 1) % L.length]; paint(); show(at); } }, `Kept: ${layer || layers()[0]}`) : null,
-        source() ? h('button', { class: 'btn', id: 'time-search', disabled: busy, onclick: search }, 'Search here') : null));
+        layers().length > 1 ? h('button', { class: 'btn', id: 'time-layer', title: tx('Which of the kept layers to show'), onclick: () => { const L = layers(); layer = L[(L.indexOf(layer || L[0]) + 1) % L.length]; paint(); show(at); } }, tx`Kept: ${layer || layers()[0]}`) : null,
+        source() ? h('button', { class: 'btn', id: 'time-search', disabled: busy, onclick: search }, tx('Search here')) : null));
     update();
   }
 

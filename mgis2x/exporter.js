@@ -1,5 +1,6 @@
 // Build export files from selected layers. Pure: returns file contents, writes nothing.
 
+import { tx } from './i18n.js';
 import { kmlChunk, kmlPlacemark, kmlStyle } from './kml.js';
 import { fieldOutline } from './outline.js';
 import { toLonLat } from './utm.js';
@@ -72,7 +73,7 @@ export function exportPlan(layers, mode) {
 export function buildExport(project, layers, opts) {
   const { mode, epsg, method = 'corners', nameFrom = 'label', attrs = true, stamp = true, now = new Date() } = opts;
   const conv = toLonLat(epsg);
-  if (!conv) throw new Error('Choose the coordinate system of this project first.');
+  if (!conv) throw new Error(tx('Choose the coordinate system of this project first.'));
   const tail = stamp ? `_${timeStamp(now)}` : '';
   const projectName = safeFileName(project.name || 'project');
   const used = new Set();

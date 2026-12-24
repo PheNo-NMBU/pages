@@ -2,6 +2,7 @@
 // field boundaries of those fields or of the whole season if wanted. Pure; the page (ui/export.js)
 // shows `preview`, which holds exactly the shapes that go into the files.
 
+import { tx } from '../mgis2x/i18n.js';
 import { safeFileName, timeStamp } from '../mgis2x/exporter.js';
 import { fieldOutline, polygonArea } from '../mgis2x/outline.js';
 import { TrialError } from './trial/design.js';
@@ -41,16 +42,16 @@ export function fieldBoundary(field, shapes, built = null) {
  */
 export function buildSeasonExport(ws, shapesById, groupId, o) {
   const g = ws.groups.find((x) => x.id === groupId);
-  if (!g) throw new TrialError('The season is not there any more.');
+  if (!g) throw new TrialError(tx('The season is not there any more.'));
   const now = o.now || new Date(), convert = o.convert || same, zone = ws.zone, notes = [], files = [];
   const kinds = (o.kinds || []).filter((k) => FORMATS.some((f) => f.key === k)), machine = o.machine || null;
   const picked = g.fields.filter((id) => (o.fields || []).includes(id) && ws.fields[id]);
-  if (!picked.length) throw new TrialError('Tick at least one field.');
-  if (!kinds.length && !machine) throw new TrialError('Choose at least one kind of file.');
+  if (!picked.length) throw new TrialError(tx('Tick at least one field.'));
+  if (!kinds.length && !machine) throw new TrialError(tx('Choose at least one kind of file.'));
   const many = picked.length > 1, enc = new TextEncoder();
   const preview = { zone, plots: [], lines: [], points: [], boundaries: [] };
   const wantPlots = o.plots !== false;
-  const toView = (epsg) => { const f = convert(epsg, zone); if (!f) notes.push(`A field in EPSG ${epsg} cannot be shown in the preview.`); return f; };
+  const toView = (epsg) => { const f = convert(epsg, zone); if (!f) notes.push(tx`A field in EPSG ${epsg} cannot be shown in the preview.`); return f; };
   const built = {};
   let plotCount = 0, lineCount = 0, pointCount = 0, detail = '';
 
@@ -80,25 +81,25 @@ export function buildSeasonExport(ws, shapesById, groupId, o) {
       if (machine) {
         // a field that came from a file: its plots and lines go to the machine as they are
         const plots = of(['plots'], 3, 'plot'), lines = of(['lines', 'ab'], 2, 'line');
-        if (!plots.length) { notes.push(`${f.name}: no plots, so nothing for a machine.`); continue; }
+        if (!plots.length) { notes.push(tx`${f.name}: no plots, so nothing for a machine.`); continue; }
         const whole = (v) => (Number.isInteger(Number(v)) && String(v).trim() !== '' ? Number(v) : 0);
         built[id] = { stored: true, record: { zone: f.epsg }, spray: false, frame: fieldBoundary(f, shapesById[id]) || plots[0].coords, lineTypes: [],
           plots: plots.map((p, i) => ({ coords: p.coords, label: p.properties.label || String(i + 1), removed: false,
             attrs: { ...p.properties, ROW: whole(p.properties.ROW ?? p.properties.row), COL: whole(p.properties.COL ?? p.properties.col ?? p.properties.column), NUMBER: i + 1, NAME: p.properties.label || '', AREA: Math.round(polygonArea(p.coords) * 100) / 100, ID: p.properties.ID ?? 2100 } })),
           lines: lines.map((l, i) => ({ coords: l.coords, attrs: { ID: whole(l.properties.ID) || 1100, NAME: l.properties.label || l.properties.NAME || `Line ${i + 1}` } })) };
-        if (machine.kind === 'wintersteiger' && !plots.some((p) => whole(p.properties.ROW ?? p.properties.row))) notes.push(`${f.name}: its table has no ROW and COL, so they are written as 0.`);
+        if (machine.kind === 'wintersteiger' && !plots.some((p) => whole(p.properties.ROW ?? p.properties.row))) notes.push(tx`${f.name}: its table has no ROW and COL, so they are written as 0.`);
         plotCount += plots.length;
         if (machine.kind === 'trimble') lineCount += lines.length;
         if (view) { preview.plots.push(...plots.map((p) => p.coords.map(view))); if (machine.kind === 'trimble') preview.lines.push(...lines.map((p) => p.coords.map(view))); }
         continue;
       }
       const plots = wantPlots ? of(['plots'], 3, 'plot') : [], lines = o.lines ? of(['lines', 'ab'], 2, 'line') : [], points = o.points ? of(['points'], 1, 'point') : [];
-      if (!plots.length && !lines.length && !points.length) { notes.push(`${f.name}: nothing to export with these choices.`); continue; }
+      if (!plots.length && !lines.length && !points.length) { notes.push(tx`${f.name}: nothing to export with these choices.`); continue; }
       plotCount += plots.length; lineCount += lines.length; pointCount += points.length;
       if (view) { preview.plots.push(...plots.map((p) => p.coords.map(view))); preview.lines.push(...lines.map((p) => p.coords.map(view))); preview.points.push(...points.map((p) => view(p.coords[0]))); }
       const stem = `${safeFileName(f.name)}_${timeStamp(now)}`;
       for (const key of kinds) {
-        if (key === 'mgis2x') { notes.push(`${f.name}: the trial file is only for trials made here.`); continue; }
+        if (key === 'mgis2x') { notes.push(tx`${f.name}: the trial file is only for trials made here.`); continue; }
         if (key === 'kml') { kml(f.name, [...plots, ...lines, ...points], f.epsg, g.style?.color, true).forEach((d, i, all) => files.push({ name: `${dir}${stem}${all.length > 1 ? `_part${i + 1}` : ''}.kml`, bytes: enc.encode(d.text) })); continue; }
         for (const [what, list] of [['plots', plots], ['lines', lines], ['points', points]]) {
           if (!list.length) continue;
@@ -119,7 +120,7 @@ export function buildSeasonExport(ws, shapesById, groupId, o) {
     let ring = null;
     try { ring = fieldBoundary(f, shapesById[id], built[id]); } catch { ring = null; }
     const tf = ring && convert(f.epsg, zone);
-    if (!ring || !tf) { notes.push(`${f.name}: no boundary (it has no plots${ring ? ' in a zone that can be converted' : ''}).`); continue; }
+    if (!ring || !tf) { notes.push(tx`${f.name}: no boundary (it has no plots${ring ? tx(' in a zone that can be converted') : ''}).`); continue; }
     bounds.push({ name: f.name, ring: ring.map(tf) });
   }
   preview.boundaries.push(...bounds);
@@ -127,12 +128,12 @@ export function buildSeasonExport(ws, shapesById, groupId, o) {
 
   if (machine) {
     const trials = picked.filter((id) => built[id]).map((id) => ({ id, t: built[id], name: ws.fields[id].name }));
-    if (!trials.length) throw new TrialError('Files for a machine need at least one field with plots.');
-    if (machine.tmx && trials.some((x) => x.t.stored)) throw new TrialError('The TMX-2050 layout is only for trials made here: it needs the design and its machine.');
+    if (!trials.length) throw new TrialError(tx('Files for a machine need at least one field with plots.'));
+    if (machine.tmx && trials.some((x) => x.t.stored)) throw new TrialError(tx('The TMX-2050 layout is only for trials made here: it needs the design and its machine.'));
     if (machine.kind === 'wintersteiger') {
       const out = wintersteigerFiles(trials, now);
       files.push(...out.files);
-      if (bounds.length) notes.push('The WINTERSTEIGER file has no place for boundaries; they are left out.');
+      if (bounds.length) notes.push(tx('The WINTERSTEIGER file has no place for boundaries; they are left out.'));
       preview.boundaries = [];
       return done(out.zipName);
     }
@@ -152,14 +153,14 @@ export function buildSeasonExport(ws, shapesById, groupId, o) {
       else if (key === 'shp') { const s = shapefile(boundaryItems, zone, now); for (const ext of ['shp', 'shx', 'dbf', 'prj', 'cpg']) files.push({ name: `${stem}.${ext}`, bytes: s[ext] }); }
       else files.push({ name: `${stem}_${key === 'geojson_utm' ? 'utm' : 'lonlat'}.geojson`, bytes: enc.encode(geojson(`${g.name} boundaries`, boundaryItems, zone, key === 'geojson_utm')) });
     }
-    if (!kinds.some((k) => GENERIC.includes(k))) notes.push('Boundaries are written as GeoJSON, KML or Shapefile; choose one of those to get them.');
+    if (!kinds.some((k) => GENERIC.includes(k))) notes.push(tx('Boundaries are written as GeoJSON, KML or Shapefile; choose one of those to get them.'));
   }
-  if (!files.length) throw new TrialError('There is nothing to export with these choices.');
+  if (!files.length) throw new TrialError(tx('There is nothing to export with these choices.'));
   return done(`${safeFileName(many ? g.name : ws.fields[picked[0]].name)}_${timeStamp(now)}.zip`);
 
   function done(zipName) {
-    const n = (k, one, more = `${one}s`) => `${k} ${k === 1 ? one : more}`;
-    const summary = [n(picked.length, 'field'), n(plotCount, 'plot'), ...(lineCount ? [n(lineCount, 'line')] : []), ...(pointCount ? [n(pointCount, 'point')] : []), ...(preview.boundaries.length ? [n(preview.boundaries.length, 'boundary', 'boundaries')] : [])].join(', ');
+    const n = (k, one) => tx`${k} ${k === 1 ? one : one === 'boundary' ? 'boundaries' : `${one}s`}`;
+    const summary = [n(picked.length, 'field'), n(plotCount, 'plot'), ...(lineCount ? [n(lineCount, 'line')] : []), ...(pointCount ? [n(pointCount, 'point')] : []), ...(preview.boundaries.length ? [n(preview.boundaries.length, 'boundary')] : [])].join(', ');
     return { files, notes, summary, detail, zipName, preview };
   }
 }

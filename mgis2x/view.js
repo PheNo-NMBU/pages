@@ -1,12 +1,14 @@
 // What the layer list shows: search, filters, sort. Pure functions.
 
+import { counted, tx } from './i18n.js';
+
 export const TYPE_CHOICES = [
-  { key: 'polygon', label: 'Polygons' }, { key: 'polyline', label: 'Lines' },
-  { key: 'point', label: 'Points' }, { key: 'label', label: 'Labels' },
+  { key: 'polygon', label: tx('Polygons') }, { key: 'polyline', label: tx('Lines') },
+  { key: 'point', label: tx('Points') }, { key: 'label', label: tx('Labels') },
 ];
 export const SORTS = [
-  { key: 'index', label: 'File order' }, { key: 'name', label: 'Name' },
-  { key: 'count', label: 'Objects' }, { key: 'type', label: 'Type' }, { key: 'group', label: 'Field' },
+  { key: 'index', label: tx('File order') }, { key: 'name', label: tx('Name') },
+  { key: 'count', label: tx('Objects') }, { key: 'type', label: tx('Type') }, { key: 'group', label: tx('Field') },
 ];
 
 /** Lower case with accents removed; ø, æ and å stay letters of their own. */
@@ -68,5 +70,5 @@ export const filtersActive = (f) => !!(f.types?.length || f.attrs || f.selected 
 
 /** Short count: '70 of 157' or '157 layers'. */
 export function countText(shown, total, noun = 'layer') {
-  return shown === total ? `${total} ${noun}${total === 1 ? '' : 's'}` : `${shown} of ${total}`;
+  return shown === total ? counted(total, noun) : tx`${shown} of ${total}`;
 }

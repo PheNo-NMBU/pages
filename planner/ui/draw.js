@@ -1,4 +1,5 @@
 // Drawing areas, lines and points by hand, into a layer of their own or one that is there already.
+import { tx, logged } from '../../mgis2x/i18n.js';
 import { $, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import * as M from '../model.js';
@@ -24,16 +25,16 @@ export function setupDraw(app) {
   const editName = () => { const f = edit && S().ws.fields[edit.fieldId]; return f ? (f.layers.length > 1 ? `${f.name}: ${f.layers[edit.n].name}` : f.name) : ''; };
 
   function showBar() {
-    const k = D.kindOf(kind), where = edit ? `Adding to "${editName()}". ` : '';
-    const text = kind === 'points' ? `${where}Tap where the point is.`
-      : count === 0 ? `${where}Tap the first ${kind === 'plots' ? 'corner of the area' : 'point of the line'}. It catches on corners, ends, midpoints and lines.`
-        : count < k.need ? `${count} point${count === 1 ? '' : 's'}. Tap the next ${kind === 'plots' ? 'corner' : 'point'}.`
-          : `${count} points. Tap on, or ${kind === 'plots' ? 'tap the first corner' : 'tap the last point again'} to finish.`;
-    bar.replaceChildren(...[h('span', { id: 'drawbar-text' }, count && SNAP_NAMES[caught] ? `Caught: ${SNAP_NAMES[caught]}. ${text}` : text),
-      app.snapSheet ? h('button', { class: 'btn small', id: 'draw-snap', title: 'What the point catches on', onclick: () => app.snapSheet() }, 'Snap…') : null,
-      count ? h('button', { class: 'btn small', id: 'draw-undo', onclick: () => mapview.shapeUndo() }, 'Undo') : null,
-      kind !== 'points' && count >= k.need ? h('button', { class: 'btn small primary', id: 'draw-finish', onclick: () => mapview.shapeFinish() }, 'Finish') : null,
-      h('button', { class: 'btn small', id: 'draw-done', onclick: () => stop() }, edit ? 'Done' : 'Cancel')].filter(Boolean));
+    const k = D.kindOf(kind), where = edit ? tx`Adding to "${editName()}". ` : '';
+    const text = kind === 'points' ? tx`${where}Tap where the point is.`
+      : count === 0 ? tx`${where}Tap the first ${kind === 'plots' ? tx('corner of the area') : tx('point of the line')}. It catches on corners, ends, midpoints and lines.`
+        : count < k.need ? tx`${count} point${count === 1 ? '' : 's'}. Tap the next ${kind === 'plots' ? 'corner' : 'point'}.`
+          : tx`${count} points. Tap on, or ${kind === 'plots' ? tx('tap the first corner') : tx('tap the last point again')} to finish.`;
+    bar.replaceChildren(...[h('span', { id: 'drawbar-text' }, count && SNAP_NAMES[caught] ? tx`Caught: ${SNAP_NAMES[caught]}. ${text}` : text),
+      app.snapSheet ? h('button', { class: 'btn small', id: 'draw-snap', title: tx('What the point catches on'), onclick: () => app.snapSheet() }, tx('Snap…')) : null,
+      count ? h('button', { class: 'btn small', id: 'draw-undo', onclick: () => mapview.shapeUndo() }, tx('Undo')) : null,
+      kind !== 'points' && count >= k.need ? h('button', { class: 'btn small primary', id: 'draw-finish', onclick: () => mapview.shapeFinish() }, tx('Finish')) : null,
+      h('button', { class: 'btn small', id: 'draw-done', onclick: () => stop() }, edit ? tx('Done') : tx('Cancel'))].filter(Boolean));
     bar.hidden = false;
     $('#empty')?.setAttribute('hidden', '');
   }
@@ -49,12 +50,12 @@ export function setupDraw(app) {
     const name = editName(), was = !bar.hidden;
     kind = null; edit = null; hint = null; count = 0; bar.hidden = true;
     if (!fromMap) mapview.stopMode();
-    if (was && tell && name) toast(`Stopped adding to "${name}".`);
+    if (was && tell && name) toast(tx`Stopped adding to "${name}".`);
   }
 
   /** Start a new shape; the layer is asked for when it is finished. */
   async function start(k = null, where = null) {
-    if (!k) k = await ask('Draw on the map', D.DRAW_KINDS.map((x) => ({ key: x.key, label: x.label, sub: x.sub })));
+    if (!k) k = await ask(tx('Draw on the map'), D.DRAW_KINDS.map((x) => ({ key: x.key, label: x.label, sub: x.sub })));
     if (!k) return;
     app.closeLayerSheet();
     stop();
@@ -67,8 +68,8 @@ export function setupDraw(app) {
     const f = S().ws.fields[fieldId];
     if (!f || f.trial) return;
     const able = f.layers.map((l, i) => ({ l, i })).filter((x) => D.DRAW_KINDS.some((k) => k.key === x.l.kind));
-    if (!able.length) { toast('AB lines come from the tractor; shapes cannot be drawn into them.', 'warn'); return; }
-    if (n === null && able.length > 1) { const key = await ask(`Add to which layer of "${f.name}"`, able.map((x) => ({ key: String(x.i), label: x.l.name, sub: D.kindOf(x.l.kind).label }))); if (!key) return; n = Number(key); }
+    if (!able.length) { toast(tx('AB lines come from the tractor; shapes cannot be drawn into them.'), 'warn'); return; }
+    if (n === null && able.length > 1) { const key = await ask(tx`Add to which layer of "${f.name}"`, able.map((x) => ({ key: String(x.i), label: x.l.name, sub: D.kindOf(x.l.kind).label }))); if (!key) return; n = Number(key); }
     n ??= able[0].i;
     app.closeLayerSheet();
     stop();
@@ -87,14 +88,14 @@ export function setupDraw(app) {
     let saved = false;
     const groups = [...ws.groups.filter((g) => g.permanent), ...ws.groups.filter((g) => !g.permanent)];
     const sel = S().selField && M.groupOfField(ws, S().selField);
-    const layerSel = h('select', { class: 'textfield', id: 'dr-layer', 'aria-label': 'Layer' },
-      h('option', { value: '+new' }, 'A new layer'), targets.map((t) => h('option', { value: t.key }, `${t.label} (${t.group})`)));
-    const nameIn = h('input', { class: 'textfield', id: 'dr-name', type: 'text', maxlength: '60', placeholder: `Name of the new layer, such as ${myKind === 'plots' ? 'Buildings' : myKind === 'lines' ? 'Drains' : 'Sensors'}`, 'aria-label': 'Name of the new layer' });
-    const groupSel = h('select', { class: 'textfield', id: 'dr-group', 'aria-label': 'Group of the new layer' },
-      groups.map((g) => h('option', { value: g.id, selected: g.id === (hint?.groupId || sel?.id || groups[0]?.id) }, g.permanent ? `${g.name} (not tied to a season)` : g.name)),
-      h('option', { value: '+group', selected: !groups.length }, 'A new group that is not tied to a season'));
-    const labelIn = h('input', { class: 'textfield', id: 'dr-label', type: 'text', maxlength: '120', 'aria-label': 'Name of the shape' });
-    const colsEl = h('div', { id: 'dr-cols' }), newEl = h('div', { id: 'dr-new' }, h('div', { class: 'drlab' }, 'Its name'), nameIn, h('div', { class: 'drlab' }, 'In the group'), groupSel);
+    const layerSel = h('select', { class: 'textfield', id: 'dr-layer', 'aria-label': tx('Layer') },
+      h('option', { value: '+new' }, tx('A new layer')), targets.map((t) => h('option', { value: t.key }, `${t.label} (${t.group})`)));
+    const nameIn = h('input', { class: 'textfield', id: 'dr-name', type: 'text', maxlength: '60', placeholder: tx`Name of the new layer, such as ${myKind === 'plots' ? tx('Buildings') : myKind === 'lines' ? tx('Drains') : tx('Sensors')}`, 'aria-label': tx('Name of the new layer') });
+    const groupSel = h('select', { class: 'textfield', id: 'dr-group', 'aria-label': tx('Group of the new layer') },
+      groups.map((g) => h('option', { value: g.id, selected: g.id === (hint?.groupId || sel?.id || groups[0]?.id) }, g.permanent ? tx`${g.name} (not tied to a season)` : g.name)),
+      h('option', { value: '+group', selected: !groups.length }, tx('A new group that is not tied to a season')));
+    const labelIn = h('input', { class: 'textfield', id: 'dr-label', type: 'text', maxlength: '120', 'aria-label': tx('Name of the shape') });
+    const colsEl = h('div', { id: 'dr-cols' }), newEl = h('div', { id: 'dr-new' }, h('div', { class: 'drlab' }, tx('Its name')), nameIn, h('div', { class: 'drlab' }, tx('In the group')), groupSel);
     const target = () => (fixed || targets.find((t) => t.key === layerSel.value) || null);
     const sync = () => {
       const t = target();
@@ -110,15 +111,15 @@ export function setupDraw(app) {
       const label = labelIn.value.trim() || labelIn.placeholder;
       if (t) {
         const tf = transformer(zone, t.epsg);
-        if (!tf) { toast('This layer has a coordinate system the map cannot convert to.', 'bad'); return; }
+        if (!tf) { toast(tx('This layer has a coordinate system the map cannot convert to.'), 'bad'); return; }
         const feat = D.newFeature(myKind, mapCoords.map((p) => tf(p.slice())), label, attrs);
-        updateLayer(t.fieldId, t.n, { features: [...(app.shapes()[t.fieldId]?.[t.n]?.features || []), feat] }, `Drew ${shapesText([feat], [0], myKind)} in "${S().ws.fields[t.fieldId].name}"`);
+        updateLayer(t.fieldId, t.n, { features: [...(app.shapes()[t.fieldId]?.[t.n]?.features || []), feat] }, logged`Drew ${shapesText([feat], [0], myKind)} in "${S().ws.fields[t.fieldId].name}"`);
         edit = { fieldId: t.fieldId, n: t.n };
       } else {
         const name = nameIn.value.trim();
-        if (!name) { nameIn.focus(); toast('Give the new layer a name.', 'warn'); return; }
+        if (!name) { nameIn.focus(); toast(tx('Give the new layer a name.'), 'warn'); return; }
         let groupId = groupSel.value;
-        if (groupId === '+group') { const id = M.newId('g'); setWs(M.addGroup(S().ws, 'Own layers', id, true)); groupId = id; }
+        if (groupId === '+group') { const id = M.newId('g'); setWs(M.addGroup(S().ws, tx('Own layers'), id, true)); groupId = id; }
         const id = await app.addDrawnField(groupId, name, myKind, zone, D.newFeature(myKind, mapCoords, label, attrs));
         if (!id) return;
         edit = { fieldId: id, n: 0 };
@@ -128,18 +129,18 @@ export function setupDraw(app) {
       sheet.close();
     };
     for (const el of [nameIn, labelIn]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
-    const sheet = openSheet({ title: fixed ? `New ${k.noun} in "${fixed.label}"` : `Keep this ${k.noun}`, onClose: () => {
+    const sheet = openSheet({ title: fixed ? tx`New ${k.noun} in "${fixed.label}"` : tx`Keep this ${k.noun}`, onClose: () => {
       asking = false; bar.style.display = '';
       mapview.setPicked(null);
       if (!saved && !edit) { stop(); return; }
       if (kind !== myKind) return;           // drawing was stopped or changed meanwhile
-      if (saved) toast(`Kept in "${editName()}". Tap the map for the next ${k.noun}, or press Done.`);
+      if (saved) toast(tx`Kept in "${editName()}". Tap the map for the next ${k.noun}, or press Done.`);
       begin();
     }, body: h('div', { class: 'drform' },
-      h('p', { class: 'muted', id: 'dr-measure' }, D.measureText(myKind, mapCoords) || 'One point'),
-      fixed ? null : h('div', { class: 'drlab' }, 'Layer'), fixed ? null : layerSel, fixed ? null : newEl,
-      h('div', { class: 'drlab' }, `Name of the ${k.noun}`), labelIn, colsEl),
-    foot: [h('button', { class: 'btn', id: 'dr-drop', onclick: () => sheet.close() }, 'Throw away'), h('button', { class: 'btn primary', id: 'dr-save', onclick: save }, 'Keep')] });
+      h('p', { class: 'muted', id: 'dr-measure' }, D.measureText(myKind, mapCoords) || tx('One point')),
+      fixed ? null : h('div', { class: 'drlab' }, tx('Layer')), fixed ? null : layerSel, fixed ? null : newEl,
+      h('div', { class: 'drlab' }, tx`Name of the ${k.noun}`), labelIn, colsEl),
+    foot: [h('button', { class: 'btn', id: 'dr-drop', onclick: () => sheet.close() }, tx('Throw away')), h('button', { class: 'btn primary', id: 'dr-save', onclick: save }, tx('Keep'))] });
     sync();
     (fixed || targets.length ? labelIn : nameIn).focus();
   }

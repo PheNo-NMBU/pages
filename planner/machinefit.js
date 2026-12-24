@@ -2,6 +2,8 @@
 // between rows against the distance the machine needs to lift and lower, and the headlands against
 // its turning radius. Pure. Nothing here stops the user: the findings are advice.
 
+import { tx } from '../mgis2x/i18n.js';
+
 const mm = (v) => Math.round(v * 1000);
 const m2 = (v) => v.toFixed(2);
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
@@ -65,39 +67,39 @@ const num = (v) => { const n = Number(String(v ?? '').trim().replace(',', '.'));
  */
 export function machineFit(t, machine, outline = null) {
   const ms = trialMeasures(t), out = [];
-  if (!ms) return [{ level: 'info', text: 'The trial has no plots.' }];
+  if (!ms) return [{ level: 'info', text: tx('The trial has no plots.') }];
   const w = num(machine.working_width), sections = num(machine.sections) ? Math.round(num(machine.sections)) : null, lift = num(machine.lift), turn = num(machine.turning);
-  if (!w && !lift && !turn) return [{ level: 'info', text: 'Give the working width, the lift distance or the turning radius to check the trial against the machine.' }];
+  if (!w && !lift && !turn) return [{ level: 'info', text: tx('Give the working width, the lift distance or the turning radius to check the trial against the machine.') }];
   if (w) {
     for (const pw of ms.widths) {
-      if (Math.abs(pw - w) < 0.005) out.push({ level: 'ok', text: `Plots of ${m2(pw)} m are one pass of the machine.` });
-      else if (whole(pw / w)) out.push({ level: 'ok', text: `Plots of ${m2(pw)} m are ${Math.round(pw / w)} passes of ${m2(w)} m.` });
-      else if (sections && sections > 1 && pw < w && whole(pw / (w / sections))) out.push({ level: 'ok', text: `Plots of ${m2(pw)} m are ${Math.round(pw / (w / sections))} of the ${sections} sections (${m2(w / sections)} m each).` });
-      else out.push({ level: 'warn', text: `Plots of ${m2(pw)} m are not a whole number of passes of ${m2(w)} m${sections && sections > 1 ? ` or of sections of ${m2(w / sections)} m` : ''}.` });
+      if (Math.abs(pw - w) < 0.005) out.push({ level: 'ok', text: tx`Plots of ${m2(pw)} m are one pass of the machine.` });
+      else if (whole(pw / w)) out.push({ level: 'ok', text: tx`Plots of ${m2(pw)} m are ${Math.round(pw / w)} passes of ${m2(w)} m.` });
+      else if (sections && sections > 1 && pw < w && whole(pw / (w / sections))) out.push({ level: 'ok', text: tx`Plots of ${m2(pw)} m are ${Math.round(pw / (w / sections))} of the ${sections} sections (${m2(w / sections)} m each).` });
+      else out.push({ level: 'warn', text: tx`Plots of ${m2(pw)} m are not a whole number of passes of ${m2(w)} m${sections && sections > 1 ? tx` or of sections of ${m2(w / sections)} m` : ''}.` });
     }
     const tight = ms.colGaps.filter((g) => g.gap < -0.005);
-    if (tight.length) out.push({ level: 'warn', text: `Columns ${tight[0].after} and ${tight[0].after + 1} overlap by ${m2(-tight[0].gap)} m.` });
+    if (tight.length) out.push({ level: 'warn', text: tx`Columns ${tight[0].after} and ${tight[0].after + 1} overlap by ${m2(-tight[0].gap)} m.` });
   }
   if (lift) {
     const short = ms.rowGaps.filter((g) => g.gap < lift - 0.005);
-    if (!ms.rowGaps.length) out.push({ level: 'info', text: 'There is one row, so no way between rows to check.' });
-    else if (!short.length) out.push({ level: 'ok', text: `Every way between rows is at least ${m2(lift)} m, enough to lift and lower.` });
-    else out.push({ level: 'warn', text: `The way after row ${short[0].after} is ${m2(short[0].gap)} m${short.length > 1 ? ` (and ${short.length - 1} more are short)` : ''}; the machine needs ${m2(lift)} m to lift and lower.` });
+    if (!ms.rowGaps.length) out.push({ level: 'info', text: tx('There is one row, so no way between rows to check.') });
+    else if (!short.length) out.push({ level: 'ok', text: tx`Every way between rows is at least ${m2(lift)} m, enough to lift and lower.` });
+    else out.push({ level: 'warn', text: tx`The way after row ${short[0].after} is ${m2(short[0].gap)} m${short.length > 1 ? tx` (and ${short.length - 1} more are short)` : ''}; the machine needs ${m2(lift)} m to lift and lower.` });
     const tooShort = ms.lengths.filter((l) => l < lift - 0.005);
-    if (tooShort.length) out.push({ level: 'warn', text: `Plots of ${m2(tooShort[0])} m length are shorter than the lift distance of ${m2(lift)} m.` });
+    if (tooShort.length) out.push({ level: 'warn', text: tx`Plots of ${m2(tooShort[0])} m length are shorter than the lift distance of ${m2(lift)} m.` });
   }
   if (turn) {
     const need = 2 * turn + (w || 0) / 2;
-    if (!outline || outline.length < 3) out.push({ level: 'info', text: `Turning needs about ${m2(need)} m of headland at each end. Mark a field outline (tap a polygon of a layer, then "Use as field outline") to have the headlands measured.` });
+    if (!outline || outline.length < 3) out.push({ level: 'info', text: tx`Turning needs about ${m2(need)} m of headland at each end. Mark a field outline (tap a polygon of a layer, then "Use as field outline") to have the headlands measured.` });
     else {
-      const ends = [['beyond the last row', ms.u], ['before row 1', ms.u.map((x) => -x)]];
+      const ends = [[tx('beyond the last row'), ms.u], [tx('before row 1'), ms.u.map((x) => -x)]];
       const c = [ms.u[0] * ms.mid[0] + ms.v[0] * ms.mid[1], ms.u[1] * ms.mid[0] + ms.v[1] * ms.mid[1]];
       for (const [name, dir] of ends) {
         const d = distanceToRing(c, dir, outline);
-        if (d === null) { out.push({ level: 'info', text: 'The trial is not inside the field outline, so the headlands cannot be measured.' }); break; }
+        if (d === null) { out.push({ level: 'info', text: tx('The trial is not inside the field outline, so the headlands cannot be measured.') }); break; }
         const have = d - ms.halfLength;
-        out.push(have >= need - 0.005 ? { level: 'ok', text: `The headland ${name} is ${m2(have)} m; turning needs about ${m2(need)} m.` }
-          : { level: 'warn', text: `The headland ${name} is ${m2(Math.max(0, have))} m; turning with a radius of ${m2(turn)} m needs about ${m2(need)} m.` });
+        out.push(have >= need - 0.005 ? { level: 'ok', text: tx`The headland ${name} is ${m2(have)} m; turning needs about ${m2(need)} m.` }
+          : { level: 'warn', text: tx`The headland ${name} is ${m2(Math.max(0, have))} m; turning with a radius of ${m2(turn)} m needs about ${m2(need)} m.` });
       }
     }
   }

@@ -2,6 +2,7 @@
 // A trial gets Move, Design, Labels and Export; another layer its table, colours and zoom. Each button opens the same
 // sheet its menu entry opens, so nothing new is learnt here: it only puts the main work in sight.
 
+import { tx } from '../../mgis2x/i18n.js';
 import { $, esc } from '../../mgis2x/ui/dom.js';
 
 const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -53,12 +54,12 @@ export function setupInspector(app) {
     shown = key;
     const btn = (act, label, tip, icon) => `<button class="btn" data-in="${act}" id="in-${act}" title="${esc(tip)}">${ICONS[icon] || ''}<span>${label}</span></button>`;
     const acts = f.trial
-      ? [final || look ? '' : btn('move', 'Move', 'Move and turn the trial', 'move'), final || look ? '' : btn('design', 'Design', 'Rows, columns, sizes, lines and plot data', 'design'), look ? '' : btn('labels', 'Labels', 'Labels and plot kinds: border plots, plots taken out', 'labels'), btn('export', 'Export', 'Files for MiniGIS, Google My Maps, GIS and machines', 'export')]
-      : [picked ? btn('sel', `${esc(picked)}…`, 'Move, delete or copy the selected shapes, and more', 'move') : '', btn('table', 'Table', 'Its shapes and their columns', 'table'), look ? '' : btn('colour', 'Colour', 'Colours and labels of its season', 'colour'), btn('zoom', 'Zoom to', 'Show all of it', 'zoom')];
-    bar.innerHTML = `<button class="in-name" data-in="name" title="Zoom to ${esc(f.name)}"><small>${f.trial ? (final ? 'Trial, final' : 'Trial') : 'Layer'}</small><b>${esc(f.name)}</b></button>`
+      ? [final || look ? '' : btn('move', tx('Move'), tx('Move and turn the trial'), 'move'), final || look ? '' : btn('design', tx('Design'), tx('Rows, columns, sizes, lines and plot data'), 'design'), look ? '' : btn('labels', tx('Labels'), tx('Labels and plot kinds: border plots, plots taken out'), 'labels'), btn('export', tx('Export'), tx('Files for MiniGIS, Google My Maps, GIS and machines'), 'export')]
+      : [picked ? btn('sel', `${esc(picked)}…`, tx('Move, delete or copy the selected shapes, and more'), 'move') : '', btn('table', tx('Table'), tx('Its shapes and their columns'), 'table'), look ? '' : btn('colour', tx('Colour'), tx('Colours and labels of its season'), 'colour'), btn('zoom', tx('Zoom to'), tx('Show all of it'), 'zoom')];
+    bar.innerHTML = `<button class="in-name" data-in="name" title="${tx`Zoom to ${esc(f.name)}`}"><small>${f.trial ? (final ? tx('Trial, final') : tx('Trial')) : tx('Layer')}</small><b>${esc(f.name)}</b></button>`
       + `<div class="in-acts">${acts.join('')}</div>`
-      + `<button class="btn icon" data-in="more" id="in-more" aria-label="Everything for ${esc(f.name)}" title="Everything for ${esc(f.name)}">⋯</button>`
-      + '<button class="btn icon in-close" data-in="close" aria-label="Clear the selection" title="Clear the selection (Escape)">✕</button>';
+      + `<button class="btn icon" data-in="more" id="in-more" aria-label="${tx`Everything for ${esc(f.name)}`}" title="${tx`Everything for ${esc(f.name)}`}">⋯</button>`
+      + `<button class="btn icon in-close" data-in="close" aria-label="${tx`Clear the selection`}" title="${tx`Clear the selection (Escape)`}">✕</button>`;
   }
   return { paint };
 }

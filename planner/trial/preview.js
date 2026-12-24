@@ -1,5 +1,6 @@
 // A drawing of a built trial as SVG text, and a one-line summary. Pure.
 
+import { tx, locale } from '../../mgis2x/i18n.js';
 import { LINE_MAINTENANCE_BASE, LINE_MAINTENANCE_WAY } from './design.js';
 import { corners } from './place.js';
 
@@ -22,7 +23,7 @@ export function trialSvg(t, { width = 600, height = 440, anchor = null, numbers 
   const ox = pad + (width - 2 * pad - w * k) / 2, oy = pad + (height - 2 * pad - hh * k) / 2;
   const sx = (x) => n1(ox + (x - minX) * k), sy = (y) => n1(oy + (maxY - y) * k);
   const poly = (c) => c.map(([x, y]) => `${sx(x)},${sy(y)}`).join(' ');
-  const out = [`<svg class="trialprev" viewBox="0 0 ${width} ${height}" role="img" aria-label="Drawing of the trial: ${t.plots.length} plots">`];
+  const out = [`<svg class="trialprev" viewBox="0 0 ${width} ${height}" role="img" aria-label="${tx`Drawing of the trial: ${t.plots.length} plots`}">`];
   const spray = t.spray ? ' tp-spray' : '';
   if (t.plots.length <= MAX_DRAWN) {
     const sample = t.plots[0].coords, plotW = Math.hypot(sample[1][0] - sample[0][0], sample[1][1] - sample[0][1]) * k, plotH = Math.hypot(sample[0][0] - sample[3][0], sample[0][1] - sample[3][1]) * k;
@@ -55,8 +56,8 @@ export function trialSvg(t, { width = 600, height = 440, anchor = null, numbers 
 export function trialSummary(t) {
   const p = t.pattern, live = t.plots.filter((f) => !f.removed), area = live.reduce((a, f) => a + f.attrs.AREA, 0);
   const g = (v) => String(Math.round(v / (t.scale || 1) * 100) / 100);
-  const parts = [`${live.length} plot${live.length === 1 ? '' : 's'}`, `${p.rows} row${p.rows === 1 ? '' : 's'} x ${p.cols} column${p.cols === 1 ? '' : 's'}`,
-    `${g(t.size[0])} x ${g(t.size[1])} m`, `plot area ${Math.round(area).toLocaleString('en-GB')} m²`];
-  if (t.lines.length) parts.push(`${t.lines.length} line${t.lines.length === 1 ? '' : 's'}`);
+  const parts = [tx`${live.length} plot${live.length === 1 ? '' : 's'}`, tx`${p.rows} row${p.rows === 1 ? '' : 's'} x ${p.cols} column${p.cols === 1 ? '' : 's'}`,
+    `${g(t.size[0])} x ${g(t.size[1])} m`, tx`plot area ${Math.round(area).toLocaleString(locale('en-GB'))} m²`];
+  if (t.lines.length) parts.push(tx`${t.lines.length} line${t.lines.length === 1 ? '' : 's'}`);
   return parts.join(' · ');
 }

@@ -1,6 +1,7 @@
 // The map: background, the user's images, season layers. Draws what the workspace says;
 // holds no state of its own beyond the map objects. Needs the global `ol`.
 
+import { tx } from '../mgis2x/i18n.js';
 import { ensureProjection, projCode, transformer } from './crs.js';
 import { levelScales } from './pyramid.js';
 import { farFrom } from './strays.js';
@@ -126,7 +127,7 @@ export function createMapView(target, cb = {}) {
   const frameLayer = new ol.layer.Vector({ source: frameSource, zIndex: 9000, updateWhileInteracting: true, updateWhileAnimating: true, style: (f) => {
     const accent = cssColor('--accent', '#0f766e'), kind = f.get('kind');
     if (kind === 'start') {     // where the tractor starts: the A end of the trial's first AB line
-      return new ol.style.Style({ zIndex: 3, text: halo('Start'), image: new ol.style.Circle({ radius: 11, fill: new ol.style.Fill({ color: START_GREEN }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 2.5 }) }) });
+      return new ol.style.Style({ zIndex: 3, text: halo(tx('Start')), image: new ol.style.Circle({ radius: 11, fill: new ol.style.Fill({ color: START_GREEN }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 2.5 }) }) });
     }
     if (kind === 'startA') return new ol.style.Style({ zIndex: 4, text: new ol.style.Text({ text: 'A', font: '800 12px system-ui, sans-serif', fill: new ol.style.Fill({ color: '#ffffff' }) }) });
     if (kind === 'arrow') {     // which way it runs from A
@@ -135,7 +136,7 @@ export function createMapView(target, cb = {}) {
         new ol.style.Style({ zIndex: 2, geometry: new ol.geom.Point(b), image: new ol.style.RegularShape({ points: 3, radius: 8, rotation: Math.PI / 2 - Math.atan2(b[1] - a[1], b[0] - a[0]), fill: new ol.style.Fill({ color: START_GREEN }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 1.5 }) }) })];
     }
     if (kind === 'turnAt') {    // the point the trial turns around, when it is not a corner
-      return new ol.style.Style({ zIndex: 5, text: halo(f.get('text') || 'Turns here', -24), image: new ol.style.Circle({ radius: 12, fill: new ol.style.Fill({ color: 'rgba(219,39,119,0.18)' }), stroke: new ol.style.Stroke({ color: TURN, width: 3 }) }) });
+      return new ol.style.Style({ zIndex: 5, text: halo(f.get('text') || tx('Turns here'), -24), image: new ol.style.Circle({ radius: 12, fill: new ol.style.Fill({ color: 'rgba(219,39,119,0.18)' }), stroke: new ol.style.Stroke({ color: TURN, width: 3 }) }) });
     }
     if (f.get('corner') === undefined) return new ol.style.Style({ stroke: new ol.style.Stroke({ color: accent, width: 2.5, lineDash: [8, 6] }), fill: new ol.style.Fill({ color: 'rgba(255,255,255,0.12)' }) });
     const pivot = f.get('pivot');
@@ -512,7 +513,7 @@ export function createMapView(target, cb = {}) {
     for (const [k, layer] of keptPics) if (!want.has(k)) { map.removeLayer(layer); keptPics.delete(k); }
     for (const [k, x] of want) {
       if (keptPics.has(k)) continue;
-      const layer = new ol.layer.Image({ zIndex: 50, source: new ol.source.ImageStatic({ url: x.url, imageExtent: x.extent, projection: 'EPSG:3857', interpolate: false, attributions: 'Contains modified Copernicus Sentinel data' }) });
+      const layer = new ol.layer.Image({ zIndex: 50, source: new ol.source.ImageStatic({ url: x.url, imageExtent: x.extent, projection: 'EPSG:3857', interpolate: false, attributions: tx('Contains modified Copernicus Sentinel data') }) });
       layer.set('keptPicture', k);
       map.addLayer(layer);
       keptPics.set(k, layer);

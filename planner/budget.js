@@ -1,5 +1,6 @@
 // How many plots fit in an area, and how much ground a season's plots take. Metres. Pure.
 
+import { tx } from '../mgis2x/i18n.js';
 import { ringArea } from './drawing.js';
 import { offsetRing, pointInRing, piecesCross, tidy } from './geometry.js';
 
@@ -50,10 +51,10 @@ function rectInside(rect, ring) {
 export function plotsThatFit(ring0, o) {
   const ring = tidy(ring0, true), L = Number(o.length), W = Number(o.width), ga = Number(o.gapAlong) || 0, gc = Number(o.gapAcross) || 0, hd = Number(o.headland) || 0;
   const area = ring.length >= 3 ? Math.abs(ringArea(ring)) : 0, none = (problem) => ({ count: 0, columns: 0, longest: 0, plots: [], sown: 0, area, share: 0, problem });
-  if (ring.length < 3) return none('The area needs three corners or more.');
-  if (!(L > 0 && W > 0)) return none('Give the plot a length and a width.');
+  if (ring.length < 3) return none(tx('The area needs three corners or more.'));
+  if (!(L > 0 && W > 0)) return none(tx('Give the plot a length and a width.'));
   const inner = hd > 0 ? offsetRing(ring, -hd) : ring;
-  if (!inner) return none('Nothing is left inside the headland.');
+  if (!inner) return none(tx('Nothing is left inside the headland.'));
   // columns run along the side given (the first side of a rectangle of three taps), else along the longest side
   const edge = o.side ? { a: o.side[0], u: (() => { const dx = o.side[1][0] - o.side[0][0], dy = o.side[1][1] - o.side[0][1], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; })() } : longestEdge(inner);
   let u = edge.u;
@@ -61,7 +62,7 @@ export function plotsThatFit(ring0, o) {
   const v = [-u[1], u[0]], P = (p) => [p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1]], back = (s, t) => [s * u[0] + t * v[0], s * u[1] + t * v[1]];
   const loc = inner.map(P), s0 = Math.min(...loc.map((p) => p[0])), s1 = Math.max(...loc.map((p) => p[0])), t0 = Math.min(...loc.map((p) => p[1])), t1 = Math.max(...loc.map((p) => p[1]));
   const stepS = L + ga, stepT = W + gc, max = o.max || 20000;
-  if ((s1 - s0) / stepS * (t1 - t0) / stepT > max * 4) return none('That is too many plots to count here; make the plots larger.');
+  if ((s1 - s0) / stepS * (t1 - t0) / stepT > max * 4) return none(tx('That is too many plots to count here; make the plots larger.'));
   // align 'first': the plots start at the reference side (and its first corner); 'second': at the side across from it; else the best fit
   const ref = P(edge.a), nearT0 = !o.turn ? Math.abs(ref[1] - t0) <= Math.abs(ref[1] - t1) : Math.abs(ref[0] - s0) <= Math.abs(ref[0] - s1);
   const aligned = o.align === 'first' || o.align === 'second', fromStart = (o.align === 'first') === nearT0;

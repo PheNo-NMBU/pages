@@ -11,6 +11,7 @@
 // ground        true: typed sizes are metres on the ground (multiplied by the projection's scale
 //               factor at the origin); false: metres in the map grid, which is what MiniGIS does
 
+import { tx, locale } from '../../mgis2x/i18n.js';
 import { epsgInfo, utmScaleFactor, utmToLonLat } from '../../mgis2x/utm.js';
 import { TrialError, build, dimensions, expandValues, normalizePattern, validate } from './design.js';
 import { CORNERS, corners, norm, place } from './place.js';
@@ -99,7 +100,7 @@ export const angleOfBearing = (bearing) => norm(90 - bearing);
 
 /** A record from plain values; lengths rounded to millimetres, the bearing to micro-degrees. */
 export function makeRecord({ zone, corner = 'bl', position, angle = 0, ground = true, note = '', final = false }) {
-  if (!CORNERS.includes(corner)) throw new TrialError(`Unknown corner "${corner}".`);
+  if (!CORNERS.includes(corner)) throw new TrialError(tx`Unknown corner "${corner}".`);
   return {
     method: METHOD, zone, corner,
     origin_e_mm: Math.round(position[0] * 1000), origin_n_mm: Math.round(position[1] * 1000),
@@ -117,11 +118,11 @@ export function recordAtCorner(design, record, corner) {
 /** Problems of a record, as messages. Empty = fine. */
 export function validateRecord(r) {
   const out = [], whole = (v) => Number.isInteger(v);
-  if (r?.method !== METHOD) out.push(`This trial was placed by "${r?.method}", which this version does not know.`);
-  if (epsgInfo(r?.zone)?.kind !== 'utm') out.push('The trial needs a UTM zone.');
-  if (!CORNERS.includes(r?.corner)) out.push('The corner must be bl, br, tr or tl.');
-  if (!whole(r?.origin_e_mm) || !whole(r?.origin_n_mm)) out.push('The origin must be whole millimetres.');
-  if (!whole(r?.bearing_udeg) || r.bearing_udeg < 0 || r.bearing_udeg >= FULL) out.push('The bearing must be between 0 and 359.999999 degrees.');
+  if (r?.method !== METHOD) out.push(tx`This trial was placed by "${r?.method}", which this version does not know.`);
+  if (epsgInfo(r?.zone)?.kind !== 'utm') out.push(tx('The trial needs a UTM zone.'));
+  if (!CORNERS.includes(r?.corner)) out.push(tx('The corner must be bl, br, tr or tl.'));
+  if (!whole(r?.origin_e_mm) || !whole(r?.origin_n_mm)) out.push(tx('The origin must be whole millimetres.'));
+  if (!whole(r?.bearing_udeg) || r.bearing_udeg < 0 || r.bearing_udeg >= FULL) out.push(tx('The bearing must be between 0 and 359.999999 degrees.'));
   return out;
 }
 
@@ -143,7 +144,7 @@ export function trialFromRecord(design, record, opts = {}) {
   const problems = validateRecord(record);
   if (problems.length) throw new TrialError(problems.join(' '));
   const p = effectivePattern(d);
-  if (p.rows * p.cols > MAX_PLOTS) throw new TrialError(`A trial can have at most ${MAX_PLOTS.toLocaleString('en')} plots; this one has ${(p.rows * p.cols).toLocaleString('en')}.`);
+  if (p.rows * p.cols > MAX_PLOTS) throw new TrialError(tx`A trial can have at most ${MAX_PLOTS.toLocaleString(locale('en'))} plots; this one has ${(p.rows * p.cols).toLocaleString(locale('en'))}.`);
   let t = build(p, [0, 0], opts.overrides || d.sizes || {}, { lines: opts.lines !== false, now: opts.now || null });
   const k = scaleOf(record);
   if (k !== 1) {
@@ -188,9 +189,9 @@ export function labelProblems(t) {
   for (const f of t.plots) {
     if (f.removed) continue;
     const l = f.label;
-    if (!l || l.length > 40) out.push({ id: f.id, message: `Plot ${f.attrs.NUMBER}: a label has 1 to 40 characters.` });
-    else if (/^\d+$/.test(l) && Number(l) !== f.attrs.NUMBER && numbers.has(Number(l))) out.push({ id: f.id, message: `Plot ${f.attrs.NUMBER}: the label "${l}" is the number of another plot.` });
-    if (seen.has(l)) out.push({ id: f.id, message: `Plots ${seen.get(l)} and ${f.attrs.NUMBER} share the label "${l}".` });
+    if (!l || l.length > 40) out.push({ id: f.id, message: tx`Plot ${f.attrs.NUMBER}: a label has 1 to 40 characters.` });
+    else if (/^\d+$/.test(l) && Number(l) !== f.attrs.NUMBER && numbers.has(Number(l))) out.push({ id: f.id, message: tx`Plot ${f.attrs.NUMBER}: the label "${l}" is the number of another plot.` });
+    if (seen.has(l)) out.push({ id: f.id, message: tx`Plots ${seen.get(l)} and ${f.attrs.NUMBER} share the label "${l}".` });
     else seen.set(l, f.attrs.NUMBER);
   }
   return out;
@@ -219,7 +220,7 @@ export function insetPlot(c, by) {
  * @returns {{plots: object[], summary: string, collapsed: number}}
  */
 export function exportPlots(t, by = {}) {
-  for (const [side, v] of Object.entries(by)) if (!(Math.abs(v) <= 1)) throw new TrialError(`Inset ${side} must be between -1 and 1 m.`);
+  for (const [side, v] of Object.entries(by)) if (!(Math.abs(v) <= 1)) throw new TrialError(tx`Inset ${side} must be between -1 and 1 m.`);
   const kept = t.plots.filter((f) => !f.removed), plots = [];
   let collapsed = 0;
   const sizes = new Set();
@@ -230,9 +231,9 @@ export function exportPlots(t, by = {}) {
     sizes.add(`${w.toFixed(2)} by ${h.toFixed(2)} m`);
     plots.push({ ...f, coords: c });
   }
-  if (collapsed && !plots.length) throw new TrialError('The inset is larger than half the plot: no plot would be left.');
-  const size = sizes.size === 1 ? `each ${[...sizes][0]}` : `${sizes.size} different sizes`;
-  return { plots, collapsed, summary: `${plots.length} plot${plots.length === 1 ? '' : 's'}, ${size}, ${collapsed ? `${collapsed} collapse` : 'none collapse'}` };
+  if (collapsed && !plots.length) throw new TrialError(tx('The inset is larger than half the plot: no plot would be left.'));
+  const size = sizes.size === 1 ? tx`each ${[...sizes][0]}` : tx`${sizes.size} different sizes`;
+  return { plots, collapsed, summary: tx`${plots.length} plot${plots.length === 1 ? '' : 's'}, ${size}, ${collapsed ? tx`${collapsed} collapse` : tx('none collapse')}` };
 }
 
 // ---- problems shown (never refused) ---------------------------------------------------------------------
@@ -275,19 +276,19 @@ export function problemsOf(t, ctx = {}) {
   const list = (plots) => plots.slice(0, 50).map((f) => f.attrs.NUMBER);
   if (ctx.outline && ctx.outline.length >= 3) {
     const outside = live.filter((f) => !f.coords.every((c) => pointInPolygon(c, ctx.outline)));
-    if (outside.length) out.push({ kind: 'outside', message: `${outside.length} plot${outside.length === 1 ? ' lies' : 's lie'} outside the field outline.`, numbers: list(outside) });
+    if (outside.length) out.push({ kind: 'outside', message: tx`${outside.length} plot${outside.length === 1 ? ' lies' : 's lie'} outside the field outline.`, numbers: list(outside) });
   }
   const frame = frameOf(t);
   for (const o of ctx.others || []) {
     if (!convexOverlap(frame, frameOf(o.trial))) continue;
     const theirs = o.trial.plots.filter((f) => !f.removed);
     const hit = live.filter((f) => theirs.some((g) => convexOverlap(f.coords, g.coords)));
-    if (hit.length) out.push({ kind: 'overlap', message: `${hit.length} plot${hit.length === 1 ? '' : 's'} overlap${hit.length === 1 ? 's' : ''} the trial "${o.name}".`, numbers: list(hit) });
+    if (hit.length) out.push({ kind: 'overlap', message: tx`${hit.length} plot${hit.length === 1 ? '' : 's'} overlap${hit.length === 1 ? 's' : ''} the trial "${o.name}".`, numbers: list(hit) });
   }
   const info = epsgInfo(t.record?.zone);
   if (info?.kind === 'utm') {
     const far = frame.some(([x, y]) => Math.abs(utmToLonLat(x, y, info.zone, info.south)[0] - (info.zone * 6 - 183)) > 9);
-    if (far) out.push({ kind: 'far', message: 'The trial lies far from the centre of its UTM zone; sizes on the ground are less exact there.', numbers: [] });
+    if (far) out.push({ kind: 'far', message: tx('The trial lies far from the centre of its UTM zone; sizes on the ground are less exact there.'), numbers: [] });
   }
   return out;
 }
@@ -298,9 +299,9 @@ export function designProblems(design) {
   if (d.sizes && !out.length) {
     try {
       dimensions(p, d.sizes);
-      if ([d.sizes.parcel_widths, d.sizes.parcel_lengths].some((l) => l && l.some((v) => !(v > 0)))) out.push('The plot data gives a plot width or length that is not above zero.');
-      if ([d.sizes.base_widths, d.sizes.way_widths].some((l) => l && l.some((v) => v < 0))) out.push('The plot data gives a way or path below zero.');
-    } catch (e) { out.push(`The sizes from the plot data do not fit: ${e.message}`); }
+      if ([d.sizes.parcel_widths, d.sizes.parcel_lengths].some((l) => l && l.some((v) => !(v > 0)))) out.push(tx('The plot data gives a plot width or length that is not above zero.'));
+      if ([d.sizes.base_widths, d.sizes.way_widths].some((l) => l && l.some((v) => v < 0))) out.push(tx('The plot data gives a way or path below zero.'));
+    } catch (e) { out.push(tx`The sizes from the plot data do not fit: ${e.message}`); }
   }
   return out;
 }

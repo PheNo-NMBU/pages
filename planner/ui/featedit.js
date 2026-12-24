@@ -2,6 +2,7 @@
 // the user allowed it; it is locked again on Done, when another layer is opened for changes, or when the
 // user turns to other work. Looking and copying never need it. The rules are in ../featedit.js.
 
+import { tx, logged } from '../../mgis2x/i18n.js';
 import { h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import { epsgInfo } from '../../mgis2x/utm.js';
@@ -56,7 +57,7 @@ export function setupFeatureEdit(app) {
     const s = scope();
     if (!s || !layerOf(s) || Date.now() - scopeTold < 4000) return;
     scopeTold = Date.now();
-    toast(editing ? `Only "${nameOf(editing)}" is open for changes: shapes of other layers do not answer. Press Done to pick them again.` : `While this table is open, only shapes of "${nameOf(s)}" can be picked. Close the table to pick others.`);
+    toast(editing ? tx`Only "${nameOf(editing)}" is open for changes: shapes of other layers do not answer. Press Done to pick them again.` : tx`While this table is open, only shapes of "${nameOf(s)}" can be picked. Close the table to pick others.`);
   }
   function refreshScope() { const s = scope(); mapview.setScope(s ? { fieldId: s.fieldId, n: s.n } : null); }
 
@@ -117,10 +118,10 @@ export function setupFeatureEdit(app) {
     const ref = { fieldId, n };
     if (!layerOf(ref)) return false;
     if (app.blockOf(fieldId)) { app.tellBlock(fieldId); return false; }
-    const f = fieldOf(ref), other = editing && layerOf(editing) ? ` "${nameOf(editing)}" is locked again.` : '';
-    const ok = await confirmSheet(`Allow changes to "${nameOf(ref)}"?`,
-      `${o.what ? `You asked to ${o.what}. ` : ''}Only this layer can be changed then, until you press Done or turn to other work; after that it is locked again.${other}${f.source && f.source !== D.DRAWN_SOURCE ? ' The file it came from is not touched.' : ''} Undo (Ctrl+Z) takes a change back.`,
-      o.yes || 'Allow changes');
+    const f = fieldOf(ref), other = editing && layerOf(editing) ? tx` "${nameOf(editing)}" is locked again.` : '';
+    const ok = await confirmSheet(tx`Allow changes to "${nameOf(ref)}"?`,
+      tx`${o.what ? tx`You asked to ${o.what}. ` : ''}Only this layer can be changed then, until you press Done or turn to other work; after that it is locked again.${other}${f.source && f.source !== D.DRAWN_SOURCE ? tx(' The file it came from is not touched.') : ''} Undo (Ctrl+Z) takes a change back.`,
+      o.yes || tx('Allow changes'));
     if (!ok || !layerOf(ref)) return false;
     if (app.blockOf(fieldId)) { app.tellBlock(fieldId); return false; }
     start(fieldId, n);
@@ -145,7 +146,7 @@ export function setupFeatureEdit(app) {
     mapview.cancelShapeDrag?.();
     refreshScope();
     changed();
-    if (tell && name) toast(`"${name}" is locked again.`);
+    if (tell && name) toast(tx`"${name}" is locked again.`);
   }
   /** The user started something else: other work locks the layer; looking around does not. */
   function noteAction(act) { if (editing && !D.keepsEditing(act)) stop(true); }
@@ -169,19 +170,19 @@ export function setupFeatureEdit(app) {
   async function remove() {
     let s = selection();
     if (!s) return false;
-    if (S().ws.fields[s.fieldId].trial) { toast('A trial\'s plots are taken out under "Labels and kinds of plot" in its menu.', 'warn'); return false; }
+    if (S().ws.fields[s.fieldId].trial) { toast(tx('A trial\'s plots are taken out under "Labels and kinds of plot" in its menu.'), 'warn'); return false; }
     const ref = { fieldId: s.fieldId, n: s.n }, name = nameOf(ref);
-    const ok = await need(s.fieldId, s.n, { what: `delete ${what(s)}`, yes: 'Allow and delete' });
+    const ok = await need(s.fieldId, s.n, { what: tx`delete ${what(s)}`, yes: tx('Allow and delete') });
     if (!ok) return false;
-    if (ok === 'on' && !(await confirmSheet(`Delete ${what(s)}?`, `${s.rows.length === 1 ? 'It leaves' : 'They leave'} "${name}" in this app. Undo (Ctrl+Z) brings ${s.rows.length === 1 ? 'it' : 'them'} back.`, 'Delete'))) return false;
+    if (ok === 'on' && !(await confirmSheet(tx`Delete ${what(s)}?`, tx`${s.rows.length === 1 ? 'It leaves' : 'They leave'} "${name}" in this app. Undo (Ctrl+Z) brings ${s.rows.length === 1 ? 'it' : 'them'} back.`, 'Delete'))) return false;
     s = selection();
     if (!s || !same(editing, s.fieldId, s.n)) return false;
     const gone = new Set(s.rows), text = what(s);
     // the field outline follows in the same step, so one Undo takes all of it back
-    if (!app.changeLayers([{ fieldId: s.fieldId, n: s.n, features: featsOf(ref).filter((_, i) => !gone.has(i)) }], `Deleted ${F.shapesText(featsOf(ref), s.rows, s.kind)} from "${fieldOf(ref).name}"`, (ws) => ({ ...ws, outline: F.outlineAfterRemove(ws.outline, s.fieldId, s.n, gone) }))) return false;
+    if (!app.changeLayers([{ fieldId: s.fieldId, n: s.n, features: featsOf(ref).filter((_, i) => !gone.has(i)) }], logged`Deleted ${F.shapesText(featsOf(ref), s.rows, s.kind)} from "${fieldOf(ref).name}"`, (ws) => ({ ...ws, outline: F.outlineAfterRemove(ws.outline, s.fieldId, s.n, gone) }))) return false;
     sel.rows.clear();
     changed();
-    toast(`Deleted ${text} from "${name}". Undo brings ${gone.size === 1 ? 'it' : 'them'} back.`);
+    toast(tx`Deleted ${text} from "${name}". Undo brings ${gone.size === 1 ? 'it' : 'them'} back.`);
     return true;
   }
 
@@ -189,7 +190,7 @@ export function setupFeatureEdit(app) {
   async function toLayer(copy) {
     let s = selection();
     if (!s) return false;
-    if (!copy && !(await need(s.fieldId, s.n, { what: `move ${what(s)} to another layer`, yes: 'Allow and choose the layer' }))) return false;
+    if (!copy && !(await need(s.fieldId, s.n, { what: tx`move ${what(s)} to another layer`, yes: tx('Allow and choose the layer') }))) return false;
     s = selection();
     if (!s) return false;
     if (!(await app.moveShapes(s.fieldId, s.n, s.rows, copy))) return false;
@@ -204,36 +205,36 @@ export function setupFeatureEdit(app) {
     if (!s || !same(editing, s.fieldId, s.n)) { changed(); return false; }
     const ref = { fieldId: s.fieldId, n: s.n }, f = fieldOf(ref), zone = zoneOf(ref);
     const toMap = transformer(f.epsg, zone), fromMap = transformer(zone, f.epsg);
-    if (!toMap || !fromMap) { toast('This layer has a coordinate system the map cannot convert to.', 'bad'); changed(); return false; }
+    if (!toMap || !fromMap) { toast(tx('This layer has a coordinate system the map cannot convert to.'), 'bad'); changed(); return false; }
     const features = F.shiftFeatures(featsOf(ref), s.rows, toMap, fromMap, dx, dy);
     const far = F.moveText(dx, dy, metric(ref));
-    if (features === featsOf(ref) || !app.updateLayer(s.fieldId, s.n, { features }, `Moved ${F.shapesText(featsOf(ref), s.rows, s.kind)} of "${f.name}"${far ? ` by ${far}` : ''}`)) { changed(); return false; }
+    if (features === featsOf(ref) || !app.updateLayer(s.fieldId, s.n, { features }, logged`Moved ${F.shapesText(featsOf(ref), s.rows, s.kind)} of "${f.name}"${far ? logged` by ${far}` : ''}`)) { changed(); return false; }
     changed();
-    const t = toast(`Moved ${what(s)}${far ? ` ${far}` : ''}.`);
-    t.querySelector('span')?.after(h('button', { class: 'btn small', id: 'edit-undo-move', onclick: () => { t.remove(); app.undo(); } }, 'Undo'));
+    const t = toast(tx`Moved ${what(s)}${far ? ` ${far}` : ''}.`);
+    t.querySelector('span')?.after(h('button', { class: 'btn small', id: 'edit-undo-move', onclick: () => { t.remove(); app.undo(); } }, tx('Undo')));
     return true;
   }
 
   async function moveBySheet() {
     const s = selection();
     if (!s) return;
-    if (!metric({ fieldId: s.fieldId, n: s.n })) { toast('The map is in degrees: choose a zone in metres under Settings first, or drag the shapes.', 'warn'); return; }
-    if (!(await need(s.fieldId, s.n, { what: `move ${what(s)}` }))) return;
+    if (!metric({ fieldId: s.fieldId, n: s.n })) { toast(tx('The map is in degrees: choose a zone in metres under Settings first, or drag the shapes.'), 'warn'); return; }
+    if (!(await need(s.fieldId, s.n, { what: tx`move ${what(s)}` }))) return;
     const num = (el) => Number(String(el.value || '0').replace(',', '.'));
-    const east = h('input', { class: 'textfield', id: 'mv-east', type: 'text', inputmode: 'decimal', value: '0', 'aria-label': 'Metres east' });
-    const north = h('input', { class: 'textfield', id: 'mv-north', type: 'text', inputmode: 'decimal', value: '0', 'aria-label': 'Metres north' });
+    const east = h('input', { class: 'textfield', id: 'mv-east', type: 'text', inputmode: 'decimal', value: '0', 'aria-label': tx('Metres east') });
+    const north = h('input', { class: 'textfield', id: 'mv-north', type: 'text', inputmode: 'decimal', value: '0', 'aria-label': tx('Metres north') });
     const go = () => {
       const dx = num(east), dy = num(north);
-      if (!Number.isFinite(dx) || !Number.isFinite(dy)) { toast('Give the distances as numbers, in metres.', 'warn'); return; }
+      if (!Number.isFinite(dx) || !Number.isFinite(dy)) { toast(tx('Give the distances as numbers, in metres.'), 'warn'); return; }
       if (!dx && !dy) { sheet.close(); return; }
       sheet.close();
       shift(dx, dy);
     };
     for (const el of [east, north]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
-    const sheet = openSheet({ title: `Move ${what(selection() || s)}`, body: h('div', { class: 'drform' },
-      h('p', { class: 'muted' }, 'How far to move, in metres. A minus sign goes west or south.'),
-      h('div', { class: 'drlab' }, 'East'), east, h('div', { class: 'drlab' }, 'North'), north),
-    foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'mv-go', onclick: go }, 'Move')] });
+    const sheet = openSheet({ title: tx`Move ${what(selection() || s)}`, body: h('div', { class: 'drform' },
+      h('p', { class: 'muted' }, tx('How far to move, in metres. A minus sign goes west or south.')),
+      h('div', { class: 'drlab' }, tx('East')), east, h('div', { class: 'drlab' }, tx('North')), north),
+    foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, tx('Cancel')), h('button', { class: 'btn primary', id: 'mv-go', onclick: go }, tx('Move'))] });
     east.focus(); east.select();
   }
 
@@ -250,13 +251,13 @@ export function setupFeatureEdit(app) {
     const s = selection();
     if (!s) return;
     const ref = { fieldId: s.fieldId, n: s.n }, f = fieldOf(ref);
-    const key = await app.ask(`${what(s)} of "${nameOf(ref)}"`, F.menuOptions({ count: s.rows.length, kind: s.kind, layerName: f.name, block: app.blockOf(s.fieldId), editing: same(editing, s.fieldId, s.n) }));
+    const key = await app.ask(tx`${what(s)} of "${nameOf(ref)}"`, F.menuOptions({ count: s.rows.length, kind: s.kind, layerName: f.name, block: app.blockOf(s.fieldId), editing: same(editing, s.fieldId, s.n) }));
     if (!key) return;
     if (key === 'details') app.featureSheet({ fieldId: s.fieldId, layer: s.n, index: s.rows[0] });
     else if (key === 'zoom') mapview.setPicked(pickedList(), true);
     else if (key === 'table') app.openTable(s.fieldId, s.n, { row: s.rows[0] });
     else if (key === 'copy') toLayer(true);
-    else if (key === 'drag') { if (await need(s.fieldId, s.n, { what: `move ${what(s)}` })) toast(`Drag ${s.rows.length === 1 ? 'the marked shape' : 'one of the marked shapes'} to its new place. Press Done when you are finished.`); }
+    else if (key === 'drag') { if (await need(s.fieldId, s.n, { what: tx`move ${what(s)}` })) toast(tx`Drag ${s.rows.length === 1 ? tx('the marked shape') : tx('one of the marked shapes')} to its new place. Press Done when you are finished.`); }
     else if (key === 'moveby') moveBySheet();
     else if (key === 'move') toLayer(false);
     else if (key === 'delete') remove();
@@ -269,22 +270,22 @@ export function setupFeatureEdit(app) {
   function drawBar() {
     if (!editing || !layerOf(editing)) { bar.hidden = true; return; }
     const s = selection(), mine = s && same(editing, s.fieldId, s.n) ? s : null;
-    const text = mine ? `Changing "${nameOf(editing)}": ${what(mine)} selected. Drag ${mine.rows.length === 1 ? 'it' : 'one of them'} to move.`
-      : `Changing "${nameOf(editing)}". Tap a shape of it to select it${tableAt ? ', or tick rows in the table' : ''}; Shift and drag selects all in a box.`;
+    const text = mine ? tx`Changing "${nameOf(editing)}": ${what(mine)} selected. Drag ${mine.rows.length === 1 ? 'it' : tx('one of them')} to move.`
+      : tx`Changing "${nameOf(editing)}". Tap a shape of it to select it${tableAt ? tx(', or tick rows in the table') : ''}; Shift and drag selects all in a box.`;
     const btn = (id, label, fn, cls = '') => h('button', { class: `btn small${cls}`, id, onclick: fn }, label);
     // with the layer's table open, the table has the buttons: the bar only says what is open, and closes it
     if (tableAt && same(tableAt, editing.fieldId, editing.n)) {
-      bar.replaceChildren(h('span', { id: 'editbar-text' }, mine ? `Changing "${nameOf(editing)}": ${what(mine)} selected. Drag ${mine.rows.length === 1 ? 'it' : 'one of them'} to move, or use the table's buttons.` : `Changing "${nameOf(editing)}". Tick rows in the table or tap its shapes on the map.`), btn('edit-done', 'Done', () => stop(), ' primary'));
+      bar.replaceChildren(h('span', { id: 'editbar-text' }, mine ? tx`Changing "${nameOf(editing)}": ${what(mine)} selected. Drag ${mine.rows.length === 1 ? 'it' : tx('one of them')} to move, or use the table's buttons.` : tx`Changing "${nameOf(editing)}". Tick rows in the table or tap its shapes on the map.`), btn('edit-done', tx('Done'), () => stop(), ' primary'));
       bar.hidden = false;
       return;
     }
     bar.replaceChildren(...[h('span', { id: 'editbar-text' }, text),
-      h('button', { class: 'chip', id: 'edit-many', 'aria-pressed': String(many), title: 'A tap on a shape adds it to the selection, or takes it out (Ctrl or Shift with a click does it too)', onclick: () => { many = !many; drawBar(); } }, 'Select many'),
-      mine ? btn('edit-moveby', 'Move by…', moveBySheet) : null,
-      mine ? btn('edit-move', 'To a layer…', () => toLayer(false)) : null,
-      mine ? btn('edit-copy', 'Copy to a layer…', () => toLayer(true)) : null,
-      mine ? btn('edit-delete', 'Delete…', remove) : null,
-      btn('edit-done', 'Done', () => stop(), ' primary')].filter(Boolean));
+      h('button', { class: 'chip', id: 'edit-many', 'aria-pressed': String(many), title: tx('A tap on a shape adds it to the selection, or takes it out (Ctrl or Shift with a click does it too)'), onclick: () => { many = !many; drawBar(); } }, tx('Select many')),
+      mine ? btn('edit-moveby', tx('Move by…'), moveBySheet) : null,
+      mine ? btn('edit-move', tx('To a layer…'), () => toLayer(false)) : null,
+      mine ? btn('edit-copy', tx('Copy to a layer…'), () => toLayer(true)) : null,
+      mine ? btn('edit-delete', tx('Delete…'), remove) : null,
+      btn('edit-done', tx('Done'), () => stop(), ' primary')].filter(Boolean));
     bar.hidden = false;
   }
 

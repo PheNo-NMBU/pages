@@ -2,6 +2,7 @@
 // record holds its design, placement record, plot data and every earlier version, and the shapes
 // are worked out from them (trial/record.js). Pure functions; each returns a new workspace.
 
+import { tx, logged } from '../mgis2x/i18n.js';
 import { newId, groupOfField } from './model.js';
 import { METHOD, angleOfBearing, labelProblems, makeRecord, normalizeDesign, pointInPolygon, problemsOf, trialFromRecord, validateRecord } from './trial/record.js';
 import { corners } from './trial/place.js';
@@ -33,7 +34,7 @@ const version = (trial, what, when) => ({ at: when.toISOString(), what, design: 
 export function newTrialField(name, trial, when = new Date(), id = newId('f')) {
   const tr = { design: normalizeDesign(trial.design), record: trial.record, data: trial.data || { columns: [], plots: {} }, overrides: trial.overrides || null, versions: [], created: when.toISOString() };
   const { layers, shapes } = trialLayers(name, tr, when);
-  tr.versions = [version(tr, 'Placed', when)];
+  tr.versions = [version(tr, logged('Placed'), when)];
   return { field: { id, name, visible: true, epsg: tr.record.zone, source: 'Trial builder', layers, trial: tr }, shapes };
 }
 
@@ -41,7 +42,7 @@ export function newTrialField(name, trial, when = new Date(), id = newId('f')) {
 export function copyTrialField(field, name = field.name, when = new Date(), id = newId('f')) {
   const tr = field.trial;
   const out = newTrialField(name, structuredClone({ design: tr.design, record: { ...tr.record, final: false }, data: tr.data, overrides: tr.overrides }), when, id);
-  out.field.trial.versions[0].what = `Copied from "${field.name}"`;
+  out.field.trial.versions[0].what = logged`Copied from "${field.name}"`;
   return out;
 }
 
@@ -52,9 +53,9 @@ export function copyTrialField(field, name = field.name, when = new Date(), id =
  */
 export function changeTrial(ws, fieldId, patch, what, when = new Date(), reopening = false) {
   const field = ws.fields[fieldId];
-  if (!isTrial(field)) throw new Error('This field is not a trial.');
+  if (!isTrial(field)) throw new Error(tx('This field is not a trial.'));
   const old = field.trial, moves = patch.design !== undefined || patch.record !== undefined;
-  if (old.record.final && moves && !reopening) throw new Error('This trial is marked final. Reopen it to change it.');
+  if (old.record.final && moves && !reopening) throw new Error(tx('This trial is marked final. Reopen it to change it.'));
   const tr = { ...old, ...patch };
   if (patch.design) tr.design = normalizeDesign(patch.design);
   const { layers, shapes } = trialLayers(field.name, tr, new Date(old.created));
@@ -91,28 +92,28 @@ function step(ws, fieldId, from, to, what, when) {
   const before = ws.fields[fieldId].trial, stack = before[from] || [];
   if (!stack.length) return null;
   const target = stack.at(-1);
-  if (before.record.final) throw new Error('This trial is marked final. Reopen it to change it.');
+  if (before.record.final) throw new Error(tx('This trial is marked final. Reopen it to change it.'));
   const [next, shapes] = changeTrial(ws, fieldId, { design: target.design, record: { ...target.record, final: false } }, what, when);
   const tr = next.fields[fieldId].trial;
   next.fields[fieldId] = { ...next.fields[fieldId], trial: { ...tr, [from]: stack.slice(0, -1), [to]: [...(before[to] || []), { design: before.design, record: before.record }].slice(-MAX_UNDO) } };
   return [next, shapes];
 }
 /** @returns [workspace, shapes] or null when there is nothing to undo */
-export const undoTrial = (ws, fieldId, when = new Date()) => step(ws, fieldId, 'undo', 'redo', 'Undo', when);
-export const redoTrial = (ws, fieldId, when = new Date()) => step(ws, fieldId, 'redo', 'undo', 'Redo', when);
+export const undoTrial = (ws, fieldId, when = new Date()) => step(ws, fieldId, 'undo', 'redo', logged('Undo'), when);
+export const redoTrial = (ws, fieldId, when = new Date()) => step(ws, fieldId, 'redo', 'undo', logged('Redo'), when);
 
 /** Bring an earlier version back; this adds a new version. */
 export function restoreVersion(ws, fieldId, index, when = new Date()) {
   const v = ws.fields[fieldId].trial.versions[index];
-  if (!v) throw new Error('That version does not exist.');
-  return editTrial(ws, fieldId, { design: v.design, record: { ...v.record, final: false } }, `Restored the version of ${v.at.slice(0, 16).replace('T', ' ')}`, when);
+  if (!v) throw new Error(tx('That version does not exist.'));
+  return editTrial(ws, fieldId, { design: v.design, record: { ...v.record, final: false } }, logged`Restored the version of ${v.at.slice(0, 16).replace('T', ' ')}`, when);
 }
 
 /** Mark a trial final (frozen), or reopen it with a note. */
 export function setFinal(ws, fieldId, final, note = '', when = new Date()) {
   const tr = ws.fields[fieldId].trial;
   const record = { ...tr.record, final: !!final, note: note ? String(note).slice(0, 4000) : tr.record.note };
-  return changeTrial(ws, fieldId, { record }, final ? 'Marked final' : `Reopened${note ? `: ${note}` : ''}`, when, true);
+  return changeTrial(ws, fieldId, { record }, final ? logged('Marked final') : logged`Reopened${note ? `: ${note}` : ''}`, when, true);
 }
 
 /** Rename a trial: its layers are named after it. */
@@ -133,7 +134,7 @@ const dataOf = (trial) => ({ columns: [], ...(trial.data || {}), plots: { ...(tr
  */
 export function setPlots(ws, fieldId, patches) {
   const field = ws.fields[fieldId];
-  if (!isTrial(field)) throw new Error('This field is not a trial.');
+  if (!isTrial(field)) throw new Error(tx('This field is not a trial.'));
   const data = dataOf(field.trial);
   for (const [id, patch] of Object.entries(patches)) {
     const next = { ...(data.plots[id] || {}), ...patch };
@@ -142,7 +143,7 @@ export function setPlots(ws, fieldId, patches) {
     if (next.category === 'research') delete next.category;
     data.plots[id] = next;
   }
-  return changeTrial(ws, fieldId, { data }, 'Plot data changed');
+  return changeTrial(ws, fieldId, { data }, logged('Plot data changed'));
 }
 
 /**
@@ -151,12 +152,12 @@ export function setPlots(ws, fieldId, patches) {
  */
 export function setPlotColumn(ws, fieldId, column, values) {
   const field = ws.fields[fieldId];
-  if (!isTrial(field)) throw new Error('This field is not a trial.');
+  if (!isTrial(field)) throw new Error(tx('This field is not a trial.'));
   const data = dataOf(field.trial);
   data.columns = [...new Set([...(data.columns || []), column])];
   for (const [id, d] of Object.entries(data.plots)) if (d.attrs && column in d.attrs) { const attrs = { ...d.attrs }; delete attrs[column]; data.plots[id] = { ...d, attrs }; }
   for (const [id, v] of Object.entries(values)) data.plots[id] = { ...(data.plots[id] || {}), attrs: { ...(data.plots[id]?.attrs || {}), [column]: v } };
-  return changeTrial(ws, fieldId, { data }, `Column ${column} filled`);
+  return changeTrial(ws, fieldId, { data }, logged`Column ${column} filled`);
 }
 
 /** The plots on the outer edge of the grid become `category` (border plots); the others are not touched. */
@@ -199,8 +200,8 @@ export function trialProblems(ws, fieldId, outline = null) {
     try { others.push({ name: f.name, trial: build(f) }); } catch { /* a trial that cannot be built is reported where it is opened */ }
   }
   const labels = labelProblems(t);
-  return [...problemsOf(t, { outline, others }).map((p) => ({ kind: p.kind, message: p.numbers.length ? `${p.message} Plot${p.numbers.length === 1 ? '' : 's'} ${p.numbers.slice(0, 12).join(', ')}${p.numbers.length > 12 ? ' and more' : ''}.` : p.message })),
-    ...labels.slice(0, 5).map((p) => ({ kind: 'label', message: p.message })), ...(labels.length > 5 ? [{ kind: 'label', message: `${labels.length - 5} more label problems.` }] : [])];
+  return [...problemsOf(t, { outline, others }).map((p) => ({ kind: p.kind, message: p.numbers.length ? tx`${p.message} Plot${p.numbers.length === 1 ? '' : 's'} ${p.numbers.slice(0, 12).join(', ')}${p.numbers.length > 12 ? tx(' and more') : ''}.` : p.message })),
+    ...labels.slice(0, 5).map((p) => ({ kind: 'label', message: p.message })), ...(labels.length > 5 ? [{ kind: 'label', message: tx`${labels.length - 5} more label problems.` }] : [])];
 }
 
 // ---- the bin --------------------------------------------------------------------------------------------
@@ -220,7 +221,7 @@ export function restoreTrial(ws, fieldId) {
   const entry = (ws.bin || []).find((b) => b.field.id === fieldId);
   if (!entry) return [ws, null];
   const group = ws.groups.find((g) => g.id === entry.groupId) || ws.groups[0];
-  if (!group) throw new Error('Create a season first; the trial goes into it.');
+  if (!group) throw new Error(tx('Create a season first; the trial goes into it.'));
   const { shapes } = trialLayers(entry.field.name, entry.field.trial, new Date(entry.field.trial.created));
   return [{ ...ws, bin: ws.bin.filter((b) => b !== entry), fields: { ...ws.fields, [fieldId]: entry.field },
     groups: ws.groups.map((g) => (g.id === group.id ? { ...g, fields: [...g.fields, fieldId] } : g)) }, shapes];

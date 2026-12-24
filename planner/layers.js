@@ -7,19 +7,20 @@
 // kinds of layer in a season can be told apart.
 // A group with `permanent: true` is not a season: it holds what stays from year to year.
 
+import { tx } from '../mgis2x/i18n.js';
 import { newId } from './model.js';
 
 export const DEFAULT_CATEGORY = 'plots';
 export const BUILTIN_CATEGORIES = [
-  { id: 'plots', name: 'Plots', color: null, builtin: true },
-  { id: 'boundary', name: 'Field boundaries', color: '#f47230', builtin: true },
-  { id: 'tractor', name: 'Tractor AB lines', color: '#6a4ce2', builtin: true },
-  { id: 'guides', name: 'Guide lines', color: '#d97706', builtin: true },
-  { id: 'sensors_season', name: 'Sensors of the season', color: '#f2a600', builtin: true },
-  { id: 'sensors_permanent', name: 'Permanent sensors', color: '#ee7fac', builtin: true },
-  { id: 'reference', name: 'Permanent reference features', color: '#008a17', builtin: true },
-  { id: 'area', name: 'Larger area boundaries', color: '#ec4647', builtin: true },
-  { id: 'other', name: 'Other', color: '#8a8a8a', builtin: true },
+  { id: 'plots', name: tx('Plots'), color: null, builtin: true },
+  { id: 'boundary', name: tx('Field boundaries'), color: '#f47230', builtin: true },
+  { id: 'tractor', name: tx('Tractor AB lines'), color: '#6a4ce2', builtin: true },
+  { id: 'guides', name: tx('Guide lines'), color: '#d97706', builtin: true },
+  { id: 'sensors_season', name: tx('Sensors of the season'), color: '#f2a600', builtin: true },
+  { id: 'sensors_permanent', name: tx('Permanent sensors'), color: '#ee7fac', builtin: true },
+  { id: 'reference', name: tx('Permanent reference features'), color: '#008a17', builtin: true },
+  { id: 'area', name: tx('Larger area boundaries'), color: '#ec4647', builtin: true },
+  { id: 'other', name: tx('Other'), color: '#8a8a8a', builtin: true },
 ];
 export const CATEGORY_COLOURS = ['#257de0', '#00b894', '#6a4ce2', '#f47230', '#ee7fac', '#008a17', '#f2a600', '#ec4647', '#8a8a8a'];
 
@@ -61,9 +62,9 @@ export function clearLayerStyles(ws, groupId) {
 
 export function addCategory(ws, name, color, id = newId('c')) {
   const n = String(name || '').trim();
-  if (!n) throw new Error('A category needs a name.');
-  if (categoriesOf(ws).some((c) => c.name.toLowerCase() === n.toLowerCase())) throw new Error(`There is already a category named "${n}".`);
-  if (!/^#[0-9a-f]{6}$/i.test(color || '')) throw new Error('Choose a colour for the category.');
+  if (!n) throw new Error(tx('A category needs a name.'));
+  if (categoriesOf(ws).some((c) => c.name.toLowerCase() === n.toLowerCase())) throw new Error(tx`There is already a category named "${n}".`);
+  if (!/^#[0-9a-f]{6}$/i.test(color || '')) throw new Error(tx('Choose a colour for the category.'));
   return { ...ws, categories: [...(ws.categories || []), { id, name: n, color }] };
 }
 
@@ -183,7 +184,7 @@ export function findPattern(rule = {}) {
   if (!rule.find) return null;
   let src = rule.regex ? rule.find : escRe(rule.find);
   if (rule.wholeWord) src = `(?<![\\p{L}\\p{N}_])(?:${src})(?![\\p{L}\\p{N}_])`;
-  try { return new RegExp(src, `g${rule.matchCase ? '' : 'i'}u`); } catch { throw new Error(`"${rule.find}" is not a pattern that can be used.`); }
+  try { return new RegExp(src, `g${rule.matchCase ? '' : 'i'}u`); } catch { throw new Error(tx`"${rule.find}" is not a pattern that can be used.`); }
 }
 
 const CASES = {
@@ -199,8 +200,8 @@ const SPACES = {
   dash: (s) => s.trim().replace(/[\s_]+/g, '-'),
 };
 /** Ways to change letters and spaces, for a sheet. */
-export const NAME_CASES = [['', 'As they are'], ['upper', 'UPPER CASE'], ['lower', 'lower case'], ['title', 'Each Word Capital'], ['sentence', 'First letter capital']];
-export const NAME_SPACES = [['', 'As they are'], ['tidy', 'One space between words'], ['underscore', 'Spaces to _'], ['space', '_ to spaces'], ['dash', 'Spaces and _ to -']];
+export const NAME_CASES = [['', tx('As they are')], ['upper', tx('UPPER CASE')], ['lower', tx('lower case')], ['title', tx('Each Word Capital')], ['sentence', tx('First letter capital')]];
+export const NAME_SPACES = [['', tx('As they are')], ['tidy', tx('One space between words')], ['underscore', tx('Spaces to _')], ['space', tx('_ to spaces')], ['dash', tx('Spaces and _ to -')]];
 
 /** A number for a name: `digits` long with zeros in front. */
 const numberText = (n, digits = 0) => { const s = String(Math.abs(n)).padStart(Math.max(0, digits | 0), '0'); return n < 0 ? `-${s}` : s; };
@@ -306,10 +307,10 @@ function parseCsv(text) {
  */
 export function namesFromCsv(ws, text) {
   const rows = parseCsv(text);
-  if (!rows.length) throw new Error('The file is empty.');
+  if (!rows.length) throw new Error(tx('The file is empty.'));
   const head = rows[0].map((c) => c.trim().toLowerCase().replace(/\s+/g, '_')), col = (k) => head.indexOf(k);
   const cId = col('id'), cName = col('name'), cNew = col('new_name'), cSeason = col('season');
-  if (cNew < 0 || (cId < 0 && cName < 0)) throw new Error('The file needs a column new_name, and a column id or name to find the layer.');
+  if (cNew < 0 || (cId < 0 && cName < 0)) throw new Error(tx('The file needs a column new_name, and a column id or name to find the layer.'));
   const seasonOf = new Map();
   for (const g of ws.groups) for (const id of g.fields) seasonOf.set(id, g.name);
   const changes = [], missed = [], seen = new Set();

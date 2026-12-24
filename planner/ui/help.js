@@ -1,6 +1,7 @@
 // Help inside the app: the guide's sections in a sheet with a search box, and a short tour of the screen.
 // The text is that of guide.html, read when help is first opened, so there is one guide to keep up to date.
 
+import { tx } from '../../mgis2x/i18n.js';
 import { $, h } from '../../mgis2x/ui/dom.js';
 import { openSheet } from '../../mgis2x/ui/sheet.js';
 import { matchTopics, TOUR_STEPS } from '../helptopics.js';
@@ -21,7 +22,7 @@ export function setupHelp(app) {
       for (let n = head.nextElementSibling; n && n.tagName !== 'H2' && n.tagName !== 'FOOTER'; n = n.nextElementSibling) nodes.push(n);
       out.push({ id: head.id, title: head.textContent.replace(/^\d+\.\s*/, ''), text: nodes.map((n) => n.textContent).join(' '), nodes });
     }
-    if (!out.length) throw new Error('the guide has no sections');
+    if (!out.length) throw new Error(tx('the guide has no sections'));
     topics = out;
     return out;
   }
@@ -29,29 +30,29 @@ export function setupHelp(app) {
   /** Open help, at the list of topics or straight at one of them (its id in guide.html). */
   async function open(topicId = '') {
     endTour();
-    const body = h('div', { class: 'help', id: 'help' }, h('p', { class: 'muted' }, 'Reading the guide…'));
-    const sheet = openSheet({ title: 'Help', body });
+    const body = h('div', { class: 'help', id: 'help' }, h('p', { class: 'muted' }, tx('Reading the guide…')));
+    const sheet = openSheet({ title: tx('Help'), body });
     let list;
     try { list = await load(); } catch {
-      body.replaceChildren(h('p', {}, 'The guide could not be read here. ', h('a', { href: 'guide.html', target: '_blank', rel: 'noopener' }, 'Open the guide in its own tab')));
+      body.replaceChildren(h('p', {}, tx('The guide could not be read here. '), h('a', { href: 'guide.html', target: '_blank', rel: 'noopener' }, tx('Open the guide in its own tab'))));
       return sheet;
     }
     const showList = (query = '') => {
-      const search = h('input', { class: 'textfield', type: 'search', id: 'help-search', placeholder: 'Search the guide', 'aria-label': 'Search the guide', value: query, autocomplete: 'off' });
+      const search = h('input', { class: 'textfield', type: 'search', id: 'help-search', placeholder: tx('Search the guide'), 'aria-label': tx('Search the guide'), value: query, autocomplete: 'off' });
       const results = h('div', { id: 'help-topics' });
       const fill = () => {
         const found = matchTopics(list, search.value);
         results.replaceChildren(...(found.length ? found.map((t) => h('button', { class: 'choice', 'data-key': t.id, onclick: () => showTopic(t.id, search.value) }, h('span', {}, h('div', {}, t.title))))
-          : [h('p', { class: 'muted', id: 'help-none' }, 'Nothing in the guide has all these words. Try one word, such as "export" or "tractor".')]));
+          : [h('p', { class: 'muted', id: 'help-none' }, tx('Nothing in the guide has all these words. Try one word, such as "export" or "tractor".'))]));
       };
       search.addEventListener('input', fill);
       body.replaceChildren(
         h('div', { class: 'fs-tools' },
-          h('button', { class: 'btn primary', id: 'help-tour', onclick: () => { sheet.close(); tour(); } }, 'Take the tour'),
-          h('button', { class: 'btn', id: 'help-news', onclick: () => { sheet.close(); app.whatsNew(); } }, 'What is new…'),
-          h('a', { class: 'btn', id: 'help-guide', href: 'guide.html', target: '_blank', rel: 'noopener' }, 'The whole guide')),
+          h('button', { class: 'btn primary', id: 'help-tour', onclick: () => { sheet.close(); tour(); } }, tx('Take the tour')),
+          h('button', { class: 'btn', id: 'help-news', onclick: () => { sheet.close(); app.whatsNew(); } }, tx('What is new…')),
+          h('a', { class: 'btn', id: 'help-guide', href: 'guide.html', target: '_blank', rel: 'noopener' }, tx('The whole guide'))),
         search, results,
-        h('p', { class: 'muted' }, 'In the list of layers, a right click or a long press on a row opens its menu. Escape closes a sheet.'));
+        h('p', { class: 'muted' }, tx('In the list of layers, a right click or a long press on a row opens its menu. Escape closes a sheet.')));
       fill();
     };
     const showTopic = (id, query = '') => {
@@ -61,7 +62,7 @@ export function setupHelp(app) {
       for (const a of content.querySelectorAll('a[href^="#"]')) a.addEventListener('click', (e) => { e.preventDefault(); showTopic(a.getAttribute('href').slice(1), query); });
       for (const a of content.querySelectorAll('a:not([href^="#"])')) { a.target = '_blank'; a.rel = 'noopener'; }
       body.replaceChildren(
-        h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'help-back', onclick: () => showList(query) }, '‹ All topics')),
+        h('div', { class: 'fs-tools' }, h('button', { class: 'btn', id: 'help-back', onclick: () => showList(query) }, tx('‹ All topics'))),
         h('h3', { id: 'help-title' }, t.title), content);
       sheet.body.scrollTop = 0;
     };
@@ -81,7 +82,7 @@ export function setupHelp(app) {
     app.closeLayerSheet?.();
     let i = 0, trialId = app.sampleTrialId();
     const ring = h('div', { class: 'tour-ring', 'aria-hidden': 'true' });
-    const card = h('div', { class: 'tour-card', role: 'dialog', 'aria-label': 'Tour', id: 'tour', tabindex: '-1' });
+    const card = h('div', { class: 'tour-card', role: 'dialog', 'aria-label': tx('Tour'), id: 'tour', tabindex: '-1' });
     const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); };
     const place = () => draw(false);
     function close() {
@@ -124,13 +125,13 @@ export function setupHelp(app) {
     function draw(focus) {
       const step = TOUR_STEPS[i], el = targetOf(step), last = i === TOUR_STEPS.length - 1;
       card.replaceChildren(
-        h('div', { class: 'tour-count' }, `${i + 1} of ${TOUR_STEPS.length}`),
+        h('div', { class: 'tour-count' }, tx`${i + 1} of ${TOUR_STEPS.length}`),
         h('h3', { id: 'tour-title' }, step.title), h('p', { id: 'tour-text' }, step.text),
-        step.guide ? h('p', {}, h('a', { href: `guide.html#${step.guide}`, id: 'tour-more', onclick: (e) => { e.preventDefault(); close(); open(step.guide); } }, 'More in the guide')) : null,
+        step.guide ? h('p', {}, h('a', { href: `guide.html#${step.guide}`, id: 'tour-more', onclick: (e) => { e.preventDefault(); close(); open(step.guide); } }, tx('More in the guide'))) : null,
         h('div', { class: 'tour-foot' },
-          h('button', { class: 'btn', id: 'tour-skip', onclick: close }, last ? 'Close' : 'Skip'),
-          i ? h('button', { class: 'btn', id: 'tour-back', onclick: () => go(-1) }, 'Back') : null,
-          h('button', { class: 'btn primary', id: 'tour-next', onclick: () => go(1) }, last ? 'Done' : 'Next')));
+          h('button', { class: 'btn', id: 'tour-skip', onclick: close }, last ? tx('Close') : tx('Skip')),
+          i ? h('button', { class: 'btn', id: 'tour-back', onclick: () => go(-1) }, tx('Back')) : null,
+          h('button', { class: 'btn primary', id: 'tour-next', onclick: () => go(1) }, last ? tx('Done') : tx('Next'))));
       card.dataset.step = step.key;
       const cw = Math.min(360, innerWidth - 24);
       card.style.width = `${cw}px`;

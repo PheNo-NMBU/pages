@@ -4,6 +4,7 @@
 // northwards. Corners are named as seen before turning: bl (row 1, column 1), br, tr, tl.
 // Coordinates are the map's projected system (metres), so shapes keep their size.
 
+import { tx } from '../../mgis2x/i18n.js';
 import { TrialError } from './design.js';
 
 export const CORNERS = ['bl', 'br', 'tr', 'tl'];
@@ -34,7 +35,7 @@ export function corners(t) {
   return { bl: at(0, 0), br: at(w, 0), tr: at(w, h), tl: at(0, h) };
 }
 
-const checkCorner = (c) => { if (!CORNERS.includes(c)) throw new TrialError(`Unknown corner "${c}".`); };
+const checkCorner = (c) => { if (!CORNERS.includes(c)) throw new TrialError(tx`Unknown corner "${c}".`); };
 
 /** The trial with `corner` at `position`, turned to `angle` (not added to an earlier angle). */
 export function place(t, position, angle = 0, corner = 'bl') {
@@ -57,14 +58,14 @@ export const placementOf = (t, corner = 'bl') => ({ corner, position: corners(t)
 
 /** Direction from a to b in degrees counter-clockwise from east. */
 export function bearing(a, b) {
-  if (a[0] === b[0] && a[1] === b[1]) throw new TrialError('The line has no length.');
+  if (a[0] === b[0] && a[1] === b[1]) throw new TrialError(tx('The line has no length.'));
   return deg(Math.atan2(b[1] - a[1], b[0] - a[0]));
 }
 
 /** The point on the endless line through a and b nearest to `point`. */
 export function project(point, a, b) {
   const dx = b[0] - a[0], dy = b[1] - a[1], d2 = dx * dx + dy * dy;
-  if (d2 === 0) throw new TrialError('The line has no length.');
+  if (d2 === 0) throw new TrialError(tx('The line has no length.'));
   const k = ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / d2;
   return [a[0] + k * dx, a[1] + k * dy];
 }
@@ -84,7 +85,7 @@ export function norm(angle) {
  * @returns {{trial, corner: string, position: number[], angle: number, skew: number}}
  */
 export function alignToLine(t, line, { edge = 'bottom', start = null, offset = 0, flip = false } = {}) {
-  if (!EDGES[edge]) throw new TrialError(`Unknown edge "${edge}".`);
+  if (!EDGES[edge]) throw new TrialError(tx`Unknown edge "${edge}".`);
   const [a, b] = flip ? [line[1], line[0]] : [line[0], line[1]];
   const direction = bearing(a, b), angle = norm(direction - EDGE_ANGLE[edge]), corner = EDGES[edge][0];
   let [px, py] = project(start || a, a, b);
@@ -98,7 +99,7 @@ export function alignToLine(t, line, { edge = 'bottom', start = null, offset = 0
  * @returns {{trial, corner, position, angle, by}} by: the turn in degrees
  */
 export function turnParallel(t, line, { edge = 'bottom', corner = 'bl', pivot = 'corner' } = {}) {
-  if (!EDGES[edge]) throw new TrialError(`Unknown edge "${edge}".`);
+  if (!EDGES[edge]) throw new TrialError(tx`Unknown edge "${edge}".`);
   checkCorner(corner);
   const dir = bearing(line[0], line[1]);
   // the line has two directions: take the one that turns the trial least
@@ -114,7 +115,7 @@ export function turnParallel(t, line, { edge = 'bottom', corner = 'bl', pivot = 
 /** Where two endless lines cross. */
 export function intersection([[x1, y1], [x2, y2]], [[x3, y3], [x4, y4]]) {
   const den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
-  if (Math.abs(den) < 1e-12) throw new TrialError('The two lines are parallel; they never meet.');
+  if (Math.abs(den) < 1e-12) throw new TrialError(tx('The two lines are parallel; they never meet.'));
   const k = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den;
   return [x1 + k * (x2 - x1), y1 + k * (y2 - y1)];
 }

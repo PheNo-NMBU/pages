@@ -1,6 +1,7 @@
 // Plane geometry on shapes in metres: offset copies, buffer zones, overlaps, cutting an area with a
 // line and joining shapes. Rings are lists of [x, y] without the first point repeated. Pure.
 
+import { tx } from '../mgis2x/i18n.js';
 import { ringArea } from './drawing.js';
 
 const EPS = 1e-9;
@@ -135,7 +136,7 @@ export function simpleProblem(ring) {
   const n = ring.length;
   for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
     if (i === 0 && j === n - 1) continue;
-    if (piecesCross(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n])) return 'Its edges cross.';
+    if (piecesCross(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n])) return tx('Its edges cross.');
   }
   return '';
 }

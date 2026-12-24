@@ -1,5 +1,6 @@
 // MGIS2X Manager, web interface. State lives in one store; render() draws it.
 
+import { counted, tx } from '../i18n.js';
 import { readProject, ProjectError } from '../reader.js';
 import { assignGroups, describeGroup, layerRole } from '../groups.js';
 import { SORTS, TYPE_CHOICES, countText, filtersActive, fold, layerView, parseQuery } from '../view.js';
@@ -74,18 +75,18 @@ async function openOnMap() {
     await putHandoff(handoffItem(s.bytes, s.fileName, Date.now()));
     location.href = `../planner/?${HANDOFF_PARAM}=1`;
   } catch (ex) {
-    openSheet({ title: 'Could not open the map', body: h('p', { class: 'note bad' }, `This browser did not let the app pass the project on (${ex?.message || 'no storage'}). Open the Field Trial Planner and add the file there instead.`) });
+    openSheet({ title: tx('Could not open the map'), body: h('p', { class: 'note bad' }, tx`This browser did not let the app pass the project on (${ex?.message || tx('no storage')}). Open the Field Trial Planner and add the file there instead.`) });
   }
 }
 
 async function openFile(file) {
   if (!file) return;
-  store.set({ busy: `Reading ${file.name}…` });
+  store.set({ busy: tx`Reading ${file.name}…` });
   try {
     openBytes(new Uint8Array(await file.arrayBuffer()), file.name);
   } catch (ex) {
-    const msg = ex instanceof ProjectError ? ex.message : `Could not read this file: ${ex.message}`;
-    if (S().project) openSheet({ title: 'Could not open the file', body: h('p', { class: 'note bad' }, `${file.name}: ${msg}`) });
+    const msg = ex instanceof ProjectError ? ex.message : tx`Could not read this file: ${ex.message}`;
+    if (S().project) openSheet({ title: tx('Could not open the file'), body: h('p', { class: 'note bad' }, `${file.name}: ${msg}`) });
     else { $('#home-error').textContent = `${file.name}: ${msg}`; $('#home-error').hidden = false; }
   } finally {
     store.set({ busy: '' });
@@ -159,11 +160,11 @@ function openGroup(key) {
 
 function layerRow(l, sel) {
   const on = sel.has(l.index);
-  const bits = [`${l.count} ${NOUNS[l.type] || 'object'}${l.count === 1 ? '' : 's'}`];
-  if (l.columns.length) bits.push(`${l.columns.length} column${l.columns.length === 1 ? '' : 's'}`);
+  const bits = [counted(l.count, NOUNS[l.type] || 'object')];
+  if (l.columns.length) bits.push(tx`${l.columns.length} column${l.columns.length === 1 ? '' : 's'}`);
   if (l.folder) bits.push(l.folder);
   return `<div class="lrow${on ? ' sel' : ''}" data-layer="${l.index}" data-hold>
-    <button class="check" role="checkbox" aria-checked="${on}" aria-label="Select ${esc(l.name)}"><span class="box">${on ? TICK : ''}</span></button>
+    <button class="check" role="checkbox" aria-checked="${on}" aria-label="${tx`Select ${esc(l.name)}`}"><span class="box">${on ? TICK : ''}</span></button>
     <button class="rowmain">${glyph(l.type)}<span class="grow"><div class="rname">${esc(l.name)}</div><div class="rsub">${esc(bits.join(' · '))}</div></span></button>
   </div>`;
 }
@@ -172,9 +173,9 @@ function groupRow(g, sel) {
   const n = g.layers.filter((l) => sel.has(l.index)).length;
   const state = n === 0 ? 'false' : n === g.layers.length ? 'true' : 'mixed';
   const objects = g.layers.reduce((s, l) => s + (l.type === 'polygon' ? l.count : 0), 0);
-  const sub = describeGroup(g.layers) + (objects ? ` · ${objects} plots` : '');
+  const sub = describeGroup(g.layers) + (objects ? tx` · ${objects} plots` : '');
   return `<div class="lrow${n ? ' sel' : ''}" data-group="${esc(g.key)}" data-hold>
-    <button class="check" role="checkbox" aria-checked="${state}" aria-label="Select all layers of ${esc(groupTitle(g))}"><span class="box">${state === 'true' ? TICK : state === 'mixed' ? DASH : ''}</span></button>
+    <button class="check" role="checkbox" aria-checked="${state}" aria-label="${tx`Select all layers of ${esc(groupTitle(g))}`}"><span class="box">${state === 'true' ? TICK : state === 'mixed' ? DASH : ''}</span></button>
     <button class="rowmain">${glyph('field')}<span class="grow"><div class="rname">${esc(groupTitle(g))}</div><div class="rsub">${esc(sub)}</div></span></button>
   </div>`;
 }
@@ -196,13 +197,13 @@ function render() {
   $('#btn-map').hidden = !s.project || !CAN_HAND_OVER;
   if (!s.project) {
     $('#title').textContent = 'MGIS2X Manager';
-    $('#subtitle').textContent = 'MiniGIS projects to My Maps';
+    $('#subtitle').textContent = tx('MiniGIS projects to My Maps');
     $('#selbar').hidden = true;
     return;
   }
   const info = epsgInfo(currentEpsg());
   $('#title').textContent = s.project.name || s.fileName;
-  $('#subtitle').textContent = [s.fileName, info ? info.name : (s.project.epsg ? `EPSG ${s.project.epsg} (not supported)` : 'coordinate system not set')].join(' · ');
+  $('#subtitle').textContent = [s.fileName, info ? info.name : (s.project.epsg ? `EPSG ${s.project.epsg} (not supported)` : tx('coordinate system not set'))].join(' · ');
   for (const t of document.querySelectorAll('[role="tab"]')) t.setAttribute('aria-selected', String(t.dataset.tab === s.tab));
 
   const inGroup = s.tab === 'fields' && !!s.group;
@@ -213,18 +214,18 @@ function render() {
     $('#banner-title').textContent = groupTitle(group);
     $('#banner-sub').textContent = describeGroup(group.layers);
     const all = group.layers.every((l) => s.selected.has(l.index));
-    $('#btn-group-select').textContent = all ? 'Unselect all' : 'Select all';
+    $('#btn-group-select').textContent = all ? tx('Unselect all') : tx('Select all');
   }
   $('#btn-sort').hidden = listingGroups;
-  $('#btn-sort').textContent = `Sort: ${SORTS.find((x) => x.key === s.sort).label}${s.desc ? ' ↓' : ''}`;
-  $('#search').placeholder = listingGroups ? 'Search fields' : 'Search names (use -word to leave out)';
+  $('#btn-sort').textContent = tx`Sort: ${SORTS.find((x) => x.key === s.sort).label}${s.desc ? ' ↓' : ''}`;
+  $('#search').placeholder = listingGroups ? tx('Search fields') : tx('Search names (use -word to leave out)');
   $('#search-clear').hidden = !s.query;
 
   $('#chips').hidden = listingGroups;
   $('#chips').innerHTML = TYPE_CHOICES.map((t) => chip(t.label, s.filters.types.includes(t.key), `data-type="${t.key}"`)).join('')
-    + '<span class="sep"></span>' + chip('With attributes', s.filters.attrs, 'data-flag="attrs"')
-    + (s.selected.size ? chip(`Selected (${s.selected.size})`, s.filters.selected, 'data-flag="selected"') : '')
-    + (filtersActive(s.filters) ? '<button class="chip" data-clear>Clear filters</button>' : '');
+    + '<span class="sep"></span>' + chip(tx('With attributes'), s.filters.attrs, 'data-flag="attrs"')
+    + (s.selected.size ? chip(tx`Selected (${s.selected.size})`, s.filters.selected, 'data-flag="selected"') : '')
+    + (filtersActive(s.filters) ? `<button class="chip" data-clear>${tx`Clear filters`}</button>` : '');
 
   let html = '', total = 0, shownCount = 0, outside = 0, noun = 'layer';
   if (listingGroups) {
@@ -237,13 +238,13 @@ function render() {
     shownCount = v.shown.length; outside = v.outside;
     const rows = s.showAll ? v.shown : v.shown.slice(0, ROW_CAP);
     html = rows.map((l) => layerRow(l, s.selected)).join('');
-    if (rows.length < v.shown.length) html += `<button class="btn more" data-more>Show all ${v.shown.length}</button>`;
+    if (rows.length < v.shown.length) html += `<button class="btn more" data-more>${tx`Show all ${v.shown.length}`}</button>`;
   }
-  if (!shownCount) html = `<div class="empty">${total ? 'Nothing matches. Change the search or the filters.' : 'This project has no layers.'}</div>`;
+  if (!shownCount) html = `<div class="empty">${total ? tx('Nothing matches. Change the search or the filters.') : tx('This project has no layers.')}</div>`;
   $('#list').innerHTML = html;
   $('#count').textContent = countText(shownCount, total, noun);
   $('#hint').hidden = !outside;
-  $('#hint-text').textContent = `${outside} more outside the filters`;
+  $('#hint-text').textContent = tx`${outside} more outside the filters`;
 
   // the export bar is always there once a project is open; with nothing ticked it works on what is shown
   $('#selbar').hidden = false;
@@ -251,10 +252,10 @@ function render() {
   const plots = target.filter((l) => l.type === 'polygon').length;
   $('#sel-clear').hidden = !any;
   $('#sel-count').textContent = any
-    ? `${s.selected.size} selected` + (plots !== s.selected.size ? ` (${plots} with plots)` : '')
-    : 'None ticked';
-  $('#sel-all').textContent = any ? 'All shown' : 'Select all';
-  $('#sel-export').textContent = any ? `Export ${s.selected.size}` : `Export all ${target.length}`;
+    ? tx`${s.selected.size} selected` + (plots !== s.selected.size ? tx` (${plots} with plots)` : '')
+    : tx('None ticked');
+  $('#sel-all').textContent = any ? tx('All shown') : tx('Select all');
+  $('#sel-export').textContent = any ? tx`Export ${s.selected.size}` : tx`Export all ${target.length}`;
   $('#sel-export').disabled = !target.length;
 }
 
@@ -262,27 +263,27 @@ function render() {
 
 function openDetail(layer) {
   const s = S(), feats = s.project.features(layer.index);
-  const facts = [['Type', layer.type], ['Objects', layer.count], ['Role', { plots: 'Plots', ab_lines: 'AB lines', lines: 'Lines', points: 'Points', other: 'Other' }[layerRole(layer)]]];
-  if (layer.folder) facts.push(['Folder', layer.folder]);
-  if (layer.sourceName !== layer.name) facts.push(['Name in the project', layer.sourceName]);
+  const facts = [[tx('Type'), layer.type], [tx('Objects'), layer.count], [tx('Role'), { plots: tx('Plots'), ab_lines: tx('AB lines'), lines: tx('Lines'), points: tx('Points'), other: tx('Other') }[layerRole(layer)]]];
+  if (layer.folder) facts.push([tx('Folder'), layer.folder]);
+  if (layer.sourceName !== layer.name) facts.push([tx('Name in the project'), layer.sourceName]);
   const body = [];
   const svg = previewSvg(feats, layer.type);
   if (svg) body.push(h('div', { html: svg }));
   body.push(h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {}, facts.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v)))))));
   const group = s.groups.find((g) => g.key === layer.group);
   if (group && group.layers.length > 1) {
-    body.push(h('button', { class: 'btn pick', onclick: () => { sheet.close(); openGroup(group.key); } }, `Field: ${groupTitle(group)} (${describeGroup(group.layers)})`));
+    body.push(h('button', { class: 'btn pick', onclick: () => { sheet.close(); openGroup(group.key); } }, tx`Field: ${groupTitle(group)} (${describeGroup(group.layers)})`));
   }
   if (layer.columns.length) {
     const sample = feats.slice(0, 5);
-    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, `Attributes: ${layer.rows} rows, first ${sample.length} shown`),
+    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, tx`Attributes: ${layer.rows} rows, first ${sample.length} shown`),
       h('div', { class: 'tablewrap', 'data-own-touch': true }, h('table', {},
         h('tr', {}, layer.columns.map((c) => h('th', { title: c.type }, c.name))),
         sample.map((f) => h('tr', {}, layer.columns.map((c) => h('td', {}, f.attrs[c.name] === null || f.attrs[c.name] === undefined ? '' : String(f.attrs[c.name])))))))));
-  } else body.push(h('p', { class: 'muted' }, 'No attribute table.'));
+  } else body.push(h('p', { class: 'muted' }, tx('No attribute table.')));
   const on = s.selected.has(layer.index);
   const sheet = openSheet({ title: layer.name, body,
-    foot: [h('button', { class: 'btn primary', id: 'detail-select', onclick: () => { toggle([layer.index]); sheet.close(); } }, on ? 'Unselect' : 'Select')] });
+    foot: [h('button', { class: 'btn primary', id: 'detail-select', onclick: () => { toggle([layer.index]); sheet.close(); } }, on ? tx('Unselect') : tx('Select'))] });
 }
 
 function seg(label, options, value, onPick) {
@@ -296,17 +297,17 @@ function pickEpsg(after) {
   const input = h('input', { type: 'text', inputmode: 'numeric', placeholder: 'e.g. 32634', 'aria-label': 'EPSG code', id: 'epsg-other' });
   const err = h('span', { class: 'error', role: 'alert' });
   const apply = (code) => {
-    if (!epsgInfo(code)) { err.textContent = 'Supported: UTM zones (EPSG 258xx, 326xx, 327xx) and 4326 / 4258.'; return; }
+    if (!epsgInfo(code)) { err.textContent = tx('Supported: UTM zones (EPSG 258xx, 326xx, 327xx) and 4326 / 4258.'); return; }
     store.set({ epsgChoice: code, epsgOverride: code });
     savePref('epsg', code);
     sheet.close();
     after();
   };
-  const sheet = openSheet({ title: 'Coordinate system of the project', body: [
+  const sheet = openSheet({ title: tx('Coordinate system of the project'), body: [
     h('div', { role: 'radiogroup' }, EPSG_CHOICES.map((c) => h('button', { class: 'choice', role: 'radio', 'aria-checked': String(c === cur), 'data-key': c, onclick: () => apply(c) },
-      h('span', {}, h('div', {}, epsgInfo(c).name), h('div', { class: 'sub' }, `EPSG ${c}${c === S().project.epsg ? ' · stored in the project' : ''}`))))),
-    h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Another EPSG code'),
-      h('div', { class: 'row' }, h('label', { class: 'search' }, input), h('button', { class: 'btn', onclick: () => apply(Number(input.value.trim())) }, 'Use')), err),
+      h('span', {}, h('div', {}, epsgInfo(c).name), h('div', { class: 'sub' }, `EPSG ${c}${c === S().project.epsg ? tx(' · stored in the project') : ''}`))))),
+    h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Another EPSG code')),
+      h('div', { class: 'row' }, h('label', { class: 'search' }, input), h('button', { class: 'btn', onclick: () => apply(Number(input.value.trim())) }, tx('Use'))), err),
   ] });
 }
 
@@ -315,41 +316,41 @@ function openExport() {
   const draw = () => {
     const s = S(), o = s.exportOpts, layers = exportLayers(), epsg = currentEpsg(), info = epsgInfo(epsg);
     const setOpt = (patch) => { const next = { ...S().exportOpts, ...patch }; store.set({ exportOpts: next }); savePref('export', next); draw(); };
-    const body = [seg('What to export', EXPORT_MODES, o.mode, (mode) => setOpt({ mode })),
+    const body = [seg(tx('What to export'), EXPORT_MODES, o.mode, (mode) => setOpt({ mode })),
       h('p', { class: 'muted' }, EXPORT_MODES.find((m) => m.key === o.mode).help)];
     if (o.mode === 'outlines') {
-      body.push(seg('Outline shape', [{ key: 'corners', label: '4 corners' }, { key: 'hull', label: 'Hull (fields that are not rectangles)' }], o.method, (method) => setOpt({ method })));
+      body.push(seg(tx('Outline shape'), [{ key: 'corners', label: tx('4 corners') }, { key: 'hull', label: tx('Hull (fields that are not rectangles)') }], o.method, (method) => setOpt({ method })));
     }
     if (o.mode === 'plots') {
       const cols = nameColumns(layers);
-      const options = [{ key: 'label', label: 'Label in MiniGIS', sub: 'the text shown on each plot' },
-        { key: 'number', label: 'Layer name and number' }, ...cols.map((c) => ({ key: `attr:${c}`, label: `Column ${c}` }))];
+      const options = [{ key: 'label', label: tx('Label in MiniGIS'), sub: tx('the text shown on each plot') },
+        { key: 'number', label: tx('Layer name and number') }, ...cols.map((c) => ({ key: `attr:${c}`, label: tx`Column ${c}` }))];
       const cur = options.find((x) => x.key === o.nameFrom) || options[0];
-      body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Name each plot by'),
-        h('button', { class: 'btn pick', id: 'pick-name', onclick: () => chooseFrom({ title: 'Name each plot by', options, value: cur.key, onPick: (nameFrom) => setOpt({ nameFrom }) }) }, cur.label)));
+      body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Name each plot by')),
+        h('button', { class: 'btn pick', id: 'pick-name', onclick: () => chooseFrom({ title: tx('Name each plot by'), options, value: cur.key, onPick: (nameFrom) => setOpt({ nameFrom }) }) }, cur.label)));
     }
-    const toggles = [h('button', { class: 'chip', 'aria-pressed': String(o.stamp), id: 'opt-stamp', onclick: () => setOpt({ stamp: !o.stamp }) }, 'Export time in file names')];
-    if (o.mode === 'plots') toggles.push(h('button', { class: 'chip', 'aria-pressed': String(o.attrs), id: 'opt-attrs', onclick: () => setOpt({ attrs: !o.attrs }) }, 'Include attributes'));
-    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Options'), h('div', { class: 'seg' }, toggles)));
-    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Coordinate system of the project'),
-      h('button', { class: 'btn pick', id: 'pick-epsg', onclick: () => pickEpsg(draw) }, info ? `${info.name} (EPSG ${epsg})` : 'Choose…')));
+    const toggles = [h('button', { class: 'chip', 'aria-pressed': String(o.stamp), id: 'opt-stamp', onclick: () => setOpt({ stamp: !o.stamp }) }, tx('Export time in file names'))];
+    if (o.mode === 'plots') toggles.push(h('button', { class: 'chip', 'aria-pressed': String(o.attrs), id: 'opt-attrs', onclick: () => setOpt({ attrs: !o.attrs }) }, tx('Include attributes')));
+    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Options')), h('div', { class: 'seg' }, toggles)));
+    body.push(h('div', { class: 'field' }, h('div', { class: 'lab' }, tx('Coordinate system of the project')),
+      h('button', { class: 'btn pick', id: 'pick-epsg', onclick: () => pickEpsg(draw) }, info ? `${info.name} (EPSG ${epsg})` : tx('Choose…'))));
     let fits = true;
     if (info) {
       const first = layers.map((l) => s.project.features(l.index).find((f) => f.coords.length)).find(Boolean);
       if (first) fits = coordsFit(epsg, first.coords[0][0], first.coords[0][1]);
     }
     if (!info) body.push(h('p', { class: 'note warn', id: 'epsg-note' }, s.project.epsg
-      ? `The project says EPSG ${s.project.epsg}, which this tool cannot convert. Choose the right one.`
-      : 'The project does not say which coordinate system it uses. Choose it to place the shapes on the map.'));
-    else if (!fits) body.push(h('p', { class: 'note warn', id: 'epsg-note' }, `The coordinates in this project do not look like ${info.name}. Check the coordinate system before exporting.`));
+      ? tx`The project says EPSG ${s.project.epsg}, which this tool cannot convert. Choose the right one.`
+      : tx('The project does not say which coordinate system it uses. Choose it to place the shapes on the map.')));
+    else if (!fits) body.push(h('p', { class: 'note warn', id: 'epsg-note' }, tx`The coordinates in this project do not look like ${info.name}. Check the coordinate system before exporting.`));
     body.push(h('p', { class: 'note', id: 'plan' }, exportPlan(layers, o.mode)));
-    const go = h('button', { class: 'btn primary', id: 'export-go', disabled: !info, onclick: () => run(layers, { ...o, epsg }) }, 'Export');
+    const go = h('button', { class: 'btn primary', id: 'export-go', disabled: !info, onclick: () => run(layers, { ...o, epsg }) }, tx('Export'));
     if (sheet) { sheet.body.replaceChildren(...body); sheet.el.querySelector('.sheet-foot').replaceChildren(go); }
-    else sheet = openSheet({ title: `Export ${layers.length} ${S().selected.size ? 'selected' : 'shown'} layer${layers.length === 1 ? '' : 's'}`, body, foot: [go] });
+    else sheet = openSheet({ title: tx`Export ${layers.length} ${S().selected.size ? 'selected' : 'shown'} layer${layers.length === 1 ? '' : 's'}`, body, foot: [go] });
   };
 
   const run = (layers, opts) => {
-    store.set({ busy: 'Exporting…' });
+    store.set({ busy: tx('Exporting…') });
     setTimeout(() => {
       let result = null, error = '';
       const now = new Date();
@@ -371,13 +372,13 @@ function openExport() {
       const n = result.files.length, feats = result.files.reduce((a, f) => a + f.features, 0);
       sheet.body.replaceChildren(
         h('p', { class: n ? 'note' : 'note warn', id: 'export-result' }, n
-          ? `${n} file${n === 1 ? '' : 's'} with ${feats} shape${feats === 1 ? '' : 's'}, saved to your downloads as ${saved}.${n > 1 ? ' Unzip it, then import each file in My Maps.' : ''}`
-          : 'Nothing to export: none of the selected layers has shapes for this kind of export.'),
-        ...[list('Check', result.warnings, true), list('Files', result.files.map((f) => `${f.name}: ${f.features}`), n <= 12), list('Left out', result.skipped, false)].filter(Boolean));
+          ? tx`${n} file${n === 1 ? '' : 's'} with ${feats} shape${feats === 1 ? '' : 's'}, saved to your downloads as ${saved}.${n > 1 ? tx(' Unzip it, then import each file in My Maps.') : ''}`
+          : tx('Nothing to export: none of the selected layers has shapes for this kind of export.')),
+        ...[list(tx('Check'), result.warnings, true), list(tx('Files'), result.files.map((f) => `${f.name}: ${f.features}`), n <= 12), list(tx('Left out'), result.skipped, false)].filter(Boolean));
       sheet.el.querySelector('.sheet-foot').replaceChildren(
-        ...(n ? [h('button', { class: 'btn', onclick: save }, 'Save again')] : []),
-        h('button', { class: 'btn', onclick: draw }, 'Change options'),
-        h('button', { class: 'btn primary', id: 'export-done', onclick: () => sheet.close() }, 'Done'));
+        ...(n ? [h('button', { class: 'btn', onclick: save }, tx('Save again'))] : []),
+        h('button', { class: 'btn', onclick: draw }, tx('Change options')),
+        h('button', { class: 'btn primary', id: 'export-done', onclick: () => sheet.close() }, tx('Done')));
     }, 30);
   };
   draw();
@@ -388,15 +389,15 @@ function openSettings() {
     const s = S();
     const set = (key) => (value) => { store.set({ [key]: value }); savePref(key, value); applyLook(); draw(); };
     const body = [
-      seg('Theme', [{ key: 'device', label: 'As the device' }, { key: 'day', label: 'Day' }, { key: 'night', label: 'Night' }], s.theme, set('theme')),
-      seg('Size', [{ key: 'auto', label: 'Auto' }, { key: 'compact', label: 'Compact' }, { key: 'comfort', label: 'Comfort' }, { key: 'large', label: 'Large' }], s.size, set('size')),
-      seg('Movement', [{ key: 'full', label: 'Full' }, { key: 'device', label: 'As the device says' }, { key: 'off', label: 'Off' }], s.motion, set('motion')),
-      h('p', { class: 'note' }, 'Project files are read on this device. Nothing is uploaded; exports are saved to your downloads.'),
-      location.protocol === 'file:' ? h('p', { class: 'muted' }, 'This is the offline copy: one file that runs from disk.')
-        : h('p', {}, h('a', { href: 'mgis2x-offline.html', download: 'mgis2x-offline.html', class: 'btn' }, 'Save an offline copy'), h('span', { class: 'muted' }, '  One file. Double-click it to run with no internet.')),
-      h('p', { class: 'muted', id: 'about' }, `MGIS2X Manager web ${APP_VERSION}. Reads MiniGIS .mgis2x projects. KML for Google My Maps never includes AB lines.`),
+      seg(tx('Theme'), [{ key: 'device', label: tx('As the device') }, { key: 'day', label: tx('Day') }, { key: 'night', label: tx('Night') }], s.theme, set('theme')),
+      seg(tx('Size'), [{ key: 'auto', label: tx('Auto') }, { key: 'compact', label: tx('Compact') }, { key: 'comfort', label: tx('Comfort') }, { key: 'large', label: tx('Large') }], s.size, set('size')),
+      seg(tx('Movement'), [{ key: 'full', label: tx('Full') }, { key: 'device', label: tx('As the device says') }, { key: 'off', label: tx('Off') }], s.motion, set('motion')),
+      h('p', { class: 'note' }, tx('Project files are read on this device. Nothing is uploaded; exports are saved to your downloads.')),
+      location.protocol === 'file:' ? h('p', { class: 'muted' }, tx('This is the offline copy: one file that runs from disk.'))
+        : h('p', {}, h('a', { href: 'mgis2x-offline.html', download: 'mgis2x-offline.html', class: 'btn' }, tx('Save an offline copy')), h('span', { class: 'muted' }, tx('  One file. Double-click it to run with no internet.'))),
+      h('p', { class: 'muted', id: 'about' }, tx`MGIS2X Manager web ${APP_VERSION}. Reads MiniGIS .mgis2x projects. KML for Google My Maps never includes AB lines.`),
     ];
-    if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: 'Settings', body });
+    if (sheet) sheet.body.replaceChildren(...body); else sheet = openSheet({ title: tx('Settings'), body });
   };
   let sheet = null;
   draw();
@@ -438,8 +439,8 @@ $('#hint-show').addEventListener('click', () => { store.set({ filters: { types: 
 $('#btn-sort').addEventListener('click', () => {
   const s = S();
   const options = SORTS.flatMap((x) => x.key === 'index' ? [{ key: 'index:0', label: x.label }]
-    : [{ key: `${x.key}:0`, label: `${x.label}, ${x.key === 'count' ? 'fewest first' : 'A to Z'}` }, { key: `${x.key}:1`, label: `${x.label}, ${x.key === 'count' ? 'most first' : 'Z to A'}` }]);
-  chooseFrom({ title: 'Sort layers by', options, value: `${s.sort}:${s.desc ? 1 : 0}`, onPick: (k) => {
+    : [{ key: `${x.key}:0`, label: `${x.label}, ${x.key === 'count' ? tx('fewest first') : tx('A to Z')}` }, { key: `${x.key}:1`, label: `${x.label}, ${x.key === 'count' ? tx('most first') : tx('Z to A')}` }]);
+  chooseFrom({ title: tx('Sort layers by'), options, value: `${s.sort}:${s.desc ? 1 : 0}`, onPick: (k) => {
     const [sort, d] = k.split(':');
     store.set({ sort, desc: d === '1' });
     savePref('sort', sort); savePref('desc', d === '1');

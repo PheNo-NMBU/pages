@@ -2,6 +2,8 @@
 // coordinates in degrees inside a layer that says metres, or simply far from everything else in their layer.
 // Pure: no DOM, no map.
 
+import { tx } from '../mgis2x/i18n.js';
+
 const median = (list) => { if (!list.length) return 0; const s = [...list].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 export const MIN_REACH = 5000;      // metres: nothing nearer than this to the middle of its layer is called far away
 export const REACH_FACTOR = 25;
@@ -82,11 +84,11 @@ export function degreesToMetres(features, rows, toMetres, home = null) {
 export function straysText(s, total) {
   if (!s.all.length) return '';
   const km = (m) => (m >= 10000 ? `${Math.round(m / 1000).toLocaleString('en').replace(/,/g, ' ')} km` : `${(m / 1000).toFixed(1)} km`);
-  if (s.whole === 'degrees') return 'Every shape has coordinates in degrees (latitude and longitude), but the layer says metres. That puts it in the sea off West Africa.';
-  if (s.whole === 'zero') return 'Every shape lies at 0, 0: the layer was never given a place.';
+  if (s.whole === 'degrees') return tx('Every shape has coordinates in degrees (latitude and longitude), but the layer says metres. That puts it in the sea off West Africa.');
+  if (s.whole === 'zero') return tx('Every shape lies at 0, 0: the layer was never given a place.');
   const parts = [];
-  if (s.zero.length) parts.push(`${s.zero.length} at 0, 0 (never given a place)`);
-  if (s.degrees.length) parts.push(`${s.degrees.length} with coordinates in degrees instead of metres`);
-  if (s.far.length) parts.push(`${s.far.length} far from the rest (up to ${km(s.farthest)})`);
-  return `${s.all.length} of ${total} shape${total === 1 ? '' : 's'}: ${parts.join(', ')}.`;
+  if (s.zero.length) parts.push(tx`${s.zero.length} at 0, 0 (never given a place)`);
+  if (s.degrees.length) parts.push(tx`${s.degrees.length} with coordinates in degrees instead of metres`);
+  if (s.far.length) parts.push(tx`${s.far.length} far from the rest (up to ${km(s.farthest)})`);
+  return tx`${s.all.length} of ${total} shape${total === 1 ? '' : 's'}: ${parts.join(', ')}.`;
 }

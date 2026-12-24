@@ -2,6 +2,8 @@
 // thin, and whether the sown plots lie beside the plan. Pure: the picture is reached through a
 // function that gives the colour at a place, so the same code runs on stored tiles and in tests.
 
+import { tx } from '../mgis2x/i18n.js';
+
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const median = (list) => { const s = [...list].sort((a, b) => a - b), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : null; };
 
@@ -55,9 +57,9 @@ export function compareWithPlan(plots, sample) {
   });
   const got = rows.filter((r) => r.cover !== null), mid = median(got.map((r) => r.cover));
   const notes = [], out = { plots: rows, measured: got.length, outside: rows.length - got.length, median: mid, thin: [], shift: null, notes };
-  if (!got.length) { notes.push('The picture does not cover this trial.'); return out; }
-  if (out.outside) notes.push(`${out.outside} plot${out.outside === 1 ? ' lies' : 's lie'} outside the picture and ${out.outside === 1 ? 'was' : 'were'} not measured.`);
-  if (mid < LITTLE_GREEN) { notes.push('Very little green is seen. The picture may be too early, or not in natural colour, so single plots are not judged.'); return out; }
+  if (!got.length) { notes.push(tx('The picture does not cover this trial.')); return out; }
+  if (out.outside) notes.push(tx`${out.outside} plot${out.outside === 1 ? ' lies' : 's lie'} outside the picture and ${out.outside === 1 ? 'was' : 'were'} not measured.`);
+  if (mid < LITTLE_GREEN) { notes.push(tx('Very little green is seen. The picture may be too early, or not in natural colour, so single plots are not judged.')); return out; }
   out.thin = got.filter((r) => r.cover < mid * THIN_SHARE).sort((a, b) => a.cover - b.cover);
 
   // Do the sown plots lie beside the plan? Slide the plan along and across the plots and see where it holds most green.
@@ -90,17 +92,17 @@ export function compareWithPlan(plots, sample) {
   return out;
 }
 
-const dirs = (e, n) => [Math.abs(e) >= 0.05 ? `${Math.abs(e).toFixed(2)} m ${e > 0 ? 'east' : 'west'}` : '', Math.abs(n) >= 0.05 ? `${Math.abs(n).toFixed(2)} m ${n > 0 ? 'north' : 'south'}` : ''].filter(Boolean).join(' and ');
+const dirs = (e, n) => [Math.abs(e) >= 0.05 ? `${Math.abs(e).toFixed(2)} m ${e > 0 ? tx('east') : tx('west')}` : '', Math.abs(n) >= 0.05 ? `${Math.abs(n).toFixed(2)} m ${n > 0 ? tx('north') : tx('south')}` : ''].filter(Boolean).join(tx(' and '));
 
 /** The findings as lines to read: [{level: 'ok'|'warn'|'info', text}] */
 export function compareFindings(r) {
   const out = [];
-  if (r.median !== null) out.push({ level: 'info', text: `Green cover is ${r.median.toFixed(1)} % in the middle plot of ${r.measured} measured.` });
+  if (r.median !== null) out.push({ level: 'info', text: tx`Green cover is ${r.median.toFixed(1)} % in the middle plot of ${r.measured} measured.` });
   if (r.median !== null && r.median >= LITTLE_GREEN) {
-    if (r.thin.length) out.push({ level: 'warn', text: `${r.thin.length} plot${r.thin.length === 1 ? ' is' : 's are'} thin (less than half of that): ${r.thin.slice(0, 12).map((p) => `${p.label || p.id} (${p.cover.toFixed(0)} %)`).join(', ')}${r.thin.length > 12 ? ' and more' : ''}.` });
-    else out.push({ level: 'ok', text: 'No plot is thin: all show at least half of that.' });
-    if (r.shift) out.push({ level: 'warn', text: `The sown plots seem to lie ${dirs(r.shift.east, r.shift.north)} of the plan${r.shift.atLimit ? ' or more (the search stops at 1 m)' : ''}: the plan holds ${r.shift.gain.toFixed(1)} points more green there.` });
-    else out.push({ level: 'ok', text: 'The sown plots lie where the plan has them, as far as the green shows (searched 1 m each way in steps of 0.1 m).' });
+    if (r.thin.length) out.push({ level: 'warn', text: tx`${r.thin.length} plot${r.thin.length === 1 ? ' is' : 's are'} thin (less than half of that): ${r.thin.slice(0, 12).map((p) => `${p.label || p.id} (${p.cover.toFixed(0)} %)`).join(', ')}${r.thin.length > 12 ? tx(' and more') : ''}.` });
+    else out.push({ level: 'ok', text: tx('No plot is thin: all show at least half of that.') });
+    if (r.shift) out.push({ level: 'warn', text: tx`The sown plots seem to lie ${dirs(r.shift.east, r.shift.north)} of the plan${r.shift.atLimit ? tx(' or more (the search stops at 1 m)') : ''}: the plan holds ${r.shift.gain.toFixed(1)} points more green there.` });
+    else out.push({ level: 'ok', text: tx('The sown plots lie where the plan has them, as far as the green shows (searched 1 m each way in steps of 0.1 m).') });
   }
   for (const n of r.notes) out.push({ level: 'info', text: n });
   return out;

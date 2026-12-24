@@ -1,5 +1,7 @@
 // A small drawing of a layer's shapes (project coordinates, north up).
 
+import { tx } from '../i18n.js';
+
 const MAX_SHAPES = 3000;
 
 /** @returns {string} SVG markup, or '' when there is nothing to draw */
@@ -23,5 +25,5 @@ export function previewSvg(features, type) {
       parts.push(type === 'polygon' ? `<path d="${d}Z"/>` : `<path class="ln" d="${d}"/>`);
     }
   }
-  return `<svg class="preview" viewBox="0 0 ${(w + 2 * pad).toFixed(2)} ${(hgt + 2 * pad).toFixed(2)}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Drawing of the layer">${parts.join('')}</svg>`;
+  return `<svg class="preview" viewBox="0 0 ${(w + 2 * pad).toFixed(2)} ${(hgt + 2 * pad).toFixed(2)}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${tx`Drawing of the layer`}">${parts.join('')}</svg>`;
 }

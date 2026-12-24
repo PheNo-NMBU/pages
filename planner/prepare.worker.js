@@ -8,6 +8,7 @@
 // 'bare' makes nothing: it writes what the map needs to show the picture straight from the file at once, with only the
 // levels the file carries (meta.pending says how many are still to be made). 'prepare' later adds the small levels.
 
+import { tx } from '../mgis2x/i18n.js';
 import { TiffError, openTiff } from './tiff.js';
 import { createBlockReader, decodeJpeg, fileReader, halfBand } from './blocks.js';
 import { TILE, createReducer, planLevels, tileCount } from './pyramid.js';
@@ -26,7 +27,7 @@ self.onmessage = (e) => {
   (m.type === 'prepare' ? prepare(m) : m.type === 'bare' ? bare(m) : copy(m)).catch((ex) => {
     if (ex instanceof Cancelled) self.postMessage({ type: 'cancelled', id: m.id });
     else self.postMessage({ type: 'error', id: m.id, known: ex instanceof TiffError || ex.name === 'QuotaExceededError',
-      message: ex instanceof TiffError ? ex.message : ex.name === 'QuotaExceededError' ? 'There is not enough space in this browser.' : `Could not read the image: ${ex.message || ex}` });
+      message: ex instanceof TiffError ? ex.message : ex.name === 'QuotaExceededError' ? tx('There is not enough space in this browser.') : tx`Could not read the image: ${ex.message || ex}` });
   });
 };
 

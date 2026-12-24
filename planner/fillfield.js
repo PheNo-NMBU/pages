@@ -4,6 +4,7 @@
 // The field is turned so the trial lies straight, cut into small squares, and the largest free
 // rectangle of squares is taken. The grid that fits it is then built and checked plot by plot.
 
+import { tx } from '../mgis2x/i18n.js';
 import { angleOfBearing, makeRecord, pointInPolygon, recordAtCorner, trialFromRecord } from './trial/record.js';
 
 const UDEG = 1e6;
@@ -61,7 +62,7 @@ const withGrid = (design, rows, cols) => ({ ...design, pattern: { ...design.patt
  * @returns {{design, record, rows, cols, plots, size: number[], bearing: number}|{problem: string}}
  */
 export function fillField(design, record, outline, o = {}) {
-  if (!outline || outline.length < 3) return { problem: 'Mark a field outline first.' };
+  if (!outline || outline.length < 3) return { problem: tx('Mark a field outline first.') };
   const headland = Math.max(0, Number(o.headland) || 0), clearance = Math.max(0, Number(o.clearance) || 0), obstacles = o.obstacles || [];
   const bearing = o.bearing ?? record.bearing_udeg / UDEG, angle = angleOfBearing(bearing), ca = Math.cos(rad(angle)), sa = Math.sin(rad(angle));
   const c0 = [outline.reduce((a, p) => a + p[0], 0) / outline.length, outline.reduce((a, p) => a + p[1], 0) / outline.length];
@@ -81,7 +82,7 @@ export function fillField(design, record, outline, o = {}) {
     free.push(row);
   }
   const rect = largestFreeRectangle(free);
-  if (!rect) return { problem: 'Nothing fits: the headland takes the whole field.' };
+  if (!rect) return { problem: tx('Nothing fits: the headland takes the whole field.') };
   const W = rect.cols * cell, H = rect.rows * cell;
   const flat = { ...makeRecord({ zone: record.zone, position: [0, 0], angle: 0, ground: record.ground }) };
   const sizeOf = (rows, cols) => { try { return trialFromRecord(withGrid(design, rows, cols), flat, { lines: false }).size; } catch { return null; } };
@@ -89,7 +90,7 @@ export function fillField(design, record, outline, o = {}) {
   let cols = 0, rows = 0;
   for (let n = 1; n <= 1000; n++) { const s = sizeOf(1, n); if (!s || s[0] > W) break; cols = n; }
   for (let n = 1; n <= 1000 && n * Math.max(cols, 1) <= limit; n++) { const s = sizeOf(n, 1); if (!s || s[1] > H) break; rows = n; }
-  if (!rows || !cols) return { problem: `Not even one plot fits: the largest free piece is ${W.toFixed(1)} m by ${H.toFixed(1)} m in this direction.` };
+  if (!rows || !cols) return { problem: tx`Not even one plot fits: the largest free piece is ${W.toFixed(1)} m by ${H.toFixed(1)} m in this direction.` };
   for (let tries = 0; tries < 6 && rows && cols; tries++) {
     const d = withGrid(design, rows, cols), size = sizeOf(rows, cols);
     const bl = toWorld([x0 + rect.c0 * cell + (W - size[0]) / 2, y0 + rect.r0 * cell + (H - size[1]) / 2]);
@@ -99,7 +100,7 @@ export function fillField(design, record, outline, o = {}) {
     if (!bad) return { design: d, record: recordAtCorner(d, placed, record.corner), rows, cols, plots: rows * cols, size, bearing: ((bearing % 360) + 360) % 360 };
     if (size[0] / W > size[1] / H) cols--; else rows--;     // ground scale can make the grid a touch larger than planned
   }
-  return { problem: 'No grid could be placed inside the outline.' };
+  return { problem: tx('No grid could be placed inside the outline.') };
 }
 
 /** The best of several directions: most plots wins, the earlier direction on a tie. */

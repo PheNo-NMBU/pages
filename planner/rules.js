@@ -1,20 +1,21 @@
 // Selecting rows of a layer's table by a rule: "yield > 4.5 and variety is one of A, B". Pure.
 
+import { tx } from '../mgis2x/i18n.js';
 import { cellText } from './attrs.js';
 
 export const OPS = [
-  { key: 'eq', label: 'is', needs: 1 },
-  { key: 'ne', label: 'is not', needs: 1 },
-  { key: 'in', label: 'is one of', needs: 1, sub: 'Values with commas between them' },
-  { key: 'has', label: 'contains', needs: 1 },
-  { key: 'starts', label: 'starts with', needs: 1 },
-  { key: 'gt', label: 'more than', needs: 1, number: true },
-  { key: 'ge', label: 'at least', needs: 1, number: true },
-  { key: 'lt', label: 'less than', needs: 1, number: true },
-  { key: 'le', label: 'at most', needs: 1, number: true },
-  { key: 'between', label: 'between', needs: 2, number: true, sub: 'Both ends count' },
-  { key: 'empty', label: 'has no value', needs: 0 },
-  { key: 'filled', label: 'has a value', needs: 0 },
+  { key: 'eq', label: tx('is'), needs: 1 },
+  { key: 'ne', label: tx('is not'), needs: 1 },
+  { key: 'in', label: tx('is one of'), needs: 1, sub: tx('Values with commas between them') },
+  { key: 'has', label: tx('contains'), needs: 1 },
+  { key: 'starts', label: tx('starts with'), needs: 1 },
+  { key: 'gt', label: tx('more than'), needs: 1, number: true },
+  { key: 'ge', label: tx('at least'), needs: 1, number: true },
+  { key: 'lt', label: tx('less than'), needs: 1, number: true },
+  { key: 'le', label: tx('at most'), needs: 1, number: true },
+  { key: 'between', label: tx('between'), needs: 2, number: true, sub: tx('Both ends count') },
+  { key: 'empty', label: tx('has no value'), needs: 0 },
+  { key: 'filled', label: tx('has a value'), needs: 0 },
 ];
 
 /** A number from a cell or a typed value: '4,5' and ' 4.5 ' are 4.5; anything else is NaN. */
@@ -55,11 +56,11 @@ export function meets(feature, c) {
 /** What is wrong with a condition, in words, or '' when it can be used. */
 export function conditionProblem(c) {
   const op = OPS.find((o) => o.key === c?.op);
-  if (!c?.column) return 'Choose a column.';
-  if (!op) return 'Choose how to compare.';
-  if (op.needs >= 1 && String(c.value ?? '').trim() === '') return 'Type a value.';
-  if (op.number && Number.isNaN(numberOf(c.value))) return `"${c.value}" is not a number.`;
-  if (op.needs === 2 && Number.isNaN(numberOf(c.value2))) return 'Type both ends as numbers.';
+  if (!c?.column) return tx('Choose a column.');
+  if (!op) return tx('Choose how to compare.');
+  if (op.needs >= 1 && String(c.value ?? '').trim() === '') return tx('Type a value.');
+  if (op.number && Number.isNaN(numberOf(c.value))) return tx`"${c.value}" is not a number.`;
+  if (op.needs === 2 && Number.isNaN(numberOf(c.value2))) return tx('Type both ends as numbers.');
   return '';
 }
 
@@ -88,6 +89,6 @@ export function ruleText(rule) {
   const cs = (rule?.conditions || []).filter((c) => !conditionProblem(c));
   return cs.map((c) => {
     const op = OPS.find((o) => o.key === c.op), col = c.column === '(label)' ? 'label' : c.column;
-    return op.needs === 0 ? `${col} ${op.label}` : op.needs === 2 ? `${col} between ${c.value} and ${c.value2}` : `${col} ${op.label} ${c.value}`;
-  }).join(rule.all === false ? ' or ' : ' and ');
+    return op.needs === 0 ? `${col} ${op.label}` : op.needs === 2 ? tx`${col} between ${c.value} and ${c.value2}` : `${col} ${op.label} ${c.value}`;
+  }).join(rule.all === false ? tx(' or ') : tx(' and '));
 }

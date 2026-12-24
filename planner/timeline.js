@@ -2,10 +2,12 @@
 // Going back and then changing something starts a new branch; the old branch stays and can still be reached.
 // Pure: a step holds whatever state it is given (the app gives the workspace and the shapes); no DOM, no storage.
 
+import { tx } from '../mgis2x/i18n.js';
+
 export const MAX_STEPS = 300;
 
 /** @returns a timeline whose only step is the state at the start */
-export function startTimeline(state, what = 'Opened', when = new Date()) {
+export function startTimeline(state, what = tx('Opened'), when = new Date()) {
   return { steps: [{ id: 0, parent: null, at: when.toISOString(), what, state, branch: 0, next: null }], at: 0, branches: 1 };
 }
 

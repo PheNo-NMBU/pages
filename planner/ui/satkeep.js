@@ -1,6 +1,7 @@
 // Kept Sentinel-2 pictures (satstore.js has the logic): the areas, fetching the pictures of their seasons once,
 // and the newer ones each time the planner opens. Only Sentinel Hub sources (Copernicus, Planet's Sentinel Hub)
 // can fetch; what is kept shows without them, and without a network.
+import { tx } from '../../mgis2x/i18n.js';
 import { loadPref, savePref } from '../../mgis2x/ui/store.js';
 import { SAT_PRESETS, satelliteBackground } from '../satellite.js';
 import { clearNoData, dropArea, dropDate, getPicture, keptAt, missingPasses, newestKept, overCap, pictureUrl, putPicture, seasonSpans } from '../satstore.js';
@@ -51,9 +52,9 @@ export function setupSatKeep({ satPref, fetchPasses, onChange = () => {} }) {
   /** The source to fetch with, or null with the reason. */
   function source() {
     const p = satPref(), preset = SAT_PRESETS.find((x) => x.id === p.preset);
-    if (!preset?.dated || !String(p.key || '').trim()) return { why: 'Choose Copernicus Sentinel-2 under Settings, Satellite imagery, and paste its instance id.' };
+    if (!preset?.dated || !String(p.key || '').trim()) return { why: tx('Choose Copernicus Sentinel-2 under Settings, Satellite imagery, and paste its instance id.') };
     const bg = satelliteBackground({ ...p, when: 'latest' });
-    if (!bg?.wms) return { why: 'The satellite source is not complete. Open Settings, Satellite imagery.' };
+    if (!bg?.wms) return { why: tx('The satellite source is not complete. Open Settings, Satellite imagery.') };
     return { pref: p, wmsUrl: bg.url };
   }
 
@@ -76,7 +77,7 @@ export function setupSatKeep({ satPref, fetchPasses, onChange = () => {} }) {
     if (!a0 || running.has(id)) return;
     const src = source();
     if (!src.pref) { running.set(id, { done: 0, total: 0, note: src.why }); onChange(); running.delete(id); return { error: src.why }; }
-    const state = { done: 0, total: 0, note: 'Looking for pictures…' };
+    const state = { done: 0, total: 0, note: tx('Looking for pictures…') };
     running.set(id, state); onChange();
     try {
       const iso = (t) => t.toISOString().slice(0, 10), since = a0.checked ? iso(new Date(Date.parse(a0.checked) - 20 * 864e5)) : '';
@@ -84,7 +85,7 @@ export function setupSatKeep({ satPref, fetchPasses, onChange = () => {} }) {
       let passes = [];
       for (const s of spans) passes = passes.concat(await fetchPasses({ ...src.pref, cloud: a0.cloud }, a0.bbox, s.from, s.to));
       const todo = missingPasses(a0, passes);
-      state.total = todo.length; state.note = todo.length ? '' : 'Nothing new.'; onChange();
+      state.total = todo.length; state.note = todo.length ? '' : tx('Nothing new.'); onChange();
       let failed = 0, networkGone = null;
       const one = async (p) => {
         const a = find(id);
@@ -94,7 +95,7 @@ export function setupSatKeep({ satPref, fetchPasses, onChange = () => {} }) {
           for (const layer of a.layers) {
             const res = await fetch(pictureUrl(src.wmsUrl, a, p.date, layer));
             const type = res.headers.get('content-type') || '';
-            if (!res.ok || !type.startsWith('image/')) throw Object.assign(new Error(`answered ${res.status}`), { refused: true });
+            if (!res.ok || !type.startsWith('image/')) throw Object.assign(new Error(tx`answered ${res.status}`), { refused: true });
             const blob = await smaller(await res.blob());
             await putPicture(id, p.date, layer, blob);
             bytes += blob.size;
@@ -118,11 +119,11 @@ export function setupSatKeep({ satPref, fetchPasses, onChange = () => {} }) {
       }
       if (networkGone) throw networkGone;
       a.checked = iso(today);
-      state.note = `${state.done - failed} new${failed ? `, ${failed} refused by the service` : ''}.`;
+      state.note = tx`${state.done - failed} new${failed ? tx`, ${failed} refused by the service` : ''}.`;
       save();
       return { added: state.done - failed, failed };
     } catch (ex) {
-      state.note = `Stopped: ${ex.message || 'no answer'}. What was fetched is kept; the rest is fetched next time.`;
+      state.note = tx`Stopped: ${ex.message || tx('no answer')}. What was fetched is kept; the rest is fetched next time.`;
       return { error: state.note };
     } finally {
       running.delete(id);

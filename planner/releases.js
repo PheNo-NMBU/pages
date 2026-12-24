@@ -6,6 +6,8 @@
 // `items` are one to four short sentences about what the user can now do, not about the code;
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
+import { locale } from '../mgis2x/i18n.js';
+
 export const RELEASES = [
   { version: '0.98.0', date: '2026-12-24T00:50:00Z', items: [
     { text: 'Open an imported MiniGIS field in the trial builder: its plots and AB lines become a design you can change.', guide: 'fromfield' },
@@ -334,8 +336,8 @@ export function newsSince(seen, hasData, list = RELEASES, fallback = 3) {
 }
 
 /** "15 December 2026, 18:30" in the user's own time zone and language settings. */
-export function releaseTime(iso, locale) {
+export function releaseTime(iso, where = locale()) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString(locale, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString(where, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }

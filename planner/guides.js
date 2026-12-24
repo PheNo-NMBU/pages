@@ -2,6 +2,7 @@
 // A guide is {id, name, zone, a: [x, y], b: [x, y]} in the workspace's `guides` list; a and b are
 // metres in the UTM zone `zone`, and the line runs from a to b.
 
+import { tx } from '../mgis2x/i18n.js';
 import { newId } from './model.js';
 
 export const MIN_LENGTH = 0.05;
@@ -16,17 +17,17 @@ export function guideInfo(g) {
 /** '52.30 m · bearing 12.4°' */
 export function guideText(g) {
   const { length, bearing } = guideInfo(g);
-  return `${length.toFixed(2)} m · bearing ${bearing.toFixed(1)}°`;
+  return tx`${length.toFixed(2)} m · bearing ${bearing.toFixed(1)}°`;
 }
 
 /** A workspace with one more guide line. Throws Error when the line has no length. */
 export function addGuide(ws, line, zone, name = '', id = newId('l'), group = '') {
   const a = line.a.map(Number), b = line.b.map(Number);
-  if (![...a, ...b].every(Number.isFinite) || len(a, b) < MIN_LENGTH) throw new Error('A guide line needs two different points.');
+  if (![...a, ...b].every(Number.isFinite) || len(a, b) < MIN_LENGTH) throw new Error(tx('A guide line needs two different points.'));
   const guides = ws.guides || [];
   let n = guides.length + 1;
   while (!name && guides.some((g) => g.name === `Line ${n}`)) n++;
-  return { ...ws, guides: [...guides, { id, name: name.trim() || `Line ${n}`, zone, a, b, ...(group ? { group } : {}) }] };
+  return { ...ws, guides: [...guides, { id, name: name.trim() || tx`Line ${n}`, zone, a, b, ...(group ? { group } : {}) }] };
 }
 
 export const removeGuide = (ws, id) => ({ ...ws, guides: (ws.guides || []).filter((g) => g.id !== id) });
