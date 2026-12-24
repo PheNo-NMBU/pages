@@ -40,3 +40,26 @@ test('a trial with GCPs has a GCP layer, one without has none', async () => {
   assert.ok(i > 0);
   assert.equal(withG.shapes[i].features.length, 4);
 });
+
+test('the checkered square: 50 cm, centred on the point, turned with the field, two dark quarters', async () => {
+  const { fieldAngle, gcpTarget, isGcpLayer } = await import('../trial/gcp.js');
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  for (const angle of [0, 30, -75]) {
+    const t = gcpTarget([500010, 6600020], angle);
+    t.outline.forEach((p, i) => { assert.ok(Math.abs(d(p, t.outline[(i + 1) % 4]) - 0.5) < 1e-6); assert.ok(Math.abs(d(p, [500010, 6600020]) - Math.SQRT1_2 / 2) < 1e-6); });
+    const [a, b] = t.outline;
+    assert.ok(Math.abs((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI - angle) < 1e-4);
+    assert.equal(t.dark.length, 2);
+    for (const q of t.dark) { assert.ok(q.some((p) => d(p, [500010, 6600020]) < 1e-9)); q.forEach((p, i) => assert.ok(Math.abs(d(p, q[(i + 1) % 4]) - 0.25) < 1e-6)); }
+  }
+  // the direction: from the plots, else from the points themselves (a quarter turn makes no difference to the square)
+  const same = (a, b) => { const r = (((a - b) % 90) + 90) % 90; return Math.min(r, 90 - r) < 1e-4; };
+  const points = gcpPoints([20, 50], [500000, 6600000], 17, { distance: 2, spacing: 15 }).map((f) => f.coords[0]);
+  assert.ok(same(fieldAngle(null, points), 17));
+  const c = Math.cos(0.5), s = Math.sin(0.5), plot = [[0, 0], [c * 2, s * 2], [c * 2 - s * 8, s * 2 + c * 8], [-s * 8, c * 8]];
+  assert.ok(same(fieldAngle([{ coords: plot }], points), (0.5 * 180) / Math.PI));
+  assert.ok(Math.abs(fieldAngle([{ coords: plot }], points) - (0.5 * 180) / Math.PI) < 1e-4, 'the long side lies a quarter turn away: brought back');
+  assert.equal(Math.abs(fieldAngle([], [[1, 1]])), 0);
+  assert.ok(isGcpLayer({ kind: 'points', name: 'Oats_GCP' }) && isGcpLayer({ kind: 'points', name: 'gcps' }));
+  assert.ok(!isGcpLayer({ kind: 'points', name: 'Oats_AB points' }) && !isGcpLayer({ kind: 'plots', name: 'Oats_GCP' }));
+});

@@ -10,6 +10,7 @@ import { effectiveStyle, labelText, layerVisible, rgba, switchFor } from './mode
 import { layerColor } from './layers.js';
 import { colourScale, valueOf } from './colorby.js';
 import { nearestSegment, snap } from './guides.js';
+import { GCP_SIDE, fieldAngle, gcpTarget, isGcpLayer } from './trial/gcp.js';
 
 const CLEAR_PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const KIND_ORDER = { plots: 0, lines: 1, ab: 1, points: 2, labels: 3 };
@@ -826,6 +827,24 @@ export function createMapView(target, cb = {}) {
   }
 
   /**
+   * The checkered 50 cm squares under the points of a GCP layer, at their true size and turned with the field. They are
+   * painted while the layer is drawn and are no features: nothing can tap, snap to, list, count, save or export them.
+   */
+  const targetStyles = [new ol.style.Style({ fill: new ol.style.Fill({ color: '#ffffff' }), stroke: new ol.style.Stroke({ color: '#111820', width: 1 }) }), new ol.style.Style({ fill: new ol.style.Fill({ color: '#111820' }) })];
+  function drawTargets(layer, fieldId, n, fs, tf) {
+    const plots = fs[ws.fields[fieldId].layers.findIndex((x) => x.kind === 'plots')]?.features, at = fs[n].features.map((f) => f.coords[0]), angle = fieldAngle(plots, at);
+    const ring = (c) => { const r = c.map((p) => tf(p.slice())); return [...r, r[0]]; };
+    const targets = at.map((p) => { const t = gcpTarget(p, angle); return { outline: new ol.geom.Polygon([ring(t.outline)]), dark: new ol.geom.MultiPolygon(t.dark.map((d) => [ring(d)])) }; });
+    layer.set('targets', targets.map((t) => t.outline.getCoordinates()[0]), true);
+    layer.on('prerender', (e) => {
+      const g = ws.groups.find((x) => x.fields.includes(fieldId)), l = ws.fields[fieldId]?.layers[n];
+      if (!g || !l || !g.types[switchFor(l)] || GCP_SIDE / e.frameState.viewState.resolution < 2) return;      // smaller than two pixels: only the point shows
+      const v = ol.render.getVectorContext(e);
+      for (const t of targets) if (ol.extent.intersects(t.outline.getExtent(), e.frameState.extent)) { v.setStyle(targetStyles[0]); v.drawGeometry(t.outline); v.setStyle(targetStyles[1]); v.drawGeometry(t.dark); }
+    });
+  }
+
+  /**
    * @param workspace current workspace
    * @param {Record<string, {features: object[]}[]>} shapes shapes per field id
    * @param {number} version changes whenever a style changes (clears cached styles)
@@ -862,6 +881,7 @@ export function createMapView(target, cb = {}) {
             });
             const layer = new ol.layer.Vector({ source: new ol.source.Vector({ features: feats }), declutter: true, updateWhileInteracting: false, updateWhileAnimating: false });
             layer.set('ref', { fieldId, n });
+            if (isGcpLayer(l)) drawTargets(layer, fieldId, n, fs, tf);
             v = { layer, fieldId, n, kind: l.kind, labelRes: counted ? (side / counted) / LABEL_MIN_PX : Infinity, version: -1, groupId: '' };
             vectorLayers.set(key, v);
             map.addLayer(layer);

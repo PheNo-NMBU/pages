@@ -2,6 +2,10 @@
 import { addTexts } from '../../mgis2x/i18n.js';
 
 addTexts({
+  // 0.102.0
+  'The drawing in the trial builder shows the ground control points where they will lie, numbered, and follows the design.': 'Tegningen i forsøksbyggeren viser bakkekontrollpunktene (GCP) der de kommer til å ligge, med nummer, og følger designet.',
+  'Each ground control point is drawn as a checkered 50 × 50 cm square, turned with the field, in the builder and on the map.': 'Hvert bakkekontrollpunkt tegnes som en rutete firkant på 50 × 50 cm, dreid med feltet, i forsøksbyggeren og på kartet.',
+  'The squares are only drawn: they are not in the layer, its table or any file you save.': 'Firkantene er bare tegnet: de er ikke med i laget, i tabellen eller i filer du lagrer.',
   // 0.101.0
   'Switch a layer on in the list and it shows on the map: its season and its layer type (AB lines, points …) are switched on with it.': 'Slå på et lag i listen, så vises det på kartet: sesongen og lagtypen (AB-linjer, punkter …) slås på samtidig.',
   'A switch tells whether the layer is on the map. A ring around it: hidden by its season or its layer type. Press it to show the layer.': 'Bryteren viser om laget er på kartet. Ring rundt: skjult av sesongen eller lagtypen. Trykk på den for å vise laget.',

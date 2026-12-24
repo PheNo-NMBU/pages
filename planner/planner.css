@@ -142,6 +142,13 @@ input[type="color"] { width: calc(var(--ctl) * 1.2); height: calc(var(--ctl) * .
 .tp-guide { fill: none; stroke: #6366f1; stroke-width: 1.6; stroke-linecap: round; }
 .tp-maint { fill: none; stroke: #d97706; stroke-width: 1.4; stroke-dasharray: 5 4; }
 .tp-point { fill: #6366f1; stroke: var(--bg); stroke-width: 1.5; }
+/* zoomed in, lines and the corner ring keep their width on screen, so that a 50 cm square can be seen beside them */
+.trialprev polygon, .trialprev polyline { vector-effect: non-scaling-stroke; }
+.trialprev .tp-anchor { transform-box: fill-box; transform-origin: center; transform: scale(calc(1 / var(--tp-zoom, 1))); }
+.tp-gcpwhite { fill: #ffffff; stroke: #111820; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.tp-gcpdark { fill: #111820; }
+.tp-gcpring { fill: none; stroke: #c2410c; stroke-width: 1.8; transform-box: fill-box; transform-origin: center; transform: scale(calc(1 / var(--tp-zoom, 1))); }
+.tp-gcpnum { fill: var(--fg); text-anchor: middle; dominant-baseline: central; font-weight: 700; font-family: system-ui, sans-serif; pointer-events: none; }
 .tp-anchor { fill: none; stroke: #db2777; stroke-width: 2.5; }
 .tp-num { fill: var(--fg); text-anchor: middle; dominant-baseline: central; font-weight: 600; font-family: system-ui, sans-serif; pointer-events: none; }
 /* a sheet that leaves the map in view (position of a trial) */

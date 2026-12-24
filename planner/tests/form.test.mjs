@@ -58,3 +58,27 @@ test('an empty cell whose default is nothing is taken as 0', () => {
   assert.equal(d.pattern.irrigation_pre_bed_start, 0);
   assert.throws(() => designFromForm({ ...f, width: '' }));
 });
+
+test('the drawing shows the ground control points where they will lie, and makes room for them', async () => {
+  const { designFromForm, formFromDesign } = await import('../trial/form.js');
+  const { trialFromRecord, makeRecord } = await import('../trial/record.js');
+  const { STARTER_DESIGNS: STARTERS } = await import('../trial/starter.js');
+  const { trialGcps } = await import('../trial/preview.js');
+  const base = formFromDesign(STARTERS[0]);
+  const build = (f) => trialFromRecord(designFromForm(f), makeRecord({ zone: 25832, position: [500000, 6600000], ground: false }));
+  const none = build(base);
+  assert.equal(trialGcps(none).length, 0);
+  assert.ok(!trialSvg(none).includes('tp-gcp'));
+  const four = build({ ...base, gcp: true, gcpDistance: '2', gcpSpacing: '' });
+  assert.equal(trialGcps(four).length, 4);
+  const svg = trialSvg(four);
+  assert.equal((svg.match(/class="tp-gcp"/g) || []).length, 4);
+  assert.equal((svg.match(/class="tp-gcpnum"/g) || []).length, 4);
+  // every mark lies inside the picture, and the plots are drawn smaller than without the marks
+  for (const m of svg.matchAll(/class="tp-gcpring" cx="([\d.]+)" cy="([\d.]+)"/g)) assert.ok(+m[1] >= 5 && +m[1] <= 595 && +m[2] >= 5 && +m[2] <= 435, m[0]);
+  assert.equal((svg.match(/class="tp-gcpdark"/g) || []).length, 4);
+  const more = build({ ...base, gcp: true, gcpDistance: '2', gcpSpacing: '10' });
+  assert.ok(trialGcps(more).length > 4);
+  assert.equal((trialSvg(more).match(/class="tp-gcp"/g) || []).length, trialGcps(more).length);
+  assert.ok(!trialSvg(four, { gcps: false }).includes('tp-gcp'));
+});
