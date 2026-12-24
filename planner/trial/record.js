@@ -181,15 +181,15 @@ export function applyData(t, data) {
 
 /**
  * Problems with labels, as {id, message}: 1 to 40 characters, unique within the trial, and a label
- * made only of digits must be the plot's own number.
+ * made only of digits must not be the number of another plot.
  */
 export function labelProblems(t) {
-  const out = [], seen = new Map();
+  const out = [], seen = new Map(), numbers = new Set(t.plots.map((f) => f.attrs.NUMBER));
   for (const f of t.plots) {
     if (f.removed) continue;
     const l = f.label;
     if (!l || l.length > 40) out.push({ id: f.id, message: `Plot ${f.attrs.NUMBER}: a label has 1 to 40 characters.` });
-    else if (/^\d+$/.test(l) && Number(l) !== f.attrs.NUMBER) out.push({ id: f.id, message: `Plot ${f.attrs.NUMBER}: the label "${l}" is the number of another plot.` });
+    else if (/^\d+$/.test(l) && Number(l) !== f.attrs.NUMBER && numbers.has(Number(l))) out.push({ id: f.id, message: `Plot ${f.attrs.NUMBER}: the label "${l}" is the number of another plot.` });
     if (seen.has(l)) out.push({ id: f.id, message: `Plots ${seen.get(l)} and ${f.attrs.NUMBER} share the label "${l}".` });
     else seen.set(l, f.attrs.NUMBER);
   }

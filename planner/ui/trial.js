@@ -9,6 +9,7 @@ import { TrialError, machineWidthMismatch, parseDesigns, serializeDesigns, value
 import { designFromForm, formFromDesign } from '../trial/form.js';
 import { trialSummary, trialSvg } from '../trial/preview.js';
 import { CORNERS, EDGES, alignToLine, alignToTwoLines, axesOf, corners, turnParallel, turnPoint } from '../trial/place.js';
+import { foundText, trialFromShapes } from '../trial/fromshapes.js';
 import { MAX_PLOTS, designProblems, effectivePattern, makeRecord, normalizeDesign, recordAtCorner, trialFromRecord } from '../trial/record.js';
 import { STARTER_DESIGNS } from '../trial/starter.js';
 import { LAYOUTS, OWN_DEFAULT, readPlotData, sizesText } from '../trial/import.js';
@@ -23,6 +24,7 @@ const COVER_COLUMN = 'GREEN_PCT';
 import * as M from '../model.js';
 import { setFieldCategory } from '../layers.js';
 import { transformer, zoneName } from '../crs.js';
+import { epsgInfo } from '../../mgis2x/utm.js';
 import { CATEGORY_NAMES } from '../colorby.js';
 import { FORMATS, buildTrialExport, packExport } from '../trial/export.js';
 import { exportPlots } from '../trial/record.js';
@@ -340,7 +342,7 @@ export function setupTrials(app) {
 
     function drawGallery() {
       const list = allDesigns(), cats = [...new Set(list.map((d) => d.category || MY_DESIGNS))];
-      gallery.replaceChildren(...cats.flatMap((cat) => [h('div', { class: 'tb-cat' }, cat), ...list.filter((d) => (d.category || MY_DESIGNS) === cat).map((d) =>
+      gallery.replaceChildren(...(!editing && plotFields().length ? [h('button', { class: 'btn', id: 'tb-from-field', onclick: () => { sheet.close(); pickField(); } }, 'From an imported field…')] : []), ...cats.flatMap((cat) => [h('div', { class: 'tb-cat' }, cat), ...list.filter((d) => (d.category || MY_DESIGNS) === cat).map((d) =>
         h('div', { class: 'tb-card', 'aria-current': String(d.pattern.name === current) },
           h('button', { class: 'tb-pick', 'data-design': d.pattern.name, onclick: () => setForm({ ...formFromDesign(d), name: editing ? form.name : d.pattern.name }, d.pattern.name) },
             h('div', { class: 'pname' }, d.pattern.name), h('div', { class: 'psub' }, d.description || `${d.pattern.rows} x ${d.pattern.cols} plots`)),
@@ -460,8 +462,11 @@ export function setupTrials(app) {
     const pickBtn = h('button', { class: 'btn tb-pickbtn', id: 'tb-pick', onclick: () => chooseFrom({ title: 'Designs', options: allDesigns().map((d) => ({ key: d.pattern.name, label: d.pattern.name, sub: `${d.category || MY_DESIGNS}. ${d.description || ''}` })), value: current,
       onPick: (key) => { const d = allDesigns().find((x) => x.pattern.name === key); if (d) setForm({ ...formFromDesign(d), name: editing ? form.name : d.pattern.name }, key); } }) }, 'Start from a design…');
 
+    // the same button as on top of the designs, for a narrow screen where those are behind a button
+    const fieldBtn = !editing && plotFields().length ? h('button', { class: 'btn tb-pickbtn', id: 'tb-from-field-small', onclick: () => { sheet.close(); pickField(); } }, 'From an imported field…') : null;
+
     const sheet = openSheet({ title: editing ? `Design of ${editing.name}` : 'New trial',
-      body: h('div', { class: 'tb' }, gallery, h('div', { class: 'tb-mid' }, pickBtn, preview, legend, summary, message), formEl, fileIn),
+      body: h('div', { class: 'tb' }, gallery, h('div', { class: 'tb-mid' }, pickBtn, fieldBtn, preview, legend, summary, message), formEl, fileIn),
       foot: [moreBtn, saveBtn, placeBtn] });
     sheet.el.classList.add('wide');
     watcher?.observe(drawing);
@@ -1158,6 +1163,61 @@ export function setupTrials(app) {
     draw();
   }
 
+  /** The fields the builder can start from: imported or drawn, with a layer of plots. */
+  const plotFields = () => S().ws.groups.flatMap((g) => g.fields.map((id) => ({ id, f: S().ws.fields[id], g }))).filter(({ f }) => f && !f.trial && f.layers.some((l) => l.kind === 'plots'));
+
+  /** Choose one of those fields and open it in the builder. */
+  async function pickField() {
+    const id = await ask('Start from which field?', plotFields().map(({ id: key, f, g }) => ({ key, label: f.name, sub: `${g.name}. ${f.layers.filter((l) => l.kind === 'plots').reduce((n, l) => n + l.count, 0)} plots` })));
+    if (id) await fromField(id);
+  }
+
+  /**
+   * Open an imported field in the trial builder: its plots and AB lines are read as a design, what was found is
+   * shown, and only then a trial is made beside it. The field itself keeps its shapes; it is only switched off.
+   */
+  async function fromField(fieldId) {
+    const f = S().ws.fields[fieldId], g = M.groupOfField(S().ws, fieldId);
+    if (!f || f.trial) return;
+    if (g.protected) { app.tellProtected(g.name); return; }
+    const own = f.layers.map((l, n) => ({ l, n })).filter((x) => x.l.kind === 'plots');
+    let n = own[0]?.n;
+    if (own.length > 1) { const key = await ask('Which plots?', own.map((x) => ({ key: String(x.n), label: x.l.name, sub: `${x.l.count} plots` }))); if (key === null || key === undefined) return; n = Number(key); }
+    const zone = epsgInfo(f.epsg)?.kind === 'utm' ? f.epsg : S().ws.zone, move = transformer(f.epsg, zone);
+    let got;
+    try {
+      const layers = app.shapes()[fieldId];
+      if (!layers?.[n] || !move) throw new TrialError('Its shapes are not loaded.');
+      const inZone = (list) => list.map((x) => ({ ...x, coords: x.coords.map((p) => move(p.slice(0, 2))) }));
+      got = trialFromShapes({ plots: inZone(layers[n].features), lines: inZone(f.layers.flatMap((l, i) => (l.kind === 'ab' || l.kind === 'lines' ? layers[i].features : []))), columns: f.layers[n].columns || [], zone, name: f.name });
+    } catch (e) {
+      if (!(e instanceof TrialError)) throw e;
+      openSheet({ title: `"${f.name}" cannot be opened in the trial builder`, body: h('div', { id: 'ft-refused' }, h('p', {}, e.message), h('p', { class: 'muted' }, 'Nothing was changed. "Change its shapes…" in its menu moves and deletes single plots.')) });
+      return;
+    }
+    const yes = await new Promise((resolve) => {
+      let ok = false;
+      const sheet = openSheet({ title: `Edit "${f.name}" in the trial builder`, onClose: () => resolve(ok),
+        body: h('div', { id: 'ft-found' }, h('ul', {}, foundText(got.found).map((t) => h('li', {}, t))),
+          h('p', {}, `A trial is made beside it in "${g.name}" and opens in the builder. The imported field is not changed. It is switched off in the list, so that the two do not lie on top of each other.`)),
+        foot: [h('button', { class: 'btn', onclick: () => sheet.close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'ft-make', onclick: () => { ok = true; sheet.close(); } }, 'Make the trial')] });
+    });
+    if (!yes || !S().ws.fields[fieldId]) return;
+    const taken = new Set(Object.values(S().ws.fields).map((x) => x.name));
+    let name = `${f.name} trial`;
+    for (let k = 2; taken.has(name); k++) name = `${f.name} trial ${k}`;
+    let made;
+    try { made = T.newTrialField(name, got); } catch (e) { toast(e.message, 'bad'); return; }
+    const id = made.field.id;
+    made.field.trial.versions[0].what = `Made from "${f.name}"`;
+    let ws = M.toggleField(M.addFields(S().ws, g.id, [made.field]), fieldId, false);
+    ws = { ...ws, groups: ws.groups.map((x) => (x.id === g.id ? { ...x, visible: true, fields: x.fields.filter((k) => k !== id).flatMap((k) => (k === fieldId ? [k, id] : [k])) } : x)) };
+    commit(ws, id, made.shapes);
+    store.set({ selField: id });
+    toast(`"${name}" was made from "${f.name}", which is switched off but still there. Undo takes the trial away again.`);
+    openBuilder(id);
+  }
+
   /** The menu of a placed trial (from the layer list). */
   async function trialMenu(fieldId) {
     const f = S().ws.fields[fieldId], g = M.groupOfField(S().ws, fieldId), others = S().ws.groups.filter((x) => x.id !== g.id), final = f.trial.record.final;
@@ -1212,5 +1272,5 @@ export function setupTrials(app) {
   /** The map reports what was done to the frame of the trial being moved. */
   const frame = { edit: (c) => active?.edit(c), pivot: (c) => active?.pivot(c), live: (c) => active?.live(c) };
 
-  return { tractorsSheet, stakeOut, stopStake, fitSheet, fillSheet, flightSheet, load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => mine(), withLegacy, build };
+  return { fromField, tractorsSheet, stakeOut, stopStake, fitSheet, fillSheet, flightSheet, load, openBuilder, positionSheet, labelsSheet, plotTap, exportSheet, machineSheet, historySheet, binSheet, trialMenu, frame, designs: () => mine(), withLegacy, build };
 }
