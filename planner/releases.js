@@ -10,10 +10,14 @@
 import { locale } from '../mgis2x/i18n.js';
 
 export const RELEASES = [
-  { version: '0.102.0', date: '2026-12-24T17:15:00Z', items: [
+  { version: '0.102.0', date: '2026-12-24T17:45:00Z', items: [
     { text: 'The drawing in the trial builder shows the ground control points where they will lie, numbered, and follows the design.', guide: '' },
     { text: 'Each ground control point is drawn as a checkered 50 × 50 cm square, turned with the field, in the builder and on the map.', guide: '' },
     { text: 'The squares are only drawn: they are not in the layer, its table or any file you save.', guide: '' },
+  ] },
+  { version: '0.101.0', date: '2026-12-24T17:30:00Z', items: [
+    { text: 'A layer switched on in the list always shows on the map, also when its type is off for the seasons. Others of that type stay hidden.', guide: 'tidy' },
+    { text: 'A switch tells whether the layer is on the map. A ring around it: hidden by its season or its layer type. Press it to show the layer.', guide: 'tidy' },
   ] },
   { version: '0.100.0', date: '2026-12-24T16:30:00Z', items: [
     { text: 'Plan on a phone or tablet: open the master from the shared folder as a file, and send your changes back as a file.', guide: 'phone' },

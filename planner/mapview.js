@@ -6,7 +6,7 @@ import { ensureProjection, projCode, transformer } from './crs.js';
 import { levelScales } from './pyramid.js';
 import { farFrom } from './strays.js';
 import { SNAP_NAMES, snapGeometry, snapOptions, snapPoint } from './snapping.js';
-import { effectiveStyle, labelText, layerVisible, rgba, switchFor } from './model.js';
+import { effectiveStyle, labelText, layerVisible, rgba, typeOn } from './model.js';
 import { layerColor } from './layers.js';
 import { colourScale, valueOf } from './colorby.js';
 import { nearestSegment, snap } from './guides.js';
@@ -838,7 +838,7 @@ export function createMapView(target, cb = {}) {
     layer.set('targets', targets.map((t) => t.outline.getCoordinates()[0]), true);
     layer.on('prerender', (e) => {
       const g = ws.groups.find((x) => x.fields.includes(fieldId)), l = ws.fields[fieldId]?.layers[n];
-      if (!g || !l || !g.types[switchFor(l)] || GCP_SIDE / e.frameState.viewState.resolution < 2) return;      // smaller than two pixels: only the point shows
+      if (!g || !l || !typeOn(g, ws.fields[fieldId], l) || GCP_SIDE / e.frameState.viewState.resolution < 2) return;      // smaller than two pixels: only the point shows
       const v = ol.render.getVectorContext(e);
       for (const t of targets) if (ol.extent.intersects(t.outline.getExtent(), e.frameState.extent)) { v.setStyle(targetStyles[0]); v.drawGeometry(t.outline); v.setStyle(targetStyles[1]); v.drawGeometry(t.dark); }
     });
@@ -890,6 +890,9 @@ export function createMapView(target, cb = {}) {
           // seasons higher in the list lie on top; inside a season points lie over lines over plots, and of two layers of a kind the higher one in the list
           v.layer.setZIndex(1000 + (groups.length - gi) * 10 + KIND_ORDER[l.kind] + Math.max(0, 999 - group.fields.indexOf(fieldId)) / 1000);
           if (group.style.colorBy && l.kind === 'plots') v.layer.changed();      // the scale may have changed with another field's values
+          // plots stay drawn for their labels when only the plots go off or on: the style has to be asked again
+          const parts = `${typeOn(group, field, l)}|${group.types.labels}`;
+          if (v.parts !== parts) { v.parts = parts; v.layer.changed(); }
           if (v.version !== version || v.groupId !== group.id) {
             v.version = version; v.groupId = group.id;
             const feats = fs[n].features;
@@ -897,9 +900,9 @@ export function createMapView(target, cb = {}) {
               const g = ws.groups.find((x) => x.id === group.id);
               if (!g) return null;
               const i = feature.get('i'), out = [];
-              const shapeOn = g.types[switchFor(l)];
+              const shapeOn = typeOn(g, ws.fields[fieldId], l);
               if (l.kind === 'labels') {
-                if (!g.types.labels) return null;
+                if (!shapeOn) return null;
                 const t = feats[i].label;
                 return t ? textStyle(g, t) : null;
               }
