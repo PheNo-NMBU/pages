@@ -90,6 +90,7 @@ input[type="color"] { width: calc(var(--ctl) * 1.2); height: calc(var(--ctl) * .
 .tag { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); font-size: .78em; font-weight: 600; color: var(--muted); vertical-align: middle; }
 .tag.infolder { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
 .tag.notinfolder { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
+.tag.take-both { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
 .sheet.wide { max-width: min(1280px, 100%); }
 @media (min-width: 700px) { .sheet.wide { width: calc(100% - var(--gap) * 4); height: 90dvh; max-height: 90dvh; } }
 .tb { display: grid; gap: calc(var(--gap) * 1.6); grid-template-columns: minmax(0, 1fr); align-items: start; }

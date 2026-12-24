@@ -441,14 +441,14 @@ export function setupBackup(app) {
       h('p', { class: 'muted', id: 'copies-how' }, tx`How a colleague makes one: open this shared folder (Add, Backup and restore, Open a shared folder), set their name in Settings, then tap the label at the top and choose Start my own copy. Any change they make while viewing the master also starts it. It is saved as ${USERS_DIR}/<their name>.json and shows up here.`),
       ...(mode() === 'view' && !list.some((c) => c.mine) ? [h('button', { class: 'btn', id: 'copies-start', onclick: () => { sheet.close(); startCopy(); } }, tx('Start my own copy'))] : []),
       ...list.map((c) => h('button', { class: 'choice', 'data-copy': c.name, onclick: () => { sheet.close(); takeSheet(c); } },
-        h('span', {}, h('div', {}, `${c.name}${c.mine ? tx(' (you)') : ''}`), h('div', { class: 'sub' }, tx`Saved ${when(c.parsed.saved)} · ${Object.keys(c.parsed.workspace.fields).length} layers`))))] });
+        h('span', {}, h('div', {}, `${c.name}${c.mine ? tx(' (you)') : ''}`), h('div', { class: 'sub' }, `${tx`Saved ${when(c.parsed.saved)} · ${Object.keys(c.parsed.workspace.fields).length} layers`}${c.parsed.basedOn ? tx` · sent from a phone or tablet, from the master of ${when(c.parsed.basedOn)}` : ''}`))))] });
   }
   async function takeSheet(c) {
     const ws = c.parsed.workspace, boxes = [];
     // what in the copy is new or changed against the master as it lies in the folder now
     let states = {};
     try { states = copyAgainstMaster(c.parsed, B.parseBackup(await (await (await (await shared()).handle.getFileHandle(B.BACKUP_FILE)).getFile()).text())); } catch { /* no master to compare with: all are offered */ }
-    const TAGS = { new: tx('New'), changed: tx('Changed in the copy'), older: tx('Changed since in the master'), same: tx('The same as the master') };
+    const TAGS = { new: tx('New'), changed: tx('Changed in the copy'), older: tx('Changed since in the master'), same: tx('The same as the master'), both: tx('Changed in both') };
     const showAll = h('button', { class: 'chip', id: 'take-all', 'aria-pressed': 'false', onclick: () => { const on = showAll.getAttribute('aria-pressed') !== 'true'; showAll.setAttribute('aria-pressed', String(on)); paint(); } }, tx('Show the unchanged too'));
     const list = h('div', { id: 'take-list' });
     const body = [h('p', { class: 'muted' }, tx('Only the layers that are new in the copy, or changed there since the master, are shown. A new one goes into the season of the same name; a changed one replaces the master\'s layer. The copy is not changed.')), showAll, list];
@@ -456,7 +456,7 @@ export function setupBackup(app) {
       const all = showAll.getAttribute('aria-pressed') === 'true', kids = [];
       boxes.length = 0;
       for (const g of ws.groups) {
-        const ids = g.fields.filter((id) => ws.fields[id] && (all || ['new', 'changed'].includes(states[id]?.state || 'new')));
+        const ids = g.fields.filter((id) => ws.fields[id] && (all || ['new', 'changed', 'both'].includes(states[id]?.state || 'new')));
         if (!ids.length) continue;
         kids.push(h('h3', {}, g.name));
         for (const id of ids) {
@@ -474,13 +474,46 @@ export function setupBackup(app) {
       if (!picked.length) return;
       if (mode() !== 'edit') { await setMode('edit'); if (mode() !== 'edit') return; }
       sheet.close();
-      const replace = picked.filter((b) => ['changed', 'older', 'same'].includes(b.dataset.state) && states[b.dataset.field]?.master).map((b) => [b.dataset.field, states[b.dataset.field].master]);
+      const replace = picked.filter((b) => ['changed', 'both', 'older', 'same'].includes(b.dataset.state) && states[b.dataset.field]?.master).map((b) => [b.dataset.field, states[b.dataset.field].master]);
       const add = picked.filter((b) => !replace.some(([id]) => id === b.dataset.field)).map((b) => b.dataset.field);
       const n = (add.length ? await app.takeFields(c.parsed, add) : 0) + (replace.length ? await app.replaceFields(c.parsed, replace) : 0);
       toast(tx`${n} layer${n === 1 ? '' : 's'} from the copy of ${c.name} put into the master.`);
     } }, tx('Put into the master'));
     const sheet = openSheet({ title: tx`The copy of ${c.name}`, body, foot: [go] });
   }
+  // ---- a phone or tablet: no folder can be opened there, so the master comes as a file and the changes go back as one ----
+  // The phone's file is a copy like those in users/, and says which master it started from (basedOn): an editor on a
+  // computer takes it in under Copies of colleagues, and a layer that the master changed too since then is shown as a clash.
+  const PHONE_KEY = 'planner-phone-master';
+  const phoneMaster = () => { try { return JSON.parse(localStorage.getItem(PHONE_KEY) || 'null'); } catch { return null; } };
+  async function openMasterFile(file, say = () => {}) {
+    let parsed;
+    try { parsed = B.parseBackup(await file.text()); } catch (ex) { toast(`${file.name}: ${ex.message}`, 'bad'); return false; }
+    const saved = await restoreChosen([file], say);
+    if (saved === false) return false;
+    // one's own copy that was sent before goes on from the master it started from
+    localStorage.setItem(PHONE_KEY, JSON.stringify({ saved: parsed.basedOn || saved || parsed.saved || '', file: file.name }));
+    paintWhere();
+    toast(tx('Plan here: your changes stay on this device until you send them under Backup and restore. The master is not changed.'), 'ok');
+    return true;
+  }
+  async function sendChanges(say = () => {}) {
+    const pm = phoneMaster();
+    if (!pm) return false;
+    if (!meName() && app.askName) { const n = await app.askName(); if (n === null) return false; }
+    const data = JSON.parse(await text(say));
+    data.basedOn = pm.saved;
+    const name = copyName(), body = JSON.stringify(data);
+    let sent = false;
+    try {
+      const file = new File([body], name, { type: 'application/json' });
+      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: name }); sent = true; }
+    } catch (ex) { if (ex.name === 'AbortError') return false; }
+    if (!sent) download(name, body, 'application/json');
+    say(tx`${name} is ready${sent ? '' : tx(' in your downloads')}. Put it into the folder ${USERS_DIR} of the shared folder: in the OneDrive app open the shared folder, then ${USERS_DIR}, and upload the file (replace your older one). An editor then sees it under Copies of colleagues.`);
+    return true;
+  }
+
   /** Always at the top: where the work is saved now, and whether it is the master or a copy. */
   const whereBtn = h('button', { class: 'wherepill', id: 'where-pill', onclick: () => whereMenu() });
   document.querySelector('header.top .title')?.after(whereBtn);
@@ -491,7 +524,9 @@ export function setupBackup(app) {
     }
     const sh = await shared(), m = mode();
     known = sh; app.onRole?.(); loadMaster();
-    const [label, tip, kind] = !sh?.handle ? [tx('This browser'), tx('Saved in this browser only. Share to a folder under Backup and restore to work with colleagues.'), 'local']
+    const pm = !sh?.handle ? phoneMaster() : null;
+    const [label, tip, kind] = pm ? [tx('Copy on this device'), tx`Opened from the master saved ${String(pm.saved).slice(0, 16).replace('T', ' ')}. Your changes stay on this device until you send them under Backup and restore.`, 'copy']
+      : !sh?.handle ? [tx('This browser'), tx('Saved in this browser only. Share to a folder under Backup and restore to work with colleagues.'), 'local']
       : m === 'edit' ? [tx('Editing master'), tx`Editor mode: every change is saved into the master in "${sh.name}", for everyone.`, 'edit']
         : sh.view === 'copy' ? [tx('My copy'), tx`View mode: your changes are saved in "${sh.name}/${USERS_DIR}/${copyName()}". The master is unchanged.`, 'copy']
           : [tx('Master (view)'), tx`Viewing the master in "${sh.name}": read only. Start your own copy to plan, or edit the master as an editor.`, 'view'];
@@ -997,7 +1032,19 @@ export function setupBackup(app) {
     const when = (t) => (t ? t.slice(0, 16).replace('T', ' ') : tx('unknown'));
     const done = (r) => tx`Shared: folder "${r.name}"${r.copied ? tx`, ${r.copied} picture${r.copied === 1 ? '' : 's'} copied` : ''}${r.same ? tx`, ${r.same} there already` : ''}.${r.skipped.length ? tx` Not copied, because the file cannot be read now: ${r.skipped.join(', ')}. Choose the file again in the list of images, then share once more.` : ''}`;
     async function fillShared() {
-      if (!canFolder()) { sharedBox.replaceChildren(); return; }
+      if (!canFolder()) {
+        const pm = phoneMaster(), pick = h('input', { type: 'file', id: 'bk-phone-file', accept: '.json,application/json', hidden: true, onchange: run(async () => {
+          const f = pick.files[0]; pick.value = '';
+          if (f && (await openMasterFile(f, say))) sheet.close();
+        }) });
+        sharedBox.replaceChildren(h('h3', {}, tx('Shared folder on a phone or tablet')),
+          h('p', { class: 'muted', id: 'bk-phone-how' }, tx('A phone cannot open the shared folder itself. Open the master from it as a file, plan here, and send your changes back as a file. An editor with the password takes them into the master on a computer; what a colleague changed in the master since is shown to the editor first and never replaced unasked.')),
+          choice('bk-phone-open', pm ? tx('Open a newer master from a file…') : tx('Open the master from a file…'), tx`Choose ${B.BACKUP_FILE} in the shared folder, in the OneDrive app or under Files. What is shown here is replaced by it${pm ? tx(': send your changes first') : ''}.`, () => pick.click()),
+          pick,
+          ...(pm ? [choice('bk-phone-send', tx('Send my changes…'), tx`As ${copyName()}, based on the master saved ${when(pm.saved)}. Then put it into the folder ${USERS_DIR} of the shared folder with the OneDrive app.`, run(async () => { await sendChanges(say); }))] : []),
+          h('h3', {}, tx('A backup of your own')));
+        return;
+      }
       const sh = await shared(), kids = [h('h3', {}, tx('Shared with colleagues'))];
       kids.push(h('p', { class: 'muted' }, tx('One folder that OneDrive or Teams keeps in step on every computer. Every computer that shares into it or opens it saves each change there by itself, a few seconds later. When a colleague saved something newer first, nothing is overwritten: you choose whose version to keep.')));
       if (sh?.role === 'publish') kids.push(choice('bk-share-again', tx`Share again to "${sh.name}"`, tx`Last shared ${when(sh.saved)}. Pictures that lie there already are not copied again.`, run(async () => { const r = await publish(say, sh.handle); if (r) { say(done(r)); fillShared(); } })));
@@ -1029,7 +1076,7 @@ export function setupBackup(app) {
     }) });
     const input = h('input', { type: 'file', id: 'bk-files', multiple: true, accept: '.json,.tif,.tiff,.zip', hidden: true, onchange: run(async () => {
       const files = [...input.files]; input.value = '';
-      if (files.length && (await restoreChosen(files, say)) !== false) sheet.close();
+      if (files.length && (await restoreChosen(files, say)) !== false) { localStorage.removeItem(PHONE_KEY); paintWhere(); sheet.close(); }
     }) });
     const seasons = s.ws.groups.filter((g) => !g.permanent);
     const seasonPick = h('select', { id: 'bk-mgis-pick' }, ...seasons.map((g) => h('option', { value: g.id }, g.name)));

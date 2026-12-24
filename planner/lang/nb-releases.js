@@ -2,6 +2,9 @@
 import { addTexts } from '../../mgis2x/i18n.js';
 
 addTexts({
+  // 0.100.0
+  'Plan on a phone or tablet: open the master from the shared folder as a file, and send your changes back as a file.': 'Planlegg på telefon eller nettbrett: åpne hovedutgaven fra den delte mappen som en fil, og send endringene tilbake som en fil.',
+  'An editor takes them into the master under Copies of colleagues. A layer changed in the master since then is marked first.': 'En redaktør tar dem inn i hovedutgaven under Kopier fra kolleger. Et lag som er endret i hovedutgaven siden, merkes først.',
   // 0.99.0
   'The planner and the guide are now in Norwegian too. Change with NO or EN in the top bar, or under Settings.': 'Planleggeren og veiledningen finnes nå på norsk også. Bytt med NO eller EN øverst, eller under Innstillinger.',
   'Your choice goes along in your backup. A new browser starts in Norwegian; one already in use stays in English until you change it.': 'Valget ditt følger med i sikkerhetskopien. En ny nettleser starter på norsk; en som alt er i bruk, er på engelsk til du bytter.',

@@ -10,6 +10,10 @@
 import { locale } from '../mgis2x/i18n.js';
 
 export const RELEASES = [
+  { version: '0.100.0', date: '2026-12-24T16:30:00Z', items: [
+    { text: 'Plan on a phone or tablet: open the master from the shared folder as a file, and send your changes back as a file.', guide: 'phone' },
+    { text: 'An editor takes them into the master under Copies of colleagues. A layer changed in the master since then is marked first.', guide: 'phone' },
+  ] },
   { version: '0.99.0', date: '2026-12-24T15:30:00Z', items: [
     { text: 'The planner and the guide are now in Norwegian too. Change with NO or EN in the top bar, or under Settings.', guide: '' },
     { text: 'Your choice goes along in your backup. A new browser starts in Norwegian; one already in use stays in English until you change it.', guide: '' },
