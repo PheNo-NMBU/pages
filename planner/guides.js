@@ -121,17 +121,3 @@ export function nearestSegment(coords, point) {
   }
   return best;
 }
-
-/**
- * Snap a point to the nearest of `targets` within `reach` metres.
- * @param {ArrayLike<number>} targets x, y, x, y, ...
- * @returns {{point: number[], snapped: boolean}}
- */
-export function snap(point, targets, reach) {
-  let best = -1, d = reach * reach;
-  for (let i = 0; i + 1 < targets.length; i += 2) {
-    const dx = targets[i] - point[0], dy = targets[i + 1] - point[1], q = dx * dx + dy * dy;
-    if (q <= d) { d = q; best = i; }
-  }
-  return best < 0 ? { point, snapped: false } : { point: [targets[best], targets[best + 1]], snapped: true };
-}

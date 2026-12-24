@@ -2,6 +2,11 @@
 import { addTexts } from '../../mgis2x/i18n.js';
 
 addTexts({
+  // 0.104.0
+  'Points catch from further away where little is around, and leave room where corners and lines lie close together.': 'Punkter fester seg fra lengre hold der det er lite rundt, og gir plass der hjørner og linjer ligger tett.',
+  'This holds for every tool that draws, measures or marks a point, with a finger and with a mouse.': 'Det gjelder alle verktøy som tegner, måler eller merker et punkt, både med finger og med mus.',
+  'Follow an edge and you stay on it: a corner further along no longer pulls the point away.': 'Følger du en kant, blir du på den: et hjørne lenger borte trekker ikke lenger punktet til seg.',
+  'The point a trial turns around now catches on corners and lines too.': 'Punktet et forsøk dreies rundt, fester seg nå også til hjørner og linjer.',
   // 0.103.1
   "Changing from your own copy to the master no longer turns the map grey when you click a layer. The map always shows the master's own shapes.": 'Når du bytter fra din egen kopi til hovedutgaven, blir ikke kartet lenger grått når du klikker på et lag. Kartet viser alltid hovedutgavens egne former.',
   'If one layer or picture cannot be drawn, the rest of the map still shows, and a message names it.': 'Hvis ett lag eller bilde ikke kan tegnes, vises resten av kartet likevel, og en melding sier hvilket det er.',
