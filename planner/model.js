@@ -345,6 +345,31 @@ export function layerVisible(ws, group, field, layer) {
   return !!(group && group.visible && field.visible && group.types[switchFor(layer)] && !(field.off?.length && field.off.includes(field.layers.indexOf(layer))));
 }
 
+/** Is anything of this field drawn now? A field without layers follows its own switch and its season's. */
+export function fieldVisible(ws, fieldId) {
+  const f = ws.fields[fieldId], g = groupOfField(ws, fieldId);
+  return !!(f && g && g.visible && f.visible && (!f.layers.length || f.layers.some((l) => layerVisible(ws, g, f, l))));
+}
+
+/** Show one layer of a field: every switch that hides it goes on, as if the user had pressed each (its own, its field's, its season's, its type's in that season). */
+export function revealLayer(ws, fieldId, n) {
+  const l = ws.fields[fieldId]?.layers[n], g = groupOfField(ws, fieldId);
+  if (!l || !g) return ws;
+  const next = toggleGroup(toggleField(toggleLayer(ws, fieldId, n, true), fieldId, true), g.id, true);
+  return toggleType(next, g.id, switchFor(l), true);
+}
+
+/** Show a field. When the season's layer types or its own switches would leave nothing of it to see, those switches go on too. */
+export function revealField(ws, fieldId) {
+  const f = ws.fields[fieldId], g = groupOfField(ws, fieldId);
+  if (!f || !g) return ws;
+  let next = toggleField(ws, fieldId, true);
+  if (!g.visible) next = toggleGroup(next, g.id, true);
+  if (fieldVisible(next, fieldId)) return next;
+  const on = f.layers.map((_, n) => n).filter((n) => !f.off?.includes(n));
+  return (on.length ? on : f.layers.map((_, n) => n)).reduce((w, n) => revealLayer(w, fieldId, n), next);
+}
+
 export function rgba(hex, opacityPct) {
   const h = /^#[0-9a-f]{6}$/i.test(hex) ? hex : '#888888';
   const n = parseInt(h.slice(1), 16);

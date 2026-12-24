@@ -870,6 +870,9 @@ export function createMapView(target, cb = {}) {
           // seasons higher in the list lie on top; inside a season points lie over lines over plots, and of two layers of a kind the higher one in the list
           v.layer.setZIndex(1000 + (groups.length - gi) * 10 + KIND_ORDER[l.kind] + Math.max(0, 999 - group.fields.indexOf(fieldId)) / 1000);
           if (group.style.colorBy && l.kind === 'plots') v.layer.changed();      // the scale may have changed with another field's values
+          // plots stay drawn for their labels when only the plots go off or on: the style has to be asked again
+          const parts = `${group.types[switchFor(l)]}|${group.types.labels}`;
+          if (v.parts !== parts) { v.parts = parts; v.layer.changed(); }
           if (v.version !== version || v.groupId !== group.id) {
             v.version = version; v.groupId = group.id;
             const feats = fs[n].features;
@@ -879,7 +882,7 @@ export function createMapView(target, cb = {}) {
               const i = feature.get('i'), out = [];
               const shapeOn = g.types[switchFor(l)];
               if (l.kind === 'labels') {
-                if (!g.types.labels) return null;
+                if (!shapeOn) return null;
                 const t = feats[i].label;
                 return t ? textStyle(g, t) : null;
               }
