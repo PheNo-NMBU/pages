@@ -147,7 +147,25 @@ with server() as base, browser() as b:
     page.wait_for_function("document.documentElement.lang === 'nb' && " + READY)
     assert page.evaluate("Object.keys(planner.store.get().ws.fields).length") > 3, 'the work is kept'
     assert page.evaluate("JSON.parse(localStorage.getItem('mgis2x.lang'))") == 'nb'
+    kept = page.evaluate("planner.backup.text()")
     ctx.close()
+
+    # the choice travels: restored on another computer by the same person it is offered there; a colleague's backup changes nothing
+    for who in ('Tester', 'Kari'):
+        ctx, page = open_page(b, 'desktop', 'about:blank', errors, name=who, lang=None)
+        stand_in_tiles(ctx)
+        page.goto(base + 'planner/')
+        page.wait_for_function(READY)
+        page.evaluate("async (text) => { await planner.backup.restore([{ name: 'planner-backup.json', size: text.length, getFile: async () => new File([text], 'planner-backup.json') }]); }", kept)
+        page.wait_for_function("Object.keys(planner.store.get().ws.fields).length > 3")
+        if who == 'Tester':
+            page.click('#language-now')
+            page.click('#confirm-yes')
+            page.wait_for_function("document.documentElement.lang === 'nb' && " + READY)
+        else:
+            page.wait_for_timeout(300)
+            assert page.locator('#language-now').count() == 0 and page.evaluate("JSON.parse(localStorage.getItem('mgis2x.lang'))") == 'en'
+        ctx.close()
 
 assert not english, '\n'.join(english)
 finish('norwegian', errors)
