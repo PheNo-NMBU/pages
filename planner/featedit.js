@@ -59,6 +59,12 @@ const NOUN = { plots: 'area', lines: 'line', ab: 'line', points: 'point', labels
 /** "3 lines", "1 area". */
 export function countText(count, kind) { return `${count} ${NOUN[kind] || 'shape'}${count === 1 ? '' : 's'}`; }
 
+/** The shapes of a change as the history names them: "area 107" for one with a label, "3 areas" for more. */
+export function shapesText(features, rows, kind) {
+  const list = [...rows], label = list.length === 1 ? String(features[list[0]]?.label || '').trim().replace(/"/g, "'") : '';
+  return label ? `${NOUN[kind] || 'shape'} ${label}` : countText(list.length, kind);
+}
+
 /**
  * The menu of the selected shapes (a right click on the map). Looking and copying are always there; what changes
  * the layer is only listed when the layer may be changed, so nothing of it shows in a read-only view.

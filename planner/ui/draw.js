@@ -4,6 +4,7 @@ import { openSheet } from '../../mgis2x/ui/sheet.js';
 import * as M from '../model.js';
 import * as A from '../attrs.js';
 import * as D from '../drawing.js';
+import { shapesText } from '../featedit.js';
 import { transformer } from '../crs.js';
 import { SNAP_NAMES } from '../snapping.js';
 
@@ -111,7 +112,7 @@ export function setupDraw(app) {
         const tf = transformer(zone, t.epsg);
         if (!tf) { toast('This layer has a coordinate system the map cannot convert to.', 'bad'); return; }
         const feat = D.newFeature(myKind, mapCoords.map((p) => tf(p.slice())), label, attrs);
-        updateLayer(t.fieldId, t.n, { features: [...(app.shapes()[t.fieldId]?.[t.n]?.features || []), feat] });
+        updateLayer(t.fieldId, t.n, { features: [...(app.shapes()[t.fieldId]?.[t.n]?.features || []), feat] }, `Drew ${shapesText([feat], [0], myKind)} in "${S().ws.fields[t.fieldId].name}"`);
         edit = { fieldId: t.fieldId, n: t.n };
       } else {
         const name = nameIn.value.trim();

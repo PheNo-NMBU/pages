@@ -30,6 +30,11 @@ def first_point(page, fid, n, i):
     return page.evaluate("([id, n, i]) => window.planner.shapes()[id][n].features[i].coords[0].slice(0, 2)", [fid, n, i])
 
 
+def last_lines(page, k=1):
+    """The newest lines of the history."""
+    return page.evaluate("k => window.planner.store.get().ws.log.slice(-k).map(e => e.what)", k)
+
+
 def count(page, fid, n):
     return page.evaluate("([id, n]) => window.planner.shapes()[id][n].features.length", [fid, n])
 
@@ -122,6 +127,7 @@ with server() as url, browser() as b:
         page.click('#mv-go')
         page.wait_for_function("([id, b]) => Math.abs(window.planner.shapes()[id][0].features[5].coords[0][0] - b[0] - 2) < 1e-6 && Math.abs(window.planner.shapes()[id][0].features[5].coords[0][1] - b[1] + 1) < 1e-6", arg=[fa, before])
         assert '2.24 m' in page.inner_text('.toast >> nth=-1')
+        assert last_lines(page) == [f'Moved area 106 of "{name_a}" by 2.24 m'], last_lines(page)
         page.keyboard.press('Control+z')
         page.wait_for_function("([id, b]) => window.planner.shapes()[id][0].features[5].coords[0][0] === b[0]", arg=[fa, before])
         no_toasts(page)
@@ -166,8 +172,10 @@ with server() as url, browser() as b:
         page.click('#confirm-yes')
         page.wait_for_function("([id, n]) => window.planner.shapes()[id][0].features.length === n - 1", arg=[fa, n0])
         assert page.evaluate(SEL) == [] and page.evaluate(f"{DEBUG}.picked") == 0 and page.evaluate(EDITING) == f'{fa}:0'
+        assert last_lines(page) == [f'Deleted area 101 from "{name_a}"'], last_lines(page)
         page.keyboard.press('Control+z')
         page.wait_for_function("([id, n]) => window.planner.shapes()[id][0].features.length === n", arg=[fa, n0])
+        assert last_lines(page) == [f'Undid: Deleted area 101 from "{name_a}"'], last_lines(page)
         no_toasts(page)
 
         # --- the table: its ticked rows are the selection on the map, and back; only its layer answers ---
@@ -197,6 +205,7 @@ with server() as url, browser() as b:
         page.wait_for_function("n => Object.keys(window.planner.store.get().ws.fields).length === n + 1", arg=fields0)
         assert count(page, fa, 0) == n0 - 2 and page.evaluate(SEL) == [] and 'ticked' not in page.inner_text('#at-count')
         assert page.evaluate("() => { const f = Object.values(window.planner.store.get().ws.fields).find(x => x.name === 'Taken out'); return [f.layers[0].kind, f.layers[0].count]; }") == ['plots', 2]
+        assert f'Moved 2 areas from "{name_a}" to "Taken out"' in last_lines(page, 2), last_lines(page, 2)
         # one Undo takes the whole move back: the shapes are in their layer again and the new layer is gone; redo does it again
         page.evaluate("window.planner.undo()")
         page.wait_for_function("([id, n, k]) => window.planner.shapes()[id][0].features.length === n && Object.keys(window.planner.store.get().ws.fields).length === k", arg=[fa, n0, fields0])

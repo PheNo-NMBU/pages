@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addToLog, describeChange, groupLog, linesAbout, logCsv, SAME_WITHIN_MS } from '../history.js';
+import { namedChange, addToLog, describeChange, groupLog, linesAbout, logCsv, SAME_WITHIN_MS } from '../history.js';
 
 const base = () => ({ groups: [{ id: 'g1', name: 'Season 2026', fields: ['a'] }], fields: { a: { id: 'a', name: 'Oats', visible: true, layers: [{ count: 4 }] } }, notes: [] });
 
@@ -81,4 +81,10 @@ test('history: one bulk action reads as one line that holds the others', () => {
   assert.equal(g[0].what, 'Renamed "A" to "B"');
   assert.equal(g[2].by, 'Kari', 'another person is another line');
   assert.equal(groupLog(log.slice(1, 3))[0].what, 'Gave "38_BOUNDARY" and "23_BOUNDARY" another category');
+});
+
+test('a change that was named takes the place of the plain "Changed" line', () => {
+  assert.deepEqual(namedChange(['Changed "A"', 'Added "B" to "S"'], 'Moved 2 areas from "A" to "B"'), ['Moved 2 areas from "A" to "B"', 'Added "B" to "S"']);
+  assert.deepEqual(namedChange([], 'Moved area 1 of "A" by 2.00 m'), ['Moved area 1 of "A" by 2.00 m'], 'a move alone does not show in the workspace');
+  assert.deepEqual(namedChange(['Changed "A"'], ''), ['Changed "A"']);
 });

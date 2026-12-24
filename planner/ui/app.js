@@ -335,7 +335,7 @@ async function pasteClip() {
   if (!(await edit.need(to, n, { what: `paste ${count === 1 ? 'a shape' : `${count} shapes`} into it`, yes: 'Allow and paste' }))) return;
   const feats = shapes[to][n].features;
   const clones = clip.features.map((ft) => ({ ...JSON.parse(JSON.stringify(ft)), coords: ft.coords.map((c) => { const q = conv ? conv(c.slice()) : c.slice(); return shift ? [q[0] + shift, q[1] + shift, ...q.slice(2)] : q; }) }));
-  if (updateLayer(to, n, { features: [...feats, ...clones], columns: f.layers[n].columns })) {
+  if (updateLayer(to, n, { features: [...feats, ...clones], columns: f.layers[n].columns }, `Pasted ${FE.shapesText(clones, clones.keys(), clip.layerKind)} into "${f.name}"`)) {
     selectField(to, { layer: n, index: feats.length }); edit.setRows(to, n, clones.map((_, i) => feats.length + i));
     toast(`Pasted ${count === 1 ? 'the shape' : `${count} shapes`} into "${f.name}"${shift ? ', a metre aside' : ''}. Ctrl+Z takes ${count === 1 ? 'it' : 'them'} back.`);
   }
@@ -370,7 +370,7 @@ function setWs(ws, { style = false, force = false, what = '' } = {}) {
   if (kept && S().ready && readOnly()) { tellReadOnly(); return false; }
   if (kept && S().ready && roleNow() === 'copy') { const hit2 = H.touchesMaster(S().ws, ws, backup.masterIds()); if (hit2) { tellMasterLayer(hit2); return false; } }
   if (!force && S().ready) {        // opening a file or a backup is not a change by this person
-    const found = H.describeChange(S().ws, ws), lines = found.length || !what ? found : [what];
+    const lines = H.namedChange(H.describeChange(S().ws, ws), what);
     lastLines = lines;
     if (lines.length) {
       ws = H.addToLog(ws, lines, myName());
@@ -1156,7 +1156,7 @@ function straysSheet(fieldId) {
         !x.found.whole ? h('button', { class: 'btn small', 'data-st': 'delete', onclick: async () => {
           if (!(await confirmSheet(`Delete ${rows.length} misplaced shape${rows.length === 1 ? '' : 's'}?`, `They leave "${f.name}" in this app. The file they came from is not touched.`, 'Delete'))) return;
           const drop = new Set(rows);
-          updateLayer(fieldId, x.n, { features: feats(x.n).filter((_, i) => !drop.has(i)) });
+          updateLayer(fieldId, x.n, { features: feats(x.n).filter((_, i) => !drop.has(i)) }, `Deleted ${FE.countText(drop.size, S().ws.fields[fieldId].layers[x.n].kind)} from "${S().ws.fields[fieldId].name}" that lay far from the rest`);
           again();
         } }, `Delete the ${rows.length}`) : null));
   }) : h('p', { id: 'strays-none' }, 'Nothing is misplaced in this layer.');
@@ -1628,6 +1628,7 @@ async function moveShapes(fieldId, n, rows, copy = false) {
   if (!key) return false;
   const from = shapes[fieldId][n].features;
   // the shapes leave their layer and come into the other in one step, or nothing happens
+  const said = (toName) => `${copy ? 'Copied' : 'Moved'} ${FE.shapesText(from, rows, l.kind)} from "${f.name}" to "${toName}"`;
   const outline = (ws2) => (copy ? ws2 : { ...ws2, outline: FE.outlineAfterRemove(ws2.outline, fieldId, n, rows) });
   if (key === '+new') {
     const name = await nameSheet('Name of the new layer', '', 'Create');
@@ -1638,13 +1639,13 @@ async function moveShapes(fieldId, n, rows, copy = false) {
     if (!copy && editBlockOf(fieldId)) { tellEditBlock(fieldId); return false; }
     await dbPut('fields', { id: item.field.id, layers: item.shapes });       // kept before anything leaves the old layer
     shapes[item.field.id] = item.shapes;
-    if (!changeLayers(copy ? [] : [{ fieldId, n, features: out.from }], '', (ws2) => M.addFields(outline(ws2), g.id, [item.field]))) { delete shapes[item.field.id]; await dbDelete('fields', item.field.id); return false; }
+    if (!changeLayers(copy ? [] : [{ fieldId, n, features: out.from }], said(item.field.name), (ws2) => M.addFields(outline(ws2), g.id, [item.field]))) { delete shapes[item.field.id]; await dbDelete('fields', item.field.id); return false; }
     toast(`${copy ? 'Copied' : 'Moved'} ${what} to the new layer "${item.field.name}".`);
     return true;
   }
   const [toId, toN] = key.split('|'), ti = Number(toN), out = A.moveRows(from, shapes[toId][ti].features, rows, copy);
   const into = { fieldId: toId, n: ti, features: out.to, columns: A.columnsOf(S().ws.fields[toId].layers[ti].columns, out.to) };
-  if (!changeLayers(copy ? [into] : [{ fieldId, n, features: out.from }, into], '', outline)) return false;
+  if (!changeLayers(copy ? [into] : [{ fieldId, n, features: out.from }, into], said(S().ws.fields[toId].name), outline)) return false;
   toast(`${copy ? 'Copied' : 'Moved'} ${what} to "${S().ws.fields[toId].name}".`);
   return true;
 }
@@ -2305,7 +2306,7 @@ function featureSheet(hit) {
         if (td.querySelector('input') || !(await allow('change a value')) || td.querySelector('input') || !td.isConnected) return;
         const old = A.cellText(where()[hit.index], col), input = h('input', { class: 'at-input', type: 'text', value: old, 'aria-label': name });
         let done = false;
-        const end = (keep) => { if (done) return; done = true; if (keep && input.value !== old) updateLayer(hit.fieldId, n, { features: A.setCells(where(), [hit.index], col, input.value) }); drawTable(); };
+        const end = (keep) => { if (done) return; done = true; if (keep && input.value !== old) updateLayer(hit.fieldId, n, { features: A.setCells(where(), [hit.index], col, input.value) }, `Set ${col === A.LABEL ? 'the label' : col} of ${FE.shapesText(where(), [hit.index], layer.kind)} in "${f.name}"`); drawTable(); };
         input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); end(true); } else if (e.key === 'Escape') { e.preventDefault(); end(false); } e.stopPropagation(); };
         input.onblur = () => end(true);
         td.replaceChildren(input); input.focus(); input.select();
@@ -2326,7 +2327,7 @@ function featureSheet(hit) {
       const cur = where()[hit.index]?.color || '';
       const key = await pickColour({ anchor, title: 'Colour of this shape', colours: L.LAYER_COLOURS, value: cur || '-', none: 'The colour of its layer' });
       if (!key) return;
-      updateLayer(hit.fieldId, n, { features: where().map((x, i) => { if (i !== hit.index) return x; const { color: _, ...rest } = x; return key === '-' ? rest : { ...rest, color: key }; }) });
+      updateLayer(hit.fieldId, n, { features: where().map((x, i) => { if (i !== hit.index) return x; const { color: _, ...rest } = x; return key === '-' ? rest : { ...rest, color: key }; }) }, `Coloured ${FE.shapesText(where(), [hit.index], layer.kind)} in "${f.name}"`);
     }) : null,
     editable ? tool('feature-more', 'Add more here…', () => { close(); draw.editLayer(hit.fieldId, n); }) : null,
     movable ? tool('feature-move', 'Move to a layer…', async () => { if (!(await allow('move the shape to another layer'))) return; if (await moveShapes(hit.fieldId, n, [hit.index], false)) { edit.clear(); close(); } }) : null,

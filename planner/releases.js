@@ -7,6 +7,9 @@
 // `guide` is the anchor of the section in guide.html that says more ('' when there is none).
 
 export const RELEASES = [
+  { version: '0.97.1', date: '2026-12-24T00:20:00Z', items: [
+    { text: 'The history says what was done to the shapes of a layer: moved, deleted, copied, cut, drawn, or which value was set.', guide: 'edit' },
+  ] },
   { version: '0.97.0', date: '2026-12-23T23:45:00Z', items: [
     { text: 'Change the shapes of any layer, imported ones too: drag them, delete them, or move and copy them to another layer.', guide: 'edit' },
     { text: 'One layer at a time is open for changes, and only after you allow it. Done, or turning to other work, locks it again.', guide: 'edit' },

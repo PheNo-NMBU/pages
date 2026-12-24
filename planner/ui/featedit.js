@@ -178,7 +178,7 @@ export function setupFeatureEdit(app) {
     if (!s || !same(editing, s.fieldId, s.n)) return false;
     const gone = new Set(s.rows), text = what(s);
     // the field outline follows in the same step, so one Undo takes all of it back
-    if (!app.changeLayers([{ fieldId: s.fieldId, n: s.n, features: featsOf(ref).filter((_, i) => !gone.has(i)) }], `Deleted ${text} from "${name}"`, (ws) => ({ ...ws, outline: F.outlineAfterRemove(ws.outline, s.fieldId, s.n, gone) }))) return false;
+    if (!app.changeLayers([{ fieldId: s.fieldId, n: s.n, features: featsOf(ref).filter((_, i) => !gone.has(i)) }], `Deleted ${F.shapesText(featsOf(ref), s.rows, s.kind)} from "${fieldOf(ref).name}"`, (ws) => ({ ...ws, outline: F.outlineAfterRemove(ws.outline, s.fieldId, s.n, gone) }))) return false;
     sel.rows.clear();
     changed();
     toast(`Deleted ${text} from "${name}". Undo brings ${gone.size === 1 ? 'it' : 'them'} back.`);
@@ -206,9 +206,9 @@ export function setupFeatureEdit(app) {
     const toMap = transformer(f.epsg, zone), fromMap = transformer(zone, f.epsg);
     if (!toMap || !fromMap) { toast('This layer has a coordinate system the map cannot convert to.', 'bad'); changed(); return false; }
     const features = F.shiftFeatures(featsOf(ref), s.rows, toMap, fromMap, dx, dy);
-    if (features === featsOf(ref) || !app.updateLayer(s.fieldId, s.n, { features })) { changed(); return false; }
-    changed();
     const far = F.moveText(dx, dy, metric(ref));
+    if (features === featsOf(ref) || !app.updateLayer(s.fieldId, s.n, { features }, `Moved ${F.shapesText(featsOf(ref), s.rows, s.kind)} of "${f.name}"${far ? ` by ${far}` : ''}`)) { changed(); return false; }
+    changed();
     const t = toast(`Moved ${what(s)}${far ? ` ${far}` : ''}.`);
     t.querySelector('span')?.after(h('button', { class: 'btn small', id: 'edit-undo-move', onclick: () => { t.remove(); app.undo(); } }, 'Undo'));
     return true;
