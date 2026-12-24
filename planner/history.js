@@ -89,7 +89,8 @@ export function touchesMaster(prev, next, master) {
 
 /**
  * How each layer of a colleague's copy stands against the master: 'new' (not in the master), 'changed' (in both,
- * different, and changed in the copy since; a layer only the master changed later is 'older'), or 'same'.
+ * different, and changed in the copy since; a layer only the master changed later is 'older'), 'same', or 'both'
+ * (a copy that names the master it started from, `basedOn`, changed it, and the master changed it too since then).
  * @param copy, master parsed backups ({ workspace, shapes })
  */
 export function copyAgainstMaster(copy, master) {
@@ -104,8 +105,12 @@ export function copyAgainstMaster(copy, master) {
     if (same) { out[id] = { state: 'same', master: mid }; continue; }
     // the log says when each side last changed it: the master changed it after the copy did, so the copy is behind
     const lastAbout = (ws, name) => (ws.log || []).reduce((t, e) => (e.what.includes(`"${name}"`) ? Math.max(t, Date.parse(e.at) || 0) : t), 0);
-    const older = lastAbout(mws, m.name) > lastAbout(copy.workspace, f.name);
-    out[id] = { state: older ? 'older' : 'changed', master: mid };
+    const inMaster = lastAbout(mws, m.name), inCopy = lastAbout(copy.workspace, f.name);
+    // a copy sent from a phone says which master it started from: a layer changed on both sides since then clashes
+    const base = Date.parse(copy.basedOn || '') || 0;
+    if (base && inCopy > base && inMaster > base) { out[id] = { state: 'both', master: mid }; continue; }
+    if (base && inCopy <= base) { out[id] = { state: 'older', master: mid }; continue; }
+    out[id] = { state: base ? 'changed' : inMaster > inCopy ? 'older' : 'changed', master: mid };
   }
   return out;
 }

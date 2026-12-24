@@ -47,7 +47,7 @@ export function parseBackup(text) {
   if (d.version !== 1) throw new Error(tx`This backup is from a newer version (${d.version}).`);
   const w = parseWorkspace(JSON.stringify(d.workspace));
   const images = (Array.isArray(d.images) ? d.images : []).filter((r) => r && typeof r.name === 'string' && Number.isFinite(r.size));
-  return { ...w, images, prefs: d.prefs && typeof d.prefs === 'object' ? d.prefs : {}, saved: d.saved || '', plain: false };
+  return { ...w, images, prefs: d.prefs && typeof d.prefs === 'object' ? d.prefs : {}, saved: d.saved || '', plain: false, ...(typeof d.basedOn === 'string' && d.basedOn ? { basedOn: d.basedOn } : {}) };
 }
 
 /**

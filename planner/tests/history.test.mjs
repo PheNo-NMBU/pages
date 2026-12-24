@@ -66,6 +66,19 @@ test('copyAgainstMaster: new, changed, same and older', async () => {
   assert.deepEqual([r.a.state, r.b.state, r.c.state, r.n.state], ['same', 'changed', 'older', 'new']);
 });
 
+test('copyAgainstMaster: a copy from a phone names its master, and a layer changed on both sides clashes', async () => {
+  const { copyAgainstMaster } = await import('../history.js');
+  const f = (n) => ({ id: n.toLowerCase(), name: n });
+  const ws = (log) => ({ log, groups: [{ id: 'g', name: 'S', fields: ['a', 'b', 'c'] }], fields: { a: f('A'), b: f('B'), c: f('C') } });
+  const master = { workspace: ws([{ at: '2026-12-10T00:00:00Z', what: 'Changed "A"' }, { at: '2026-12-10T00:00:00Z', what: 'Changed "C"' }]), shapes: { a: [2], b: [1], c: [3] } };
+  const copy = { basedOn: '2026-12-05T00:00:00Z', workspace: ws([{ at: '2026-12-08T00:00:00Z', what: 'Changed "A"' }, { at: '2026-12-08T00:00:00Z', what: 'Changed "B"' }]), shapes: { a: [9], b: [9], c: [1] } };
+  const r = copyAgainstMaster(copy, master);
+  assert.deepEqual([r.a.state, r.b.state, r.c.state], ['both', 'changed', 'older']);
+  // the same copy without the master it came from falls back to the logs alone
+  const { basedOn, ...plain } = copy;
+  assert.equal(copyAgainstMaster(plain, master).a.state, 'older');
+});
+
 test('history: one bulk action reads as one line that holds the others', () => {
   const at = '2026-12-18T13:33:00.000Z', later = '2026-12-18T13:40:00.000Z';
   const log = [
