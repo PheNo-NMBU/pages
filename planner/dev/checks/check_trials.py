@@ -78,6 +78,34 @@ with server() as base, browser() as b:
         page.click('#tb-gcp')
         page.wait_for_function("document.querySelectorAll('#tb-preview .tp-gcp').length === 0")
 
+        # a large, long trial: drawn turned where that is larger, with numbers along the edges; the legend and the button change the drawing only
+        kept = {k: page.input_value(f'#tb-{k}') for k in ('rows', 'cols', 'width', 'length', 'way', 'base')}
+        for k, v in dict(rows='8', cols='97', width='1.65', length='5', way='2.2', base='0').items():
+            page.fill(f'#tb-{k}', v)
+        page.wait_for_function("document.querySelectorAll('#tb-preview polygon').length === 776")
+        size = page.evaluate("(() => { const r = document.querySelector('#tb-preview').getBoundingClientRect(); return [r.width, r.height]; })()")
+        turned = page.get_attribute('#tb-preview', 'data-turned')
+        assert turned == ('true' if size[1] > size[0] else 'false'), (size, turned)
+        page.locator('#tb-preview').scroll_into_view_if_needed()
+        shot(page, f'trial-builder-large-{device}')
+        page.click('#tb-turn')
+        page.wait_for_function("t => document.querySelector('#tb-preview').dataset.turned !== t", arg=turned)
+        page.fill('#tb-cols', '96')
+        page.wait_for_function("document.querySelectorAll('#tb-preview polygon').length === 768")
+        assert page.get_attribute('#tb-preview', 'data-turned') != turned, 'the button is not overruled'
+        shot(page, f'trial-builder-large-other-way-{device}')
+        page.click('#tb-turn')
+        before = page.inner_text('#tb-summary')
+        for key, cls in (('guides', 'tp-guide'), ('maint', 'tp-maint')):
+            assert page.locator(f'#tb-preview .{cls}').count() > 0
+            page.click(f'[data-shows="{key}"]')
+            assert page.locator(f'#tb-preview .{cls}').count() == 0 and page.get_attribute(f'[data-shows="{key}"]', 'aria-pressed') == 'false'
+            page.click(f'[data-shows="{key}"]')
+            assert page.locator(f'#tb-preview .{cls}').count() > 0
+        assert page.inner_text('#tb-summary') == before
+        for k, v in kept.items():
+            page.fill(f'#tb-{k}', v)
+
         print('a wrong value is explained beside its field and nothing can be placed', flush=True) if TRACE else None
         # a wrong value is explained beside its field and nothing can be placed
         page.fill('#tb-cols', 'many')
