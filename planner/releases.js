@@ -10,6 +10,12 @@
 import { locale } from '../mgis2x/i18n.js';
 
 export const RELEASES = [
+  { version: '0.104.0', date: '2026-12-24T21:30:00Z', items: [
+    { text: 'Points catch from further away where little is around, and leave room where corners and lines lie close together.', guide: 'place' },
+    { text: 'This holds for every tool that draws, measures or marks a point, with a finger and with a mouse.', guide: 'place' },
+    { text: 'Follow an edge and you stay on it: a corner further along no longer pulls the point away.', guide: 'place' },
+    { text: 'The point a trial turns around now catches on corners and lines too.', guide: 'place' },
+  ] },
   { version: '0.103.1', date: '2026-12-24T19:20:00Z', items: [
     { text: "Changing from your own copy to the master no longer turns the map grey when you click a layer. The map always shows the master's own shapes.", guide: '' },
     { text: 'If one layer or picture cannot be drawn, the rest of the map still shows, and a message names it.', guide: '' },

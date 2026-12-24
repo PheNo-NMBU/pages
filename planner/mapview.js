@@ -5,11 +5,11 @@ import { tx } from '../mgis2x/i18n.js';
 import { ensureProjection, projCode, transformer } from './crs.js';
 import { levelScales } from './pyramid.js';
 import { farFrom } from './strays.js';
-import { SNAP_NAMES, snapGeometry, snapOptions, snapPoint } from './snapping.js';
+import { SNAP_NAMES, reachFor, snapGeometry, snapOptions, snapPoint } from './snapping.js';
 import { effectiveStyle, labelText, layerVisible, rgba, switchFor } from './model.js';
 import { layerColor } from './layers.js';
 import { colourScale, valueOf } from './colorby.js';
-import { nearestSegment, snap } from './guides.js';
+import { nearestSegment } from './guides.js';
 import { GCP_SIDE, fieldAngle, gcpTarget, isGcpLayer } from './trial/gcp.js';
 
 const CLEAR_PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
@@ -194,15 +194,19 @@ export function createMapView(target, cb = {}) {
     for (let i = 0, j = 3; i < 4; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside; }
     return inside ? 'inside' : null;
   }
+  const ENDS_ONLY = { on: true, ends: true };
   /** The change a drag stands for so far: {kind: 'move', dx, dy} in metres of the map, or {kind: 'turn', by} degrees clockwise. */
   function dragChange(coordinate) {
     if (drag.mode === 'move') {
       let dx = coordinate[0] - drag.start[0], dy = coordinate[1] - drag.start[1], snapped = false;
-      const reach = 10 * map.getView().getResolution();
-      for (const k of FRAME_ORDER) {          // a corner that comes near a corner or line end on the map goes onto it
-        const c = [frame.corners[k][0] + dx, frame.corners[k][1] + dy], s = snap(c, drag.targets, reach);
-        if (s.snapped) { dx += s.point[0] - c[0]; dy += s.point[1] - c[1]; snapped = true; break; }
+      const reach = reachFor('drag', map.getView().getResolution());
+      let best = null;
+      for (const k of FRAME_ORDER) {          // the corner that comes nearest to a corner or line end on the map goes onto it
+        const c = [frame.corners[k][0] + dx, frame.corners[k][1] + dy], s = snapPoint(c, drag.targets, reach, ENDS_ONLY);
+        const off = Math.hypot(s.point[0] - c[0], s.point[1] - c[1]);
+        if (s.snapped && (!best || off < best.off)) best = { off, dx: s.point[0] - c[0], dy: s.point[1] - c[1] };
       }
+      if (best) { dx += best.dx; dy += best.dy; snapped = true; }
       return { kind: 'move', dx, dy, snapped };
     }
     const o = frame.corners[frame.pivot], a0 = Math.atan2(drag.start[1] - o[1], drag.start[0] - o[0]), a1 = Math.atan2(coordinate[1] - o[1], coordinate[0] - o[0]);
@@ -222,7 +226,7 @@ export function createMapView(target, cb = {}) {
     handleDownEvent(e) {
       const touch = e.originalEvent?.pointerType === 'touch', hit = frame && !frame.locked && !mode ? frameHit(e.pixel, touch ? 26 : 14) : null;
       if (!hit) return false;
-      drag = { mode: hit === 'inside' || hit === frame.pivot ? 'move' : 'turn', corner: hit === 'inside' ? null : hit, start: e.coordinate, pixel: e.pixel, moved: false, last: null, targets: snapTargets(frame.fieldId) };
+      drag = { mode: hit === 'inside' || hit === frame.pivot ? 'move' : 'turn', corner: hit === 'inside' ? null : hit, start: e.coordinate, pixel: e.pixel, moved: false, last: null, targets: { vertices: snapTargets(frame.fieldId), segments: [] } };
       return true;
     },
     handleDragEvent(e) {
@@ -297,6 +301,7 @@ export function createMapView(target, cb = {}) {
   function syncGuides(guides) {
     if (guides === guideList && guideSource.get('zone') === zone) return;
     guideList = guides; guideSource.set('zone', zone, true);
+    if (mode) mode.geom = null;
     guideSource.clear();
     for (const g of guides || []) {
       const tf = transformer(g.zone, zone);
@@ -337,9 +342,12 @@ export function createMapView(target, cb = {}) {
   let snapOpts = snapOptions(null);
   /** Which kinds of catching are on (see snapping.js). */
   function setSnap(o) { snapOpts = snapOptions(o); }
-  const catchAt = (coord, reach, from) => snapPoint(coord, mode.geom, reach, snapOpts, from);
+  /** Catch a point of what is being drawn; what can be caught is read again after the layers or guide lines changed. */
+  const catchAt = (e, from) => snapPoint(e.coordinate, (mode.geom ||= snapGeo()), reachFor(isTouch(e) ? 'touch' : 'mouse', map.getView().getResolution()), snapOpts, from);
   let modeTap = 0, mode = null;     // {kind: 'draw', a, targets, onStage, onDone} or {kind: 'pick', onPick, onMiss}
-  const reachOf = (e) => (e.originalEvent?.pointerType === 'touch' ? 22 : 12) * map.getView().getResolution();
+  const isTouch = (e) => e.originalEvent?.pointerType === 'touch';
+  const reachOf = (e) => reachFor(isTouch(e) ? 'touch' : 'mouse', map.getView().getResolution()).usual;      // a tap on a point already drawn
+  const samePlace = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-3;
   function shapeMode(point, snapped, moving) {
     modeSource.clear();
     const pts = mode.pts, area = mode.shape === 'plots';
@@ -357,8 +365,8 @@ export function createMapView(target, cb = {}) {
     const f = new ol.Feature(new ol.geom.Point(point)); f.set('snapped', !!snapped, true); f.set('kind', typeof snapped === 'string' ? snapped : '', true); modeSource.addFeature(f);
   }
   map.on('pointermove', (e) => {
-    if (!mode || mode.kind === 'pick' || mode.kind === 'point' || e.dragging || e.originalEvent?.pointerType === 'touch') return;
-    const s = catchAt(e.coordinate, reachOf(e), mode.kind === 'shape' ? mode.pts.at(-1) || null : mode.a);
+    if (!mode || mode.kind === 'pick' || (mode.kind === 'point' && !mode.snap) || e.dragging || e.originalEvent?.pointerType === 'touch') return;
+    const s = catchAt(e, (mode.kind === 'shape' ? mode.pts.at(-1) : mode.a) || null);
     if (mode.kind === 'shape') shapeMode(s.point, s.kind, true); else drawMode(s.point, s.kind, true);
   });
   // the second tap of a double tap ends a shape; it must not zoom the map as well
@@ -370,7 +378,8 @@ export function createMapView(target, cb = {}) {
       if (mode.shape === 'lines' && pts.length >= 2 && near(pts.at(-1))) { shapeFinish(); return; }
       if (mode.shape === 'plots' && pts.length >= 3 && (near(pts[0]) || near(pts.at(-1)))) { shapeFinish(); return; }
       if (near(pts.at(-1))) return;                 // the same spot twice is one point
-      const s = catchAt(e.coordinate, reach, pts.at(-1) || null);
+      const s = catchAt(e, pts.at(-1) || null);
+      if (mode.shape === 'plots' && pts.length >= 3 && samePlace(s.point, pts[0])) { shapeFinish(); return; }      // caught the first corner from further off
       pts.push(s.point);
       if (mode.shape === 'points') { shapeFinish(); return; }
       shapeMode(null);
@@ -378,13 +387,13 @@ export function createMapView(target, cb = {}) {
       return;
     }
     if (mode.kind === 'point') {
-      const m = mode;
+      const m = mode, at = m.snap ? catchAt(e, null).point : e.coordinate;
       stopMode();
-      m.onPoint?.(e.coordinate.slice());
+      m.onPoint?.(at.slice());
       return;
     }
     if (mode.kind === 'draw') {
-      const s = catchAt(e.coordinate, reachOf(e), mode.a);
+      const s = catchAt(e, mode.a);
       if (!mode.a) { mode.a = s.point; mode.aSnapped = s.snapped; drawMode(null); mode.onStage?.(2, s.snapped, s.kind); return; }
       const m = mode;
       stopMode();
@@ -413,8 +422,8 @@ export function createMapView(target, cb = {}) {
     m.onPick?.([best.a.slice(), best.b.slice()]);
   });
   /** Draw a line with two taps; points snap to corners and line ends. onStage(2, snapped) after the first tap, onDone(a, b) after the second. */
-  function startDraw(o) { stopMode(); cb.onMode?.(); mode = { kind: 'draw', a: null, geom: snapGeo(), ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
-  /** The next tap gives a place on the map: onPoint([x, y]) in the map's zone, as tapped (nothing catches it). */
+  function startDraw(o) { stopMode(); cb.onMode?.(); mode = { kind: 'draw', a: null, geom: null, ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
+  /** The next tap gives a place on the map: onPoint([x, y]) in the map's zone, as tapped, or with `snap` on what it catches. */
   function startPoint(o) { stopMode(); cb.onMode?.(); mode = { kind: 'point', ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
   /** The next tap picks a line: a guide line, or a line or AB line of a field. onPick([a, b]) gets the piece that was tapped. */
   function startPick(o) { stopMode(); cb.onMode?.(); mode = { kind: 'pick', ...o }; map.getTargetElement().style.cursor = 'crosshair'; }
@@ -423,7 +432,7 @@ export function createMapView(target, cb = {}) {
    * A line ends with a second tap on its last point, an area with a tap on its first or last point; shapeFinish() ends either.
    * onChange(points so far), onDone(coords in the map's zone), onCancel() when something else takes the map over.
    */
-  function startShape(o) { stopMode(); cb.onMode?.(); mode = { ...o, kind: 'shape', shape: o.kind, pts: [], geom: snapGeo() }; map.getTargetElement().style.cursor = 'crosshair'; }
+  function startShape(o) { stopMode(); cb.onMode?.(); mode = { ...o, kind: 'shape', shape: o.kind, pts: [], geom: null }; map.getTargetElement().style.cursor = 'crosshair'; }
   /** End the shape being drawn; false when it has too few points yet. */
   function shapeFinish() {
     if (mode?.kind !== 'shape') return false;
@@ -875,6 +884,7 @@ export function createMapView(target, cb = {}) {
    */
   function syncVectors(workspace, shapes, version) {
     ws = workspace; shapesRef = shapes; lastVersion = version;
+    if (mode) mode.geom = null;        // what a point can catch on may have changed
     scaleCache.clear();
     const keep = new Set();
     const groups = ws.groups;

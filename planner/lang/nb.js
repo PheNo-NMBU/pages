@@ -1306,7 +1306,7 @@ addTexts({
   'Side by side: {0} layers': 'Side om side: {0} lag',
   'Catching is on': 'Festing er på',
   'Catching is off': 'Festing er av',
-  'While you draw a guide line, an area, a line or a point, the point jumps to the nearest of these within a finger width, and a small word says what it caught. Of an end, a crossing and a midpoint the nearest wins; these go before an edge, and an edge before a direction.': 'Mens du tegner en hjelpelinje, et område, en linje eller et punkt, hopper punktet til det nærmeste av disse innenfor en fingerbredde, og et lite ord sier hva det festet seg til. Av en ende, et kryss og et midtpunkt vinner det nærmeste; disse går foran en kant, og en kant foran en retning.',
+  'While you draw or measure, the point jumps to the nearest of these, and a small word says what it caught. It reaches further where little is around, and less where corners and lines lie close together. Of an end, a crossing and a midpoint the nearest wins; these go before an edge, unless you are right on the edge, and an edge before a direction.': 'Mens du tegner eller måler, hopper punktet til det nærmeste av disse, og et lite ord sier hva det festet seg til. Det rekker lenger der det er lite rundt, og kortere der hjørner og linjer ligger tett. Av en ende, et kryss og et midtpunkt vinner det nærmeste; disse går foran en kant, hvis du ikke er midt på kanten, og en kant foran en retning.',
   'Snap': 'Fest',
   '{0}: any colour': '{0}: valgfri farge',
   'Point shape': 'Punktform',

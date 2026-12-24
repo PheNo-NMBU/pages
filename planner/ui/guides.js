@@ -61,13 +61,13 @@ export function setupGuides(app) {
     });
   }
 
-  /** Ask the user to tap a place on the map. Resolves with [x, y] in the map's zone, or null when given up. */
-  function pickPoint(text) {
+  /** Ask the user to tap a place on the map; with `snap` it catches like a point being drawn. Resolves with [x, y] in the map's zone, or null when given up. */
+  function pickPoint(text, snap = false) {
     stop();
     return new Promise((resolve) => {
       ending = () => resolve(null);
       showBar(text);
-      mapview.startPoint({ onPoint: (at) => { bar.hidden = true; ending = null; resolve(at); } });
+      mapview.startPoint({ snap, onPoint: (at) => { bar.hidden = true; ending = null; resolve(at); } });
     });
   }
 

@@ -30,13 +30,10 @@ test('parallel and perpendicular lines: left of the direction is positive', () =
   assert.ok(near(G.perpendicularLine(g, 'a').b, [-10, 0]));
 });
 
-test('nearest piece of a line and snapping', () => {
+test('nearest piece of a line', () => {
   const s = G.nearestSegment([[0, 0], [10, 0], [10, 10]], [11, 4]);
   assert.deepEqual([s.a, s.b, s.distance], [[10, 0], [10, 10], 1]);
   assert.equal(G.nearestSegment([[1, 1]], [0, 0]), null);
-  const targets = [0, 0, 10, 0, 10, 10];
-  assert.deepEqual(G.snap([9.5, 0.4], targets, 1), { point: [10, 0], snapped: true });
-  assert.deepEqual(G.snap([5, 5], targets, 1), { point: [5, 5], snapped: false });
 });
 
 test('guide lines in groups: listed together, switched on and off together', async () => {

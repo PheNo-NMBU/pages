@@ -591,7 +591,7 @@ export function setupTrials(app) {
           pivotChoices.map(([k, text]) => h('button', { class: 'chip', role: 'radio', 'data-key': k, 'aria-checked': String(k === 'point' ? Array.isArray(around) : around === k), disabled: off || (k === 'point' && st.rec.zone !== mapview.getZone()),
             onclick: async () => {
               if (k !== 'point') { around = k; draw(); return; }
-              const at = await (app.pickPoint ? app.pickPoint(tx('Tap the point the trial should turn around.')) : null);
+              const at = await (app.pickPoint ? app.pickPoint(tx('Tap the point the trial should turn around.'), true) : null);
               if (at) around = at;
               draw();
             } }, text)))),
