@@ -28,6 +28,8 @@ import { setupExport } from './export.js';
 import * as L from '../layers.js';
 import * as A from '../attrs.js';
 import { setupTable } from './table.js';
+import { setupFeatureEdit } from './featedit.js';
+import * as FE from '../featedit.js';
 import { setupDraw } from './draw.js';
 import { setupBackup } from './backup.js';
 import * as U from '../duplicates.js';
@@ -73,12 +75,32 @@ const wide = () => matchMedia('(min-width: 1000px)').matches;
 
 const mapview = createMapView($('#map'), {
   // one tap selects a shape and its layer; a double tap (or double click) opens it
-  onTap: (hit, ev) => { if (hit && trials.plotTap(hit)) return; if (hit && table.mapPick(hit, !!(ev?.ctrlKey || ev?.metaKey || ev?.shiftKey))) { store.set({ selField: hit.fieldId }); return; } if (hit) selectFeature(hit); else clearSelection(); },
+  // while a table is open, or a layer is open for changes, only that layer's shapes answer (mapview.setScope)
+  onTap: (hit, ev, other) => {
+    if (other) edit.tellScope();
+    if (hit && trials.plotTap(hit)) return;
+    const multi = !!(ev?.ctrlKey || ev?.metaKey || ev?.shiftKey);
+    if (hit && table.mapPick(hit, multi)) { store.set({ selField: hit.fieldId }); return; }
+    if (table.isOpen()) return;       // a tap beside the shapes leaves the ticked rows as they are
+    if (hit) selectFeature(hit, multi); else if (edit.editing()) edit.clear(); else clearSelection();
+  },
   onOpen: (hit) => { if (!trials.plotTap(hit)) featureSheet(hit); },
   // a double click on an ortho, where no shape lies over it: its properties, as a shape opens its own
   onOpenImage: (coord) => { const r = S().images.length ? images.topAt(coord) : null; if (!r) return false; images.action('i-props', r.id); return true; },
-  // a right click on a shape opens the menu of its layer; on empty map, what can be added
-  onMenu: (hit) => { if (!hit) { addSheet(); return; } store.set({ selField: hit.fieldId }); (S().ws.fields[hit.fieldId]?.trial ? trials.trialMenu(hit.fieldId) : fieldMenu(hit.fieldId)); },
+  // a right click on a shape opens the menu of that shape, or of all the selected ones when it is one of them
+  // (the menu of the layer is its last line); on empty map, what can be added
+  onMenu: (hit, at, other) => {
+    if (other) edit.tellScope();
+    if (!hit) { if (edit.editing() || table.isOpen()) return; addSheet(); return; }
+    store.set({ selField: hit.fieldId });
+    menuAt = at && wide() ? at : null;
+    try { edit.menu(hit); } finally { menuAt = null; }
+  },
+  onMode: () => edit.stop(),       // a tool took the map over: the layer open for changes is locked again
+  onShapesMoved: (dx, dy) => edit.shift(dx, dy),
+  // Shift and drag selects in the layer of the table, the layer open for changes, or the layer of the selection
+  onBoxLayer: () => { const s = edit.scope() || edit.selection(); return s ? { fieldId: s.fieldId, n: s.n } : null; },
+  onBox: (o) => { if (!table.mapBox(o)) edit.setRows(o.fieldId, o.layer, o.rows); },
   onGuideTap: (id) => guides.guideSheet(id),
   onNoteTap: (id) => notes.noteSheet(id),
   onMarkTap: (i) => mapTools.markSheet(i),
@@ -201,6 +223,19 @@ function tellMasterLayer(name) {
   readOnlyTold = Date.now();
   toast(`"${name}" belongs to the master: in your own copy it stays as it is. Use "Copy to a season…" in its menu to change a copy of it.`, 'warn');
 }
+/** Something else was started: adding to a layer by hand, and changing a layer's shapes, end when that is other work. */
+function noteAction(act) { draw.noteAction(act); edit.noteAction(act); }
+/** Why the shapes of a layer cannot be changed now ('' when they can), and saying so. */
+const editBlockOf = (fieldId) => { const f = S().ws.fields[fieldId]; return FE.editBlock({ readOnly: readOnly(), trial: !!f?.trial, master: roleNow() === 'copy' && !!backup.masterIds()?.fields.has(fieldId), protectedName: protectedName(fieldId) }); };
+/** The options of a menu as they are offered now: in a read-only view without what changes something. */
+const forNow = (options) => (readOnly() ? FE.lookingOnly(options) : options);
+function tellEditBlock(fieldId) {
+  const b = editBlockOf(fieldId), f = S().ws.fields[fieldId];
+  if (b === 'view') tellReadOnly();
+  else if (b === 'master') tellMasterLayer(f.name);
+  else if (b === 'protected') tellProtected(protectedName(fieldId));
+  else if (b === 'trial') toast('A trial\'s plots come from its design: change them under "Labels and kinds of plot" and "Change the design" in the trial\'s menu.', 'warn');
+}
 function tellProtected(name) {
   if (Date.now() - protectedTold < 1500) return;
   protectedTold = Date.now();
@@ -240,12 +275,13 @@ function travelTo(id, how) {
     undoToast?.remove();       // one message for a run of undos, not a pile
     undoToast = toast(said);
   } finally { travelling = false; }
+  edit.forget();       // the rows may be other shapes now
   paintUndo();
   return true;
 }
 const undo = () => { const b = timeline && TL.backOf(timeline); if (b) travelTo(b.id, 'undo'); else toast('Nothing to undo in this session.'); };
 const redo = () => { const f = timeline && TL.forwardOf(timeline); if (f) travelTo(f.id, 'redo'); else toast('Nothing to redo.'); };
-const KEYS = [['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z, Ctrl+Y', 'Redo'], ['Ctrl+C', 'Copy the selected shape, or the selected layer'], ['Ctrl+V', 'Paste it into the selected layer (a shape) or season (a layer)'], ['Delete', 'Remove the selected shape (asks first)'], ['Escape', 'Give up drawing or a tool; close a sheet'], ['Right click', 'End a measurement or a shape at the last point; a small menu on a row']];
+const KEYS = [['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z, Ctrl+Y', 'Redo'], ['Ctrl+C', 'Copy the selected shapes, or the selected layer'], ['Ctrl+V', 'Paste them into the selected layer (shapes) or season (a layer)'], ['Ctrl+click, Shift+click', 'Add a shape to the selection, or take it out'], ['Shift+drag', 'Select every shape of the layer inside a box'], ['Delete', 'Delete the selected shapes (asks first)'], ['Escape', 'Give up drawing or a tool; select nothing; stop changing a layer; close a sheet'], ['Right click', 'The menu of the selected shapes, or of a row; ends a measurement or a shape at the last point']];
 function timelineSheet() {
   const box = h('div', { class: 'tablewrap', 'data-own-touch': true, id: 'timeline-list' });
   const fill = () => {
@@ -263,14 +299,14 @@ function timelineSheet() {
   foot: [h('button', { class: 'btn', id: 'tl-undo', onclick: () => { undo(); fill(); } }, 'Undo'), h('button', { class: 'btn', id: 'tl-redo', onclick: () => { redo(); fill(); } }, 'Redo')] });
 }
 
-// copy and paste with the keys: a selected shape, or a selected layer
-let selectedHit = null, clip = null;
+// copy and paste with the keys: the selected shapes, or a selected layer
+let clip = null;
 function copySelection() {
-  if (selectedHit && S().ws.fields[selectedHit.fieldId]) {
-    const ft = shapes[selectedHit.fieldId]?.[selectedHit.layer]?.features[selectedHit.index];
-    if (!ft) return;
-    clip = { kind: 'shape', from: selectedHit.fieldId, layer: selectedHit.layer, layerKind: S().ws.fields[selectedHit.fieldId].layers[selectedHit.layer].kind, feature: JSON.parse(JSON.stringify(ft)) };
-    toast('The shape is copied. Select a layer of the same kind (or keep this one) and press Ctrl+V.');
+  const sl = edit.selection();
+  if (sl && S().ws.fields[sl.fieldId]) {
+    const feats = shapes[sl.fieldId]?.[sl.n]?.features || [], n = sl.rows.length;
+    clip = { kind: 'shape', from: sl.fieldId, layer: sl.n, layerKind: sl.kind, features: sl.rows.map((i) => JSON.parse(JSON.stringify(feats[i]))) };
+    toast(`${n === 1 ? 'The shape is' : `${n} shapes are`} copied. Select a layer of the same kind (or keep this one) and press Ctrl+V.`);
   } else if (S().selField && S().ws.fields[S().selField]) {
     clip = { kind: 'layer', from: S().selField };
     toast(`"${S().ws.fields[S().selField].name}" is copied. Select a layer in another season and press Ctrl+V, or press it now for this season.`);
@@ -290,33 +326,28 @@ async function pasteClip() {
   const to = S().selField && ws.fields[S().selField] && !ws.fields[S().selField].trial ? S().selField : clip.from;
   const f = ws.fields[to];
   const n = to === clip.from ? clip.layer : f?.layers.findIndex((l) => l.kind === clip.layerKind);
-  if (!f || n < 0 || !shapes[to]?.[n]) { toast(`"${f?.name || 'That layer'}" has no layer of this kind to paste the shape into.`, 'warn'); return; }
+  if (!f || f.trial || n < 0 || !shapes[to]?.[n]) { toast(`"${f?.name || 'That layer'}" has no layer of this kind to paste the shape into.`, 'warn'); return; }
   const src = ws.fields[clip.from], projected = (c) => Math.abs(c?.[0] ?? 0) > 1000;
-  const shift = to === clip.from && projected(clip.feature.coords?.[0]) ? 1 : 0;      // into the same layer: a metre aside, so it can be seen
+  const shift = to === clip.from && projected(clip.features[0]?.coords?.[0]) ? 1 : 0;      // into the same layer: a metre aside, so it can be seen
   const conv = src && src.epsg !== f.epsg ? transformer(src.epsg, f.epsg) : null;
-  const coords = clip.feature.coords.map((c) => { const p = conv ? conv(c.slice()) : c.slice(); return shift ? [p[0] + shift, p[1] + shift, ...p.slice(2)] : p; });
-  const feats = shapes[to][n].features, clone = { ...JSON.parse(JSON.stringify(clip.feature)), coords };
-  if (updateLayer(to, n, { features: [...feats, clone], columns: f.layers[n].columns })) {
-    selectFeature({ fieldId: to, layer: n, index: feats.length });
-    toast(`Pasted the shape into "${f.name}"${shift ? ', a metre aside' : ''}. Ctrl+Z takes it back.`);
+  const count = clip.features.length;
+  // pasting changes the layer it goes into: that layer is opened for changes first (asks)
+  if (!(await edit.need(to, n, { what: `paste ${count === 1 ? 'a shape' : `${count} shapes`} into it`, yes: 'Allow and paste' }))) return;
+  const feats = shapes[to][n].features;
+  const clones = clip.features.map((ft) => ({ ...JSON.parse(JSON.stringify(ft)), coords: ft.coords.map((c) => { const q = conv ? conv(c.slice()) : c.slice(); return shift ? [q[0] + shift, q[1] + shift, ...q.slice(2)] : q; }) }));
+  if (updateLayer(to, n, { features: [...feats, ...clones], columns: f.layers[n].columns })) {
+    selectField(to, { layer: n, index: feats.length }); edit.setRows(to, n, clones.map((_, i) => feats.length + i));
+    toast(`Pasted ${count === 1 ? 'the shape' : `${count} shapes`} into "${f.name}"${shift ? ', a metre aside' : ''}. Ctrl+Z takes ${count === 1 ? 'it' : 'them'} back.`);
   }
-}
-async function deleteSelected() {
-  if (!selectedHit) return;
-  const { fieldId, layer, index } = selectedHit, f = S().ws.fields[fieldId];
-  if (!f || f.trial) { if (f?.trial) toast('A trial\'s plots are taken out under "Labels and kinds of plot" in its menu.', 'warn'); return; }
-  if (!(await confirmSheet('Remove this shape?', `One shape of "${f.name}" is removed. Ctrl+Z brings it back.`, 'Remove'))) return;
-  const feats = shapes[fieldId]?.[layer]?.features || [];
-  if (updateLayer(fieldId, layer, { features: feats.filter((_, i) => i !== index), columns: f.layers[layer].columns })) { selectedHit = null; clearSelection(); }
 }
 document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.target.closest?.('input, textarea, select, [contenteditable]')) return;      // typing keeps its own undo, copy and paste
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (mod && ((k === 'z' && e.shiftKey) || k === 'y')) { e.preventDefault(); redo(); }
-  else if (mod && k === 'c' && !String(window.getSelection?.() || '')) { if (selectedHit || S().selField) { e.preventDefault(); copySelection(); } }
-  else if (mod && k === 'v') { if (clip && !document.querySelector('.sheet')) { e.preventDefault(); pasteClip(); } }
-  else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedHit && !document.querySelector('.sheet')) { e.preventDefault(); deleteSelected(); }
+  else if (mod && k === 'c' && !String(window.getSelection?.() || '')) { if (edit.selection() || S().selField) { e.preventDefault(); copySelection(); } }
+  else if (mod && k === 'v') { if (clip && !document.querySelector('.sheet:not(.dock)')) { e.preventDefault(); pasteClip(); } }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && edit.selection() && !readOnly() && !document.querySelector('.sheet:not(.dock)')) { e.preventDefault(); edit.remove(); }
 });
 
 // the name changes are written down under (kept on this device only)
@@ -332,14 +363,14 @@ function askNameSoon() {
     el.insertBefore(h('button', { class: 'btn small primary', id: 'ask-name-go', onclick: () => { el.remove(); setupSheet(); } }, 'Add my name'), el.lastChild);
   }, 600);
 }
-function setWs(ws, { style = false, force = false } = {}) {
+function setWs(ws, { style = false, force = false, what = '' } = {}) {
   const hit = force ? '' : M.protectedChange(S().ws, ws);
   if (hit) { tellProtected(hit); return false; }
   const kept = !force && H.contentChanged(S().ws, ws);
   if (kept && S().ready && readOnly()) { tellReadOnly(); return false; }
   if (kept && S().ready && roleNow() === 'copy') { const hit2 = H.touchesMaster(S().ws, ws, backup.masterIds()); if (hit2) { tellMasterLayer(hit2); return false; } }
   if (!force && S().ready) {        // opening a file or a backup is not a change by this person
-    const lines = H.describeChange(S().ws, ws);
+    const found = H.describeChange(S().ws, ws), lines = found.length || !what ? found : [what];
     lastLines = lines;
     if (lines.length) {
       ws = H.addToLog(ws, lines, myName());
@@ -719,7 +750,7 @@ function panelHtml() {
   }
   if (!seasons.length) out += '<div class="pempty">No seasons yet. Add a MiniGIS project, or start a trial.</div>';
   out += seasons.map(groupRows).join('');
-  if (seasons.length && !tipsSeen.has('menu')) out += '<div class="ptip" id="menu-hint" data-sec-start><span>Tap a shape on the map to select it and see what you can do with it. Right click or long press a row for a short menu, ⋯ for all of it.</span><button class="iconbtn" data-act="tip-close" data-id="menu" aria-label="Close this tip" title="Close this tip">✕</button></div>';
+  if (seasons.length && !tipsSeen.has('menu')) out += '<div class="ptip" id="menu-hint" data-sec-start><span>Tap a shape on the map to select it; right click or long press it for what you can do with it. Right click or long press a row for a short menu, ⋯ for all of it.</span><button class="iconbtn" data-act="tip-close" data-id="menu" aria-label="Close this tip" title="Close this tip">✕</button></div>';
   out += `<div class="psec">${sectionTick(permanent, 'permanent', 'the groups not tied to a season')}<h3>Every year</h3><span class="secbtns">${permanent.length ? secBtn('perm-toggle', '', permanent.some((g) => g.visible) ? 'Hide all' : 'Show all', permanent.some((g) => g.visible) ? 'Hide every group here on the map' : 'Show every group here on the map', permanent.some((g) => g.visible) ? ICON.eye : ICON.eyeOff, true, `aria-pressed="${permanent.some((g) => g.visible)}"`) : ''}${openClose(permanent, 'permanent', 'groups')}${permanent.length > 1 ? secBtn('order', 'permanent', 'Order', 'Sort the groups and fix their order', ICON.order) : ''}${secBtn('draw', '', 'Draw', 'Draw an area, a line or a point by hand', ICON.pencil, true, 'id="p-draw"')}${secBtn('new-perm', '', 'New group', 'Make a group for what stays from year to year (not tied to a season): sensors, reference features, boundaries', ICON.folderPlus)}</span></div>`;
   out += typesRow(permanent, 'perm-types', 'permanent', 'every group not tied to a season');
   if (!permanent.length) out += '<div class="pempty">Sensors, reference features and boundaries that stay from year to year. Nothing yet.</div>';
@@ -975,7 +1006,7 @@ async function panelAction(e) {
   if (!t || (e.type === 'click' && t.dataset.act === 'i-opacity')) return;
   const { act, id } = t.dataset, s = S(), ws = s.ws;
   if (act === 'search' || act === 'search-season') return;
-  draw.noteAction(act);
+  noteAction(act);
   if (act === 'p-tab') { store.set({ panelTab: id }); return; }
   if (act === 'p-filters') { store.set({ filtersOpen: !(s.filtersOpen || t.getAttribute('aria-pressed') === 'true') }); if (t.getAttribute('aria-pressed') === 'true') setSearch({ searchScope: 'all', catFilter: new Set() }); return; }
   if (act === 'search-clear') { setSearch({ query: '', searchScope: 'all', catFilter: new Set() }); return; }
@@ -1153,7 +1184,8 @@ function layerClick(fieldId, n) {
  *  nothing stays selected: the shapes flash twice once the view has moved to them. */
 function showField(fieldId, only = null) {
   if (!S().ws.fields[fieldId]) return;
-  selectedHit = null;
+  edit.noteLayer(fieldId, only?.layer ?? null);
+  edit.clear(false);
   mapview.setPicked(null);
   store.set({ selField: fieldId });
   if (!only) mapview.flash(pickedList(fieldId));
@@ -1183,6 +1215,18 @@ function panelContext(e) {
   try { btn.click(); } finally { menuAt = null; }      // the menus ask straight away; anything later gets the full sheet
 }
 
+/** Open a layer for changes to its shapes, or lock it again; a package of several layers asks which one. */
+async function editLayerAsk(fieldId) {
+  const f = S().ws.fields[fieldId], now = edit.editing();
+  if (!f) return;
+  if (now?.fieldId === fieldId) { edit.stop(); return; }
+  const able = f.layers.map((l, i) => ({ l, i })).filter((x) => x.l.kind !== 'labels');
+  if (!able.length) return;
+  let n = able[0].i;
+  if (able.length > 1) { const k = await ask(`Change which layer of "${f.name}"`, able.map((x) => ({ key: String(x.i), label: x.l.name, sub: `${x.l.count} ${KIND_NOUN[x.l.kind]}${x.l.count === 1 ? '' : 's'}` }))); if (!k) return; n = Number(k); }
+  if (await edit.toggle(fieldId, n)) selectField(fieldId, { layer: n, index: -1 });
+}
+
 /** The menu of one layer inside a field package (its plots, its AB lines, ...). */
 async function layerMenu(fieldId, n) {
   const f = S().ws.fields[fieldId], l = f?.layers[n];
@@ -1193,18 +1237,20 @@ async function layerMenu(fieldId, n) {
     { key: 'zoom', label: 'Zoom to', sub: `Selects its ${l.count} ${KIND_NOUN[l.kind]}${l.count === 1 ? '' : 's'} and shows them` },
     { key: 'table', label: 'Table…', sub: 'Its shapes with their labels and columns' },
     { key: 'toggle', label: on ? 'Hide' : 'Show', sub: on ? 'The rest of the package stays as it is' : '' },
+    ...(!editBlockOf(fieldId) && l.kind !== 'labels' ? [{ head: 'Shapes' }, edit.isEditing(fieldId, n) ? { key: 'edit', label: 'Stop changing its shapes', sub: 'Locks the layer again' } : { key: 'edit', label: 'Change its shapes…', sub: 'Move, delete or take shapes to another layer. Asks first; one layer at a time' }] : []),
     { head: 'The whole package' },
     { key: 'field', label: `${f.name}…`, sub: 'Rename, colour, move, copy, export or remove the package with all its layers' },
   ]);
   if (key === 'zoom') { selectField(fieldId, { layer: n }); const list = pickedList(fieldId, { layer: n }); if (list.length) { closeLayerSheet(); mapview.setPicked(list, true); } }
   else if (key === 'table') { closeLayerSheet(); openTable(fieldId, n); }
   else if (key === 'toggle') setWs(M.toggleLayer(S().ws, fieldId, n));
+  else if (key === 'edit') { closeLayerSheet(); edit.toggle(fieldId, n); }
   else if (key === 'field') (f.trial ? trials.trialMenu(fieldId) : fieldMenu(fieldId));
 }
 
 async function groupMenu(id) {
   const g = S().ws.groups.find((x) => x.id === id), i = S().ws.groups.indexOf(g), n = S().ws.groups.length;
-  const key = await ask(g.name, [
+  const key = await ask(g.name, forNow([
     { head: 'View' },
     { key: 'zoom', label: 'Zoom to' },
     ...(g.fields.length ? [{ key: 'showall', label: 'Show every layer', sub: 'Switches each of its layers on, one by one' }, { key: 'hideall', label: 'Hide every layer', sub: 'Switches each layer off; the season itself stays on' }] : []),
@@ -1227,10 +1273,10 @@ async function groupMenu(id) {
     { key: 'protect', label: g.protected ? 'Allow changes again' : 'Lock against changes', sub: g.protected ? 'Its layers can be changed, moved and removed again' : 'For a season that is over: its layers cannot be changed, renamed, moved or removed by accident. Looking, colours and export stay.' },
     { key: 'lock', label: g.locked ? 'Free the order' : 'Fix the order', sub: g.locked ? 'It and its layers can be moved and sorted again' : 'It keeps its place, and its layers keep theirs' },
     { key: 'remove', label: 'Remove…', danger: true },
-  ]);
-  if (key === 'trial') { draw.noteAction('new-trial'); closeLayerSheet(); trials.openBuilder(null, { groupId: id }); return; }
+  ]));
+  if (key === 'trial') { noteAction('new-trial'); closeLayerSheet(); trials.openBuilder(null, { groupId: id }); return; }
   if (key === 'draw') { draw.start(null, { groupId: id }); return; }
-  if (['export', 'copy', 'remove', 'names-in'].includes(key)) draw.noteAction(key);
+  if (['export', 'copy', 'remove', 'names-in'].includes(key)) noteAction(key);
   if (key === 'export') { closeLayerSheet(); exporter.open(id); return; }
   if (key === 'copy') { await copyFieldsAsk([...g.fields], `Copy the fields of "${g.name}" to`, g); return; }
   if (key === 'clearstyle') { setWs(L.clearLayerStyles(S().ws, id), { style: true }); return; }
@@ -1254,6 +1300,7 @@ async function groupMenu(id) {
     if (g.protected) { tellProtected(g.name); return; }
     const text = g.fields.length ? `"${g.name}" and its ${g.fields.length} field${g.fields.length === 1 ? '' : 's'} are removed from this app. Files on your disk are not touched.` : `"${g.name}" is removed.`;
     if (!(await confirmSheet('Remove this season?', text, 'Remove'))) return;
+    if (readOnly()) { tellReadOnly(); return; }      // before the kept shapes go, not after
     const [ws, removed] = M.removeGroup(S().ws, id);
     for (const f of removed) { delete shapes[f]; await dbDelete('fields', f); }
     setWs(ws);
@@ -1435,18 +1482,29 @@ async function applyNamesCsv(text, fileName = 'the file') {
 // ---- the table of a layer, and what one layer draws differently from its group ---------------------------------
 
 /** Store changed shapes or columns of one layer of a field that came from a file, and draw them again. */
-function updateLayer(fieldId, n, { features, columns }) {
-  const f = S().ws.fields[fieldId];
-  if (!f || f.trial || !shapes[fieldId]?.[n]) return false;
-  if (readOnly()) { tellReadOnly(); return false; }
-  if (roleNow() === 'copy' && backup.masterIds()?.fields.has(fieldId)) { tellMasterLayer(f.name); return false; }
-  if (protectedName(fieldId)) { tellProtected(protectedName(fieldId)); return false; }
-  shapes[fieldId] = shapes[fieldId].map((x, i) => (i === n ? { ...x, features } : x));
-  dbPut('fields', { id: fieldId, layers: shapes[fieldId] }).catch(() => toast('The change could not be kept in this browser.', 'bad'));
-  const layers = f.layers.map((l, i) => (i === n ? { ...l, columns: columns || l.columns, count: features.length } : l));
-  mapview.dropField(fieldId);
+function updateLayer(fieldId, n, { features, columns }, what = '') { return changeLayers([{ fieldId, n, features, columns }], what); }
+/**
+ * Change the shapes of one or more layers as one step for Undo. Nothing is changed unless every one of them may be.
+ * @param {{fieldId: string, n: number, features: object[], columns?: string[]}[]} list
+ * @param {string} what how the history calls it @param {(ws: object) => object} also what else changes in the workspace with it
+ */
+function changeLayers(list, what = '', also = (ws) => ws) {
+  for (const x of list) {
+    const f = S().ws.fields[x.fieldId];
+    if (!f || f.trial || !shapes[x.fieldId]?.[x.n]) return false;
+    if (editBlockOf(x.fieldId)) { tellEditBlock(x.fieldId); return false; }
+  }
+  let ws = S().ws;
+  for (const { fieldId, n, features, columns } of list) {
+    const f = ws.fields[fieldId];
+    shapes[fieldId] = shapes[fieldId].map((x, i) => (i === n ? { ...x, features } : x));
+    dbPut('fields', { id: fieldId, layers: shapes[fieldId] }).catch(() => toast('The change could not be kept in this browser.', 'bad'));
+    ws = { ...ws, fields: { ...ws.fields, [fieldId]: { ...f, layers: f.layers.map((l, i) => (i === n ? { ...l, columns: columns || l.columns, count: features.length } : l)) } } };
+    mapview.dropField(fieldId);
+  }
   store.set({ shapesVersion: S().shapesVersion + 1 });
-  setWs({ ...S().ws, fields: { ...S().ws.fields, [fieldId]: { ...S().ws.fields[fieldId], layers } } }, { style: true });
+  // a change of values or places alone does not show in the workspace: it is named here, so it is in the history and can be undone
+  setWs(also(ws), { style: true, what: what || `Changed ${list.map((x) => `"${ws.fields[x.fieldId].name}"`).join(' and ')}` });
   contentChange();       // shapes and values live outside the workspace: their change is said here
   return true;
 }
@@ -1553,37 +1611,40 @@ async function layerColourSheet(fieldId, anchor = null) {
 }
 
 /**
- * Move or copy shapes (lines or points, never plots) to another layer of the same kind in the same group, or to a new layer there.
+ * Move or copy shapes to another layer of the same kind in the same group, or to a new layer there.
  * @returns {Promise<boolean>} true when it was done
  */
 async function moveShapes(fieldId, n, rows, copy = false) {
   const ws = S().ws, f = ws.fields[fieldId], l = f?.layers[n], g = M.groupOfField(ws, fieldId);
   if (!f || !l || !g || f.trial || !rows.length) return false;
   if (g.protected) { tellProtected(g.name); return false; }
-  if (l.kind === 'plots') { toast('Plots stay with their field: only lines and points go to another layer.', 'warn'); return false; }
-  const kinds = l.kind === 'points' ? ['points'] : ['lines', 'ab'], targets = [];
-  for (const id of g.fields) { const o = ws.fields[id]; if (!o || o.trial || o.epsg !== f.epsg) continue; o.layers.forEach((ol2, i) => { if (kinds.includes(ol2.kind) && !(id === fieldId && i === n)) targets.push({ key: `${id}|${i}`, label: o.layers.length > 1 ? `${o.name}: ${ol2.name}` : o.name, sub: `${ol2.count} ${KIND_NOUN[ol2.kind]}${ol2.count === 1 ? '' : 's'}` }); }); }
-  const what = `${rows.length} ${KIND_NOUN[l.kind]}${rows.length === 1 ? '' : 's'}`;
+  if (readOnly()) { tellReadOnly(); return false; }
+  if (!copy && editBlockOf(fieldId)) { tellEditBlock(fieldId); return false; }
+  const kinds = l.kind === 'points' ? ['points'] : l.kind === 'plots' ? ['plots'] : ['lines', 'ab'], targets = [];
+  for (const id of g.fields) { const o = ws.fields[id]; if (!o || o.trial || o.epsg !== f.epsg || editBlockOf(id)) continue;       // a locked layer takes no shapes
+    o.layers.forEach((ol2, i) => { if (kinds.includes(ol2.kind) && !(id === fieldId && i === n)) targets.push({ key: `${id}|${i}`, label: o.layers.length > 1 ? `${o.name}: ${ol2.name}` : o.name, sub: `${ol2.count} ${KIND_NOUN[ol2.kind]}${ol2.count === 1 ? '' : 's'}` }); }); }
+  const what = FE.countText(rows.length, l.kind);
   const key = await ask(`${copy ? 'Copy' : 'Move'} ${what} to a layer of "${g.name}"`, [{ key: '+new', label: 'A new layer…', sub: `In "${g.name}"` }, ...targets]);
   if (!key) return false;
   const from = shapes[fieldId][n].features;
+  // the shapes leave their layer and come into the other in one step, or nothing happens
+  const outline = (ws2) => (copy ? ws2 : { ...ws2, outline: FE.outlineAfterRemove(ws2.outline, fieldId, n, rows) });
   if (key === '+new') {
     const name = await nameSheet('Name of the new layer', '', 'Create');
     if (!name) return false;
     const out = A.moveRows(from, [], rows, copy), cols = A.columnsOf(l.columns, out.to);
     const item = M.fieldFromLayers(M.freeFieldName(S().ws, g.id, name), { epsg: f.epsg, layers: [{ name, kind: l.kind, columns: cols, features: out.to }] }, 'made here');
     if (f.category) item.field.category = f.category;
-    if (!copy) updateLayer(fieldId, n, { features: out.from });
+    if (!copy && editBlockOf(fieldId)) { tellEditBlock(fieldId); return false; }
+    await dbPut('fields', { id: item.field.id, layers: item.shapes });       // kept before anything leaves the old layer
     shapes[item.field.id] = item.shapes;
-    await dbPut('fields', { id: item.field.id, layers: item.shapes });
-    store.set({ shapesVersion: S().shapesVersion + 1 });
-    setWs(M.addFields(S().ws, g.id, [item.field]), { style: true });
+    if (!changeLayers(copy ? [] : [{ fieldId, n, features: out.from }], '', (ws2) => M.addFields(outline(ws2), g.id, [item.field]))) { delete shapes[item.field.id]; await dbDelete('fields', item.field.id); return false; }
     toast(`${copy ? 'Copied' : 'Moved'} ${what} to the new layer "${item.field.name}".`);
     return true;
   }
   const [toId, toN] = key.split('|'), ti = Number(toN), out = A.moveRows(from, shapes[toId][ti].features, rows, copy);
-  if (!copy) updateLayer(fieldId, n, { features: out.from });
-  updateLayer(toId, ti, { features: out.to, columns: A.columnsOf(S().ws.fields[toId].layers[ti].columns, out.to) });
+  const into = { fieldId: toId, n: ti, features: out.to, columns: A.columnsOf(S().ws.fields[toId].layers[ti].columns, out.to) };
+  if (!changeLayers(copy ? [into] : [{ fieldId, n, features: out.from }, into], '', outline)) return false;
   toast(`${copy ? 'Copied' : 'Moved'} ${what} to "${S().ws.fields[toId].name}".`);
   return true;
 }
@@ -1620,6 +1681,7 @@ async function bulkSheet(ids) {
     untick(ids);
     toast(`Moved ${n} to "${target.name}"${rename ? ` and renamed ${hints.length}` : ''}.`);
   } else if (key === 'remove') {
+    if (readOnly()) { tellReadOnly(); return; }
     const trialsIn = ids.filter((id) => ws.fields[id]?.trial).length;
     if (!(await confirmSheet(`Remove ${n}?`, `They leave this app; files on your disk are not touched.${trialsIn ? ` ${trialsIn} trial${trialsIn === 1 ? ' goes' : 's go'} to the bin and can be brought back.` : ''}`, 'Remove'))) return;
     let next = S().ws;
@@ -1785,7 +1847,7 @@ async function copyFieldsAsk(ids, title, fromGroup) {
 async function fieldMenu(id) {
   const f = S().ws.fields[id], g = M.groupOfField(S().ws, id);
   const others = S().ws.groups.filter((x) => x.id !== g.id);
-  const key = await ask(f.name, [
+  const key = await ask(f.name, forNow([
     { head: 'View' },
     { key: 'zoom', label: 'Zoom to' },
     { key: 'table', label: 'Table…', sub: 'Every shape with its label and columns; type in the cells, add columns, find a shape on the map' },
@@ -1796,7 +1858,8 @@ async function fieldMenu(id) {
     { key: 'category', label: 'Category…', sub: `Now ${L.categoryOf(S().ws, f).name}` },
     { key: 'rename', label: 'Rename…' },
     { head: 'Shapes' },
-    ...(f.layers.some((l) => ['plots', 'lines', 'points'].includes(l.kind)) ? [{ key: 'draw', label: 'Add shapes by hand…', sub: 'Draw more of what this layer holds; they are added to it until you press Done' }] : []),
+    ...(editBlockOf(id) === 'view' ? [] : [edit.editing()?.fieldId === id ? { key: 'edit', label: 'Stop changing its shapes', sub: 'Locks the layer again' } : { key: 'edit', label: 'Change its shapes…', sub: 'Move, delete or take shapes to another layer. Asks first; one layer at a time' }]),
+    ...(readOnly() ? [] : f.layers.some((l) => ['plots', 'lines', 'points'].includes(l.kind)) ? [{ key: 'draw', label: 'Add shapes by hand…', sub: 'Draw more of what this layer holds; they are added to it until you press Done' }] : []),
     ...(straysOf(id).length ? [{ key: 'strays', label: 'Misplaced shapes…', sub: straysOf(id).map((x) => Y.straysText(x.found, x.total)).join(' ') }] : []),
     { key: 'zone', label: 'Zone around it…', sub: 'A zone of a set width around all its shapes, and what else comes into it' },
     { head: 'Place in the list' },
@@ -1806,14 +1869,15 @@ async function fieldMenu(id) {
     { key: 'export', label: 'Export…', sub: 'GeoJSON, KML, Shapefile, or a package for a tractor or seeder' },
     { head: 'Keep safe' },
     { key: 'protect', label: f.protected ? 'Allow changes again' : 'Lock against changes', sub: f.protected ? 'It can be changed, moved and removed again' : 'Its shapes, name and place cannot be changed, moved or removed by accident. Looking, colours and export stay.' },
-    { key: 'remove', label: 'Remove…', danger: true }]);
+    { key: 'remove', label: 'Remove…', danger: true }]));
   if (key === 'history') { historySheet([f.name], `History of "${f.name}"`); return; }
   if (key === 'protect') { if (setWs(M.protectField(S().ws, id)) !== false) toast(f.protected ? `"${f.name}" can be changed again.` : `"${f.name}" is locked against changes.`); return; }
   if (key === 'copy') { await copyFieldsAsk([id], `Copy "${f.name}" to`, g); return; }
   if (key === 'zone') { closeLayerSheet(); zoneAroundField(id); return; }
   if (key && (g.protected || f.protected) && !['zoom', 'export', 'table', 'colour', 'copy', 'details', 'category', 'strays', 'history', 'protect'].includes(key)) { tellProtected(f.protected ? f.name : g.name); return; }
   if (key === 'draw') { draw.editLayer(id); return; }
-  if (key && !['zoom', 'colour', 'details', 'category', 'rename', 'up', 'down'].includes(key) && !(key === 'table' && draw.editing()?.fieldId === id)) draw.noteAction(key === 'table' ? 'table-other' : key);
+  if (key === 'edit') { closeLayerSheet(); editLayerAsk(id); return; }
+  if (key && !['zoom', 'colour', 'details', 'category', 'rename', 'up', 'down'].includes(key) && !(key === 'table' && draw.editing()?.fieldId === id)) noteAction(key === 'table' ? 'table-other' : key);
   if (key === 'table') { closeLayerSheet(); openTable(id); return; }
   if (key === 'colour') { layerColourSheet(id); return; }
   if (key === 'up' || key === 'down') { setWs(M.stepField(S().ws, id, key === 'up' ? -1 : 1), { style: true }); return; }
@@ -1833,6 +1897,7 @@ async function fieldMenu(id) {
     ].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, String(v))))))] });
   } else if (key === 'remove') {
     if (!(await confirmSheet('Remove this field?', `"${f.name}" is removed from this app. The file it came from is not touched.`, 'Remove'))) return;
+    if (readOnly()) { tellReadOnly(); return; }      // before the kept shapes go, not after
     delete shapes[id]; await dbDelete('fields', id);
     setWs(M.removeField(S().ws, id));
   }
@@ -1847,6 +1912,7 @@ function showWith(ws, fieldId) {
 
 let dupSeasons = null;      // the seasons the doubles are looked for in: null = all
 async function removeLayers(list) {
+  if (readOnly()) { tellReadOnly(); return false; }
   const shut = list.find((x) => protectedName(x.id));
   if (shut) { tellProtected(protectedName(shut.id)); return false; }
   for (const x of list) { delete shapes[x.id]; await dbDelete('fields', x.id); }
@@ -2184,10 +2250,10 @@ function scrollToSelected() {
 function selectField(fieldId, only = null) {
   const own = M.groupOfField(S().ws, fieldId), f = S().ws.fields[fieldId];
   if (!f) return;
-  selectedHit = null;
+  if (only?.index == null) edit.clear(false);       // the whole layer is shown: no single shapes are selected
   store.set({ selField: fieldId, expanded: new Set([...S().expanded, ...(own ? [own.id] : [])]) });
   const list = pickedList(fieldId, only);
-  mapview.setPicked(list.length ? list : null);
+  if (only?.index == null) mapview.setPicked(list.length ? list : null);
   setTimeout(scrollToSelected, 30);
 }
 /** The shapes of a field to mark on the map: all, one layer ({layer}) or one shape ({layer, index}). */
@@ -2200,9 +2266,10 @@ function pickedList(fieldId, only = null) {
   });
   return list;
 }
-const selectFeature = (hit) => { selectField(hit.fieldId, hit); selectedHit = { fieldId: hit.fieldId, layer: hit.layer, index: hit.index }; };
+/** A shape tapped on the map: it is the selection (with `multi`, it joins or leaves the selection of its layer), and its layer is marked in the list. */
+const selectFeature = (hit, multi = false) => { selectField(hit.fieldId, hit); edit.tap(hit, multi); };
 function clearSelection() {
-  selectedHit = null;
+  edit.clear(false);
   if (S().selField) store.set({ selField: null });
   if (!document.querySelector('#at-wrap')) mapview.setPicked(null);
 }
@@ -2214,7 +2281,9 @@ function featureSheet(hit) {
   selectFeature(hit);
   const feat = shapes[hit.fieldId]?.[hit.layer]?.features[hit.index], layer = f.layers[hit.layer], g = M.groupOfField(S().ws, hit.fieldId);
   if (!feat) return;
-  const editable = !f.trial, n = hit.layer, where = () => shapes[hit.fieldId]?.[n]?.features || [];
+  // nothing that changes the shape is offered in a read-only view; elsewhere a change first asks to open the layer for changes
+  const editable = !f.trial && editBlockOf(hit.fieldId) !== 'view', n = hit.layer, where = () => shapes[hit.fieldId]?.[n]?.features || [];
+  const allow = async (what) => !!(await edit.need(hit.fieldId, n, { what }));
   mapview.setPicked([{ kind: layer.kind, coords: feat.coords, epsg: f.epsg }]);
   // what it measures, in the map's zone
   const tf = transformer(f.epsg, S().ws.zone || f.epsg), pts = tf ? feat.coords.map((p) => tf(p.slice())) : [];
@@ -2232,8 +2301,8 @@ function featureSheet(hit) {
     const fixed = [['Field', f.name], ['Season', g?.name || ''], ['Layer', layer.name]].map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v)));
     const cell = (col, name) => {
       const td = h('td', { class: editable ? 'fs-edit' : '', 'data-col': col, title: editable ? 'Click to change' : '' }, A.cellText(ft, col) || (editable ? h('span', { class: 'muted' }, 'No value') : ''));
-      if (editable) td.onclick = () => {
-        if (td.querySelector('input')) return;
+      if (editable) td.onclick = async () => {
+        if (td.querySelector('input') || !(await allow('change a value')) || td.querySelector('input') || !td.isConnected) return;
         const old = A.cellText(where()[hit.index], col), input = h('input', { class: 'at-input', type: 'text', value: old, 'aria-label': name });
         let done = false;
         const end = (keep) => { if (done) return; done = true; if (keep && input.value !== old) updateLayer(hit.fieldId, n, { features: A.setCells(where(), [hit.index], col, input.value) }); drawTable(); };
@@ -2247,19 +2316,21 @@ function featureSheet(hit) {
   };
   drawTable();
   const close = () => topSheet()?.close();
-  const movable = editable && layer.kind !== 'plots';
+  const movable = editable && layer.kind !== 'labels';
   const tool = (id, label, fn) => h('button', { class: 'btn small', id, onclick: fn }, label);
   const tools = [
     tool('feature-table-open', 'Table…', () => { close(); closeLayerSheet(); openTable(hit.fieldId, n, { row: hit.index }); }),
     editable ? tool('feature-colour', 'Colour…', async (e) => {
+      const anchor = e?.currentTarget || $('#feature-colour');
+      if (!(await allow('give the shape a colour'))) return;
       const cur = where()[hit.index]?.color || '';
-      const key = await pickColour({ anchor: e?.currentTarget || $('#feature-colour'), title: 'Colour of this shape', colours: L.LAYER_COLOURS, value: cur || '-', none: 'The colour of its layer' });
+      const key = await pickColour({ anchor, title: 'Colour of this shape', colours: L.LAYER_COLOURS, value: cur || '-', none: 'The colour of its layer' });
       if (!key) return;
       updateLayer(hit.fieldId, n, { features: where().map((x, i) => { if (i !== hit.index) return x; const { color: _, ...rest } = x; return key === '-' ? rest : { ...rest, color: key }; }) });
     }) : null,
     editable ? tool('feature-more', 'Add more here…', () => { close(); draw.editLayer(hit.fieldId, n); }) : null,
-    movable ? tool('feature-move', 'Move to a layer…', async () => { if (await moveShapes(hit.fieldId, n, [hit.index], false)) { mapview.setPicked(null); close(); } }) : null,
-    movable ? tool('feature-copy', 'Copy to a layer…', async () => { if (await moveShapes(hit.fieldId, n, [hit.index], true)) close(); }) : null,
+    movable ? tool('feature-move', 'Move to a layer…', async () => { if (!(await allow('move the shape to another layer'))) return; if (await moveShapes(hit.fieldId, n, [hit.index], false)) { edit.clear(); close(); } }) : null,
+    movable ? tool('feature-copy', 'Copy to a layer…', async () => { if (await moveShapes(hit.fieldId, n, [hit.index], true)) { edit.clear(); close(); } }) : null,
     movable ? tool('feature-alike', 'All alike…', async () => {
       const cols = A.columnsOf(S().ws.fields[hit.fieldId].layers[n].columns, where());
       if (!cols.length) { toast('This layer has no columns yet. Make one in the table and give the shapes a value.'); return; }
@@ -2268,7 +2339,8 @@ function featureSheet(hit) {
       const want = A.cellText(where()[hit.index], col), rows = where().map((x, i) => (A.cellText(x, col) === want ? i : -1)).filter((i) => i >= 0);
       const how = await ask(`${rows.length} shape${rows.length === 1 ? '' : 's'} with ${col} = ${want || '(no value)'}`, [{ key: 'move', label: 'Move them to a layer…' }, { key: 'copy', label: 'Copy them to a layer…' }, { key: 'colour', label: 'Colour the layer by this column' }]);
       if (how === 'colour') { setLayerStyle(hit.fieldId, { colorBy: `attr:${col}` }); return; }
-      if (how && await moveShapes(hit.fieldId, n, rows, how === 'copy')) { mapview.setPicked(null); close(); }
+      if (how === 'move' && !(await allow(`move ${FE.countText(rows.length, layer.kind)} to another layer`))) return;
+      if (how && await moveShapes(hit.fieldId, n, rows, how === 'copy')) { edit.clear(); close(); }
     }) : null,
     tool('feature-zone', 'Zone around it…', async () => {
       const k = await ask('Zone around what?', [{ key: 'one', label: 'This shape' }, { key: 'layer', label: `All of "${f.name}"`, sub: 'One zone around all its shapes together' }]);
@@ -2278,19 +2350,15 @@ function featureSheet(hit) {
       if (k === 'one') { const zc = toZone(hit.fieldId, where()[hit.index].coords); if (zc) mapTools.buffer([{ kind: kindNow, coords: zc }], `"${feat.label || layer.name}"`, hit.fieldId); }
       else zoneAroundField(hit.fieldId);
     }),
-    editable && ['plots', 'lines'].includes(layer.kind) ? tool('feature-offset', 'Offset copy…', () => { close(); shapeTools.offsetSheet(hit.fieldId, n, hit.index); }) : null,
-    editable && ['plots', 'lines'].includes(layer.kind) ? tool('feature-split', layer.kind === 'plots' ? 'Cut with a line…' : 'Cut the line…', () => { close(); shapeTools.split(hit.fieldId, n, hit.index); }) : null,
-    editable && ['plots', 'lines'].includes(layer.kind) ? tool('feature-merge', 'Join with a neighbour…', () => { close(); shapeTools.merge(hit.fieldId, n, hit.index); }) : null,
-    movable || (editable && f.source === DRAWN_SOURCE) ? tool('feature-remove', 'Delete…', async () => {
-      if (!(await confirmSheet('Delete this shape?', 'It leaves its layer in this app. The file it came from is not touched.', 'Delete'))) return;
-      updateLayer(hit.fieldId, n, { features: where().filter((_, i) => i !== hit.index) });
-      mapview.setPicked(null); close();
-    }) : null,
+    editable && ['plots', 'lines'].includes(layer.kind) ? tool('feature-offset', 'Offset copy…', async () => { if (!(await allow('add offset copies of the shape'))) return; close(); shapeTools.offsetSheet(hit.fieldId, n, hit.index); }) : null,
+    editable && ['plots', 'lines'].includes(layer.kind) ? tool('feature-split', layer.kind === 'plots' ? 'Cut with a line…' : 'Cut the line…', async () => { if (!(await allow('cut the shape'))) return; close(); shapeTools.split(hit.fieldId, n, hit.index); }) : null,
+    editable && ['plots', 'lines'].includes(layer.kind) ? tool('feature-merge', 'Join with a neighbour…', async () => { if (!(await allow('join the shape with a neighbour'))) return; close(); shapeTools.merge(hit.fieldId, n, hit.index); }) : null,
+    movable ? tool('feature-remove', 'Delete…', async () => { edit.setRows(hit.fieldId, n, [hit.index]); if (await edit.remove()) close(); }) : null,
   ].filter(Boolean);
   openSheet({ title: feat.label || `${layer.name} ${hit.index + 1}`, body: [tableEl,
     measure ? h('p', { class: 'muted', id: 'feature-measure' }, measure) : null,
     h('div', { class: 'fs-tools', id: 'feature-tools' }, tools),
-    !f.trial && layer.kind === 'plots' ? (() => {
+    editable && layer.kind === 'plots' ? (() => {
       const o = S().ws.outline, is = o && o.fieldId === hit.fieldId && o.layer === hit.layer && o.index === hit.index;
       return h('div', { class: 'row' }, h('button', { class: 'btn', id: 'feature-outline', onclick: () => {
         topSheet()?.close();
@@ -2299,12 +2367,12 @@ function featureSheet(hit) {
       } }, is ? 'Stop using as the field outline' : 'Use as the field outline'),
         h('button', { class: 'btn', id: 'feature-farm', onclick: () => { topSheet()?.close(); farmBoundaryFrom(hit.fieldId, n, hit.index); } }, 'Use as a farm boundary…'));
     })() : null,
-    f.trial ? h('div', { class: 'row' }, h('button', { class: 'btn', id: 'feature-position', onclick: () => { topSheet()?.close(); trials.positionSheet(hit.fieldId); } }, 'Position of the trial…'))
-      : h('p', { class: 'muted' }, layer.kind === 'plots' ? 'Click a value to change it. Plots stay with their field; lines and points can go to another layer of the same group.' : 'Click a value to change it. Moving and copying stay inside the group, so nothing leaves its season by accident.')].filter(Boolean) });
+    f.trial && !readOnly() ? h('div', { class: 'row' }, h('button', { class: 'btn', id: 'feature-position', onclick: () => { topSheet()?.close(); trials.positionSheet(hit.fieldId); } }, 'Position of the trial…'))
+      : h('p', { class: 'muted', id: 'feature-note' }, !editable ? 'You are viewing the master: it is read only.' : 'Click a value to change it. A change first asks to open the layer for changes. Moving and copying stay inside the group, so nothing leaves its season by accident.')].filter(Boolean) });
 }
 
 function addSheet() {
-  const act = (fn) => () => { sheet.close(); draw.noteAction('import'); fn(); };
+  const act = (fn) => () => { sheet.close(); noteAction('import'); fn(); };
   const sheet = openSheet({ title: 'Add to the map', body: h('div', {},
     h('div', { class: 'choicehead' }, 'Make new'),
     h('button', { class: 'choice', id: 'add-trial', onclick: act(() => trials.openBuilder()) }, h('span', {}, h('div', {}, 'New trial…'), h('div', { class: 'sub' }, 'Design a plot or spray trial and place it on the map'))),
@@ -2812,7 +2880,7 @@ $('#panel').addEventListener('contextmenu', panelContext);
 $('#panel').addEventListener('input', panelInput);
 $('#btn-add').addEventListener('click', addSheet);
 $('#btn-add2').addEventListener('click', addSheet);
-$('#btn-newtrial').addEventListener('click', () => { draw.noteAction('new-trial'); trials.openBuilder(); });
+$('#btn-newtrial').addEventListener('click', () => { noteAction('new-trial'); trials.openBuilder(); });
 if (TEST_PAGE) $('#test-tag').hidden = false;
 // on a phone, Help and Settings sit behind one button
 $('#btn-more').addEventListener('click', async () => {
@@ -2963,7 +3031,10 @@ async function takeHandedOver() {
 const guides = setupGuides({ S, setWs, mapview, toast, ask, confirmSheet, nameSheet, closeLayerSheet, snapSheet });
 mapview.setSnap(loadPref('snap', null));
 const draw = setupDraw({ S, setWs, store, mapview, toast, ask, shapes: () => shapes, updateLayer, addDrawnField, closeLayerSheet, snapSheet });
-const table = setupTable({ S, toast, ask, nameSheet, confirmSheet, shapes: () => shapes, mapview, updateLayer, setLayerStyle, moveShapes });
+const table = setupTable({ S, toast, ask, nameSheet, confirmSheet, shapes: () => shapes, mapview, updateLayer, setLayerStyle, moveShapes, edit: () => edit, blockOf: editBlockOf });
+const edit = setupFeatureEdit({ S, store, toast, ask, confirmSheet, mapview, shapes: () => shapes, updateLayer, changeLayers, moveShapes, undo, blockOf: editBlockOf, tellBlock: tellEditBlock,
+  table: () => table, openTable: (fieldId, n, start) => { closeLayerSheet(); openTable(fieldId, n, start); }, featureSheet: (hit) => featureSheet(hit), stopDrawing: () => draw.stop(),
+  layerMenu: (fieldId) => (S().ws.fields[fieldId]?.trial ? trials.trialMenu(fieldId) : fieldMenu(fieldId)) });
 const exporter = setupExport({ S, toast, farmsSheet: () => farmsSheet(), shapes: () => shapes, background: () => S().backgrounds.find((b) => b.id === S().ws.background) || null });   // open(null, {fields, name}) exports fields of several seasons as one set
 const images = setupImages({ S, store, setWs, mapview, toast, ask, confirmSheet, supportedEpsg, closeLayerSheet, fmtInt, fmtBytes, sw, shiftImage: (id) => mapTools.shiftImage(id), unshiftImage: (id) => mapTools.unshiftImage(id) });
 // which orthomosaic is under the pointer: its date, place and drone from the name, and the field there
@@ -3007,9 +3078,11 @@ const backup = setupBackup({ replaceFields, askPassword: passwordSheet, onSaved:
 roleNow = () => backup.role();
 onSharedChange = () => backup.changed();
 { let shownImages = null; store.subscribe(() => { const im = S().images; if (S().ready && shownImages && im !== shownImages && im.length !== shownImages.length) backup.changed(true); shownImages = im; }); }
-const trials = setupTrials({ beforeStake: () => window.planner?.here?.stop(), protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text, opts) => guides.pickLine(text, opts), pickPoint: (text) => guides.pickPoint(text) });
+const trials = setupTrials({ forNow, beforeStake: () => window.planner?.here?.stop(), protectedName, tellProtected, openTiles: async (id) => { const t = images.tiles.get(id); if (!t) throw new Error('The picture is not open: choose its file in the list of images first.'); if (t.preview) throw new Error('Only a light preview of this picture is on this device. Choose its full file in the list of images first.'); return t; }, exportPage: (groupId, start) => exporter.open(groupId, start),  S, store, setWs, shapes: () => shapes, mapview, toast, ask, confirmSheet, nameSheet, addFieldsToGroup, copyFieldsAsk, moveFieldAsk, pickCategory, closeLayerSheet, dbGet, dbPut, pickLine: (text, opts) => guides.pickLine(text, opts), pickPoint: (text) => guides.pickPoint(text) });
 store.subscribe(render);
-const inspector = setupInspector({ S, store, trials, openTable, styleSheet, fieldMenu, zoomToField, groupOf: (id) => M.groupOfField(S().ws, id), clearSelection });
+const inspector = setupInspector({ S, store, trials, openTable, styleSheet, fieldMenu, zoomToField, groupOf: (id) => M.groupOfField(S().ws, id), clearSelection,
+  selectionText: (id) => { const s = edit.selection(); return s && s.fieldId === id ? `${FE.countText(s.rows.length, s.kind)} selected` : ''; }, selectionMenu: () => edit.menuSelected(), readOnly });
+edit.onChange(inspector.paint);
 store.subscribe(inspector.paint);
 // what was just added is in sight: new orthomosaics switch the panel to Images, new layers to Layers
 { let seen = null; store.subscribe(() => { const s = S(); if (!s.ready) return; const now = { images: s.images.length, fields: Object.keys(s.ws.fields).length };
@@ -3028,7 +3101,7 @@ const satPrefNow = () => withTeamKey(loadPref('satellite', EMPTY_SATELLITE), tea
 let satAreasPaint = null;      // redraws the list of kept areas while Settings shows it
 const kept = setupSatKeep({ satPref: satPrefNow, fetchPasses, onChange: () => { if (document.getElementById('sat-areas')) satAreasPaint?.(); timebar?.refresh(); } });
 const timebar = setupTimebar({ S, store, mapview, satPref: satPrefNow, fetchPasses, kept });
-window.planner = { kept, toast, setupSheet, farmBoundaryFrom, here, timebar, farmsSheet, undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
+window.planner = { edit, kept, toast, setupSheet, farmBoundaryFrom, here, timebar, farmsSheet, undo, redo, timeline: () => timeline, timelineSheet, help, store, setWs, M, mapview, shapes: () => shapes, version: APP_VERSION, importLayerFiles, addImageFiles: (files) => images.addFiles([...files]), images, trials, guides, copyFields, exporter, importTractorFiles, applyNamesCsv, table, openTable, updateLayer, featureSheet, selectFeature, selectField, draw, backup, snapSheet, tools: mapTools, notes, printer, duplicatesSheet, straysSheet, straysOf };
 start();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

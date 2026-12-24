@@ -66,6 +66,14 @@ def filters(page, P):
         page.wait_for_selector(f'{P} #p-filters')
 
 
+def allow(page):
+    """A change to a layer's shapes or values first asks to open that layer for changes: say yes."""
+    page.wait_for_selector('.sheet:has(#confirm-yes)')
+    assert 'Allow changes to' in page.inner_text('.sheet:has(#confirm-yes)'), page.inner_text('.sheet:has(#confirm-yes)')
+    page.click('#confirm-yes')
+    page.wait_for_function("![...document.querySelectorAll('.sheet')].some(s => s.querySelector('#confirm-yes') && s.textContent.includes('Allow changes to'))")
+
+
 def close_sheets(page):
     while page.locator('.sheet').count():
         page.keyboard.press('Escape')
@@ -309,7 +317,7 @@ with server() as url, browser() as b:
         page.wait_for_selector('#feature-table')
         assert 'ENTRY' in page.inner_text('#feature-table') and 'Click a value to change it' in page.inner_text('.sheet')
         assert 'm²' in page.inner_text('#feature-measure') and 'm around' in page.inner_text('#feature-measure')
-        assert page.locator('#feature-move').count() == 0, 'a plot is not moved to another layer'
+        assert page.locator('#feature-move').count() == 1, 'a plot can go to another layer of areas (asks first)'
         page.wait_for_timeout(300)
         shot(page, f'{device}-feature')
         shot(page, f'{device}-plot')
@@ -520,7 +528,7 @@ with server() as url, browser() as b:
             page.click(f'{P} .prow[data-field="{multi}"] [data-act="f-expand"]')
             page.click(f'{P} .prow.sub2[data-field="{multi}"][data-layer="1"]', button='right', position={'x': 150, 'y': 12})
             keys = page.eval_on_selector_all('#ctx-menu .ctxitem', 'els => els.map(e => e.dataset.key)')
-            assert keys == ['zoom', 'table', 'toggle', 'field'], keys
+            assert keys == ['zoom', 'table', 'toggle', 'edit', 'field'], keys
             page.click('#ctx-menu [data-key="toggle"]')
             page.wait_for_function("id => (window.planner.store.get().ws.fields[id].off || []).includes(1)", arg=multi)
             P = panel(page, device)
@@ -641,6 +649,8 @@ with server() as url, browser() as b:
         n_rows = page.evaluate("id => window.planner.shapes()[id][0].features.length", tf)
         assert f'{n_rows} rows' in page.inner_text('#at-count')
         page.click('#at-wrap tr[data-row="1"] td[data-col="(label)"]')
+        allow(page)       # typing changes the layer: it is opened for changes first, and stays open for the next steps
+        page.wait_for_selector('#at-wrap .at-input')
         page.keyboard.type('Check plot')
         page.keyboard.press('Enter')
         page.wait_for_function("id => window.planner.shapes()[id][0].features[1].label === 'Check plot'", arg=tf)
@@ -664,7 +674,7 @@ with server() as url, browser() as b:
         page.fill('#at-filter', 'check')
         page.wait_for_function("document.querySelectorAll('#at-wrap tr[data-row]').length === 1")
         page.click('#at-wrap tr[data-row="1"] .at-go')
-        page.wait_for_function(f"{DEBUG}.picked === 1")
+        page.wait_for_function(f"{DEBUG}.picked === 2")       # the two ticked rows stay marked (they are the selection); row 2 is gone to and flashes
         # the marked shape: where it is and how big, to copy
         page.wait_for_selector('#at-info:not([hidden])')
         assert 'm²' in page.inner_text('#at-info') and 'E,' in page.inner_text('#at-info') and 'Row 2' in page.inner_text('#at-info'), page.inner_text('#at-info')
@@ -722,9 +732,13 @@ with server() as url, browser() as b:
         page.keyboard.press('Escape')
         page.wait_for_timeout(100)
         page.click('.sheet [aria-label="Close"]')
-        assert page.evaluate(f"{DEBUG}.picked") == 0
+        # the layer is still open for changes (typing opened it): its ticked rows stay selected on the map until Done
+        assert page.evaluate(f"{DEBUG}.picked") == 2 and not page.is_hidden('#editbar')
+        page.click('#edit-done')
+        page.wait_for_function(f"{DEBUG}.picked === 0")
+        assert page.is_hidden('#editbar') and page.evaluate("window.planner.edit.editing()") is None
         assert page.evaluate("id => window.planner.store.get().ws.fields[id].layers[0].columns.includes('block')", tf)
-        # lines go to a new layer of the same group; plots never do
+        # lines go to a new layer of the same group (their layer is opened for changes first)
         n_ab = page.evaluate("id => window.planner.shapes()[id][1].features.length", tf)
         n_fields = page.evaluate("Object.keys(window.planner.store.get().ws.fields).length")
         page.evaluate("id => { window.planner.openTable(id, 1); }", tf)
@@ -732,6 +746,7 @@ with server() as url, browser() as b:
         page.click('#at-wrap tr[data-row="0"] td.at-n input')
         page.click('#at-wrap tr[data-row="1"] td.at-n input')
         page.click('#at-move')
+        allow(page)
         page.click('.choice[data-key="+new"]')
         page.fill('#name-input', 'Edge lines')
         page.click('#name-save')
@@ -743,7 +758,8 @@ with server() as url, browser() as b:
         page.evaluate("id => { window.planner.openTable(id, 0); }", tf)
         page.wait_for_selector('#at-wrap tr[data-row]')
         page.click('#at-wrap tr[data-row="0"] td.at-n input')
-        assert page.is_hidden('#at-move'), 'plots stay with their field'
+        assert not page.is_hidden('#at-move') and not page.is_hidden('#at-delete'), 'plots can be moved and deleted too'
+        page.click('#at-wrap tr[data-row="0"] td.at-n input')
         page.click('.sheet [aria-label="Close"]')
         # a line shape: its value is changed in place, it gets a colour of its own, and all alike go to another layer
         edge = page.evaluate("Object.values(window.planner.store.get().ws.fields).find(x => x.name === 'Edge lines').id")
@@ -752,6 +768,8 @@ with server() as url, browser() as b:
         page.wait_for_selector('#feature-tools #feature-move')
         assert 'm long' in page.inner_text('#feature-measure')
         page.click('#feature-table td[data-col="kind"]')
+        allow(page)
+        page.wait_for_selector('#feature-table .at-input')
         page.keyboard.type('border')
         page.keyboard.press('Enter')
         page.wait_for_function("id => window.planner.shapes()[id][0].features[0].attrs.kind === 'border'", arg=edge)
@@ -775,14 +793,23 @@ with server() as url, browser() as b:
         close_sheets(page)
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
-        # a right click on a shape on the map opens the menu of its layer and marks the layer in the list
+        # a right click on a shape on the map opens the menu of that shape (the layer's menu is its last line) and marks the layer in the list
         page.evaluate("id => window.planner.mapview.fit(window.planner.mapview.fieldExtent(id), false)", fid0)
         page.wait_for_timeout(500)
         box = page.locator('#map').bounding_box()
+        # "Edge lines" is still open for changes: a shape of another layer does not answer, and a message says why
         page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2, button='right')
+        page.wait_for_function("[...document.querySelectorAll('.toast')].some(t => t.textContent.includes('is open for changes'))")
+        assert page.locator('[data-key="layer"]').count() == 0
+        page.click('#edit-done')
+        page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
+        page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2, button='right')
+        page.wait_for_selector('[data-key="layer"]')
+        assert page.evaluate("window.planner.store.get().selField") and page.evaluate("window.planner.edit.selection().rows.length") == 1
+        page.click('[data-key="layer"]')
         page.wait_for_selector('.sheet .choice[data-key="zoom"]')
-        assert page.evaluate("window.planner.store.get().selField")
         close_sheets(page)
+        page.evaluate("window.planner.edit.stop(); window.planner.edit.clear()")
         # a group that is not a season
         P = panel(page, device)
         page.click(f'{P} [data-act="new-perm"]')
@@ -969,6 +996,7 @@ with server() as url, browser() as b:
         a0 = page.evaluate(f"{AREA}({FEATS}[0].coords)")
         page.evaluate(f"window.planner.featureSheet({{ fieldId: '{drawn['id']}', layer: 0, index: 0 }})")
         page.click('#feature-offset')
+        allow(page)
         page.fill('#off-dist', '2')
         page.wait_for_function("document.querySelector('#off-note').textContent.includes('shown on the map')")
         assert page.evaluate("window.planner.mapview.marks()") == 2
@@ -984,6 +1012,7 @@ with server() as url, browser() as b:
         top = page.evaluate(f"window.planner.mapview.pixelOf([{cx}, {max(ys) + 0.5}])")
         bottom = page.evaluate(f"window.planner.mapview.pixelOf([{cx}, {min(ys) - 0.5}])")
         page.evaluate(f"window.planner.featureSheet({{ fieldId: '{drawn['id']}', layer: 0, index: 0 }})")
+        assert page.evaluate("!!window.planner.edit.editing()"), 'the layer is still open from the offset copy: cutting asks nothing more'
         page.click('#feature-split')
         page.wait_for_selector('#toolbar:not([hidden])')
         page.mouse.click(box['x'] + top[0], box['y'] + top[1])
@@ -996,7 +1025,9 @@ with server() as url, browser() as b:
         page.evaluate("document.querySelectorAll('.toast').forEach(t => t.remove())")
         # join the two halves again
         page.evaluate(f"window.planner.featureSheet({{ fieldId: '{drawn['id']}', layer: 0, index: 0 }})")
+        assert page.evaluate("window.planner.edit.editing()") is None, 'the cutting tool took the map over: the layer was locked again'
         page.click('#feature-merge')
+        allow(page)
         page.click('#confirm-yes')
         page.wait_for_function(f"{FEATS}.length === {n0 + 1}")
         assert abs(page.evaluate(f"{AREA}({FEATS}[0].coords)") - a0) < 0.01
@@ -1115,6 +1146,7 @@ with server() as url, browser() as b:
         if True:
             page.keyboard.press('Control+c')
             page.keyboard.press('Control+v')
+            allow(page)       # pasting changes the layer it goes into
             page.wait_for_function("([id, n]) => window.planner.shapes()[id][0].features.length === n + 1", arg=[fidT, n0])
             page.keyboard.press('Control+z')
             page.wait_for_function("([id, n]) => window.planner.shapes()[id][0].features.length === n", arg=[fidT, n0])
@@ -1316,8 +1348,9 @@ with server() as url, browser() as b:
         assert page.locator('#drawbar').is_hidden() and page.evaluate(f"{DEBUG}.mode") is None
         page.evaluate(f"window.planner.featureSheet({{ fieldId: '{drawn['id']}', layer: 0, index: 1 }})")
         page.wait_for_selector('#feature-remove')
-        assert page.locator('#feature-move').count() == 0, 'areas do not go to other layers'
         page.click('#feature-remove')
+        page.wait_for_selector('#confirm-yes')
+        assert page.inner_text('#confirm-yes') in ('Allow and delete', 'Delete')
         page.click('#confirm-yes')
         page.wait_for_function(f"window.planner.store.get().ws.fields['{drawn['id']}'].layers[0].count === 1")
         close_sheets(page)

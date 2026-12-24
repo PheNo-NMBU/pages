@@ -1,6 +1,8 @@
 // The table of a layer: every shape a row, the label and every column a cell that can be typed in.
-// A click on a row's number marks the shape on the map and brings it into view; ticked rows of a
-// line or point layer can go to another layer of the same group.
+// A click on a row's number marks the shape on the map and brings it into view. The ticked rows are the
+// selected shapes on the map, and back: while the table is open only this layer's shapes can be tapped there.
+// What changes the layer (typing, columns, moving, deleting) first asks to open it for changes (ui/featedit.js);
+// in a read-only view none of that is offered.
 
 import { dock } from './dock.js';
 import { h } from '../../mgis2x/ui/dom.js';
@@ -15,7 +17,7 @@ const PAGE = 200;
 const lastRules = new Map();      // layer -> the rule used last, so it can be changed and used again
 
 /**
- * @param app {S, toast, ask, nameSheet, confirmSheet, shapes, mapview, updateLayer, setLayerStyle, layerTargets, moveShapes}
+ * @param app {S, toast, ask, nameSheet, confirmSheet, shapes, mapview, updateLayer, setLayerStyle, moveShapes, edit, blockOf}
  */
 export function setupTable(app) {
   const { S, toast, ask, nameSheet, confirmSheet, mapview } = app;
@@ -28,12 +30,18 @@ export function setupTable(app) {
     if (current && document.contains(current.el)) current.close();
     const trial = !!field0.trial;
     let filter = '', shown = PAGE, marked = start.row ?? null;
-    const ticked = new Set();
+    const fe = app.edit();
+    const ticked = fe.rowsOf(fieldId, n);       // the selection of this layer: shapes selected on the map come ticked
+    const viewOnly = () => app.blockOf(fieldId) === 'view';
+    /** What changes the layer needs it open for changes: asks when it is not, and keeps the ticks. */
+    const allow = async (what) => !!(await fe.need(fieldId, n, { what }));
     const now = () => { const f = S().ws.fields[fieldId], l = f?.layers[n], feats = app.shapes()[fieldId]?.[n]?.features || []; return { f, l, feats, cols: l ? A.columnsOf(l.columns, feats) : [] }; };
     const wrap = h('div', { class: 'tablewrap at-wrap', id: 'at-wrap', 'data-own-touch': true }), count = h('span', { class: 'muted grow', id: 'at-count' });
     const search = h('input', { class: 'textfield', type: 'search', id: 'at-filter', placeholder: 'Find in the table', autocomplete: 'off', 'aria-label': 'Find in the table', oninput: (e) => { filter = e.target.value; shown = PAGE; draw(); } });
     const addBtn = h('button', { class: 'btn small', id: 'at-add', onclick: addColumn }, 'New column');
+    const editBtn = h('button', { class: 'chip', id: 'at-edit', 'aria-pressed': 'false', title: 'Open this layer for changes: move, delete and type. One layer at a time; it is locked again when you turn to other work', onclick: async () => { await fe.toggle(fieldId, n); draw(); } }, 'Change this layer');
     const moveBtn = h('button', { class: 'btn small', id: 'at-move', hidden: true, onclick: () => moveTicked(false) }, 'Move to a layer…');
+    const delBtn = h('button', { class: 'btn small', id: 'at-delete', hidden: true, onclick: async () => { if (await fe.remove()) { marked = null; draw(); } } }, 'Delete…');
     const copyBtn = h('button', { class: 'btn small', id: 'at-copy', hidden: true, onclick: () => moveTicked(true) }, 'Copy to a layer…');
     const fillBtn = h('button', { class: 'btn small', id: 'at-fill', hidden: true, onclick: fillTicked }, 'Set a value…');
     const ruleBtn = h('button', { class: 'btn small', id: 'at-rule', title: 'Tick the rows that meet a rule, such as yield more than 4.5', onclick: ruleSheet }, 'Select by rule…');
@@ -43,9 +51,9 @@ export function setupTable(app) {
     const tapBtn = h('button', { class: 'chip', id: 'at-taptick', 'aria-pressed': 'false', title: 'A tap on a shape on the map ticks or unticks its row (Ctrl or Shift click does it too)', onclick: () => { tapTicks = !tapTicks; tapBtn.setAttribute('aria-pressed', String(tapTicks)); } }, 'Map taps tick rows');
     const info = h('div', { class: 'at-info', id: 'at-info', hidden: true });
     const sheet = openSheet({ title: `${field0.name}: ${field0.layers[n].name}`, body: h('div', { class: 'at' },
-      h('div', { class: 'at-bar' }, search, ruleBtn, trial ? null : addBtn, tapBtn, showBtn, fillBtn, moveBtn, copyBtn, count), info,
+      h('div', { class: 'at-bar' }, search, ruleBtn, trial ? null : editBtn, trial ? null : addBtn, tapBtn, showBtn, fillBtn, moveBtn, copyBtn, delBtn, count), info,
       trial ? h('p', { class: 'muted' }, 'A trial\'s table is worked out from its design. Labels and plot data are changed under "Labels and kinds of plot" and "Change the design" in the trial\'s menu.') : null,
-      wrap), onClose: () => mapview.setPicked(null) });
+      wrap), onClose: () => { if (current === sheet) current = null; fe.tableChanged(null); } });
     current = sheet;
     // docked along the bottom, so the map above stays in view and can be used while the table is open;
     // turning to the side bar or the buttons around the map closes it
@@ -74,12 +82,19 @@ export function setupTable(app) {
       marked = i;
       drawInfo();
       if (feats[i]) mapview.setPicked([{ kind: l.kind, coords: feats[i].coords, epsg: f.epsg }], show, [0, 0, Math.max(0, sheet.el.offsetHeight - (window.innerHeight - (document.querySelector('#map')?.getBoundingClientRect().bottom ?? window.innerHeight))), 0]);
+      // with rows ticked, what is marked on the map stays the ticked rows (they are the selection): the row gone to flashes
+      if (ticked.size && feats[i]) { markTicked(false); if (show && !ticked.has(i)) mapview.flash([{ kind: l.kind, coords: feats[i].coords, epsg: f.epsg }]); }
+      fe.touched();
       for (const tr of wrap.querySelectorAll('tr[data-row]')) tr.classList.toggle('marked', Number(tr.dataset.row) === i);
     };
     const save = (features, columns, what) => { const { l } = now(); return app.updateLayer(fieldId, n, { features, columns: columns || l.columns }, what); };
 
-    function edit(td, i, col) {
-      if (trial || td.querySelector('input')) return;
+    async function edit(td, i, col) {
+      if (trial || viewOnly() || td.querySelector('input')) return;
+      if (!(await allow('change a value'))) return;
+      // the table was drawn again when the layer opened: the same cell is found again, so one click is enough
+      if (!td.isConnected) td = [...wrap.querySelectorAll(`tr[data-row="${i}"] td[data-col]`)].find((x) => x.dataset.col === col);
+      if (!td || td.querySelector('input')) return;
       const { feats, cols } = now(), old = A.cellText(feats[i], col);
       const input = h('input', { class: 'at-input', type: 'text', value: old, 'aria-label': `${col}, row ${i + 1}` });
       let done = false;
@@ -95,6 +110,7 @@ export function setupTable(app) {
     }
 
     async function addColumn() {
+      if (!(await allow('add a column'))) return;
       const name = await nameSheet('Name of the new column', '', 'Add');
       if (!name) return;
       const { feats, cols } = now();
@@ -104,11 +120,15 @@ export function setupTable(app) {
     async function columnMenu(col) {
       const { f, feats, cols } = now(), st = f.style || {};
       const opts = [];
-      if (col !== A.LABEL && !trial) opts.push({ key: 'rename', label: 'Rename…' }, { key: 'fill', label: 'Set one value in every row shown…' });
-      opts.push({ key: 'label', label: st.label === src(col) ? 'Stop showing it on the map' : 'Show it on the map as the text of each shape' });
-      if (col !== A.LABEL) opts.push({ key: 'colour', label: st.colorBy === `attr:${col}` ? 'Stop colouring by it' : 'Colour this layer by it', sub: 'One colour per value; many numbers in five steps' });
-      if (col !== A.LABEL && !trial) opts.push({ key: 'values', label: 'Its values…', sub: 'How many rows have each' }, { key: 'remove', label: 'Remove the column…', danger: true });
+      const change = !trial && !viewOnly();
+      if (col !== A.LABEL && change) opts.push({ key: 'rename', label: 'Rename…' }, { key: 'fill', label: 'Set one value in every row shown…' });
+      if (!viewOnly()) opts.push({ key: 'label', label: st.label === src(col) ? 'Stop showing it on the map' : 'Show it on the map as the text of each shape' });
+      if (col !== A.LABEL && !viewOnly()) opts.push({ key: 'colour', label: st.colorBy === `attr:${col}` ? 'Stop colouring by it' : 'Colour this layer by it', sub: 'One colour per value; many numbers in five steps' });
+      if (col !== A.LABEL && !trial) opts.push({ key: 'values', label: 'Its values…', sub: 'How many rows have each' });
+      if (col !== A.LABEL && change) opts.push({ key: 'remove', label: 'Remove the column…', danger: true });
+      if (!opts.length) return;
       const key = await ask(col === A.LABEL ? 'Label' : `Column ${col}`, opts);
+      if (['rename', 'fill', 'remove'].includes(key) && !(await allow(key === 'rename' ? 'rename a column' : key === 'fill' ? 'set a value in many rows' : 'remove a column'))) return;
       if (key === 'rename') {
         const to = await nameSheet(`Rename column ${col}`, col);
         if (!to) return;
@@ -186,6 +206,7 @@ export function setupTable(app) {
     }
 
     async function fillTicked() {
+      if (!(await allow(`set a value in ${ticked.size} row${ticked.size === 1 ? '' : 's'}`))) return;
       const { feats, cols } = now();
       if (!cols.length) { toast('Make a column first.'); return; }
       const col = await ask('Which column', cols.map((c) => ({ key: c, label: c })));
@@ -196,9 +217,7 @@ export function setupTable(app) {
     }
 
     async function moveTicked(copy) {
-      const rows = [...ticked].sort((a, b) => a - b);
-      const done = await app.moveShapes(fieldId, n, rows, copy);
-      if (done) { ticked.clear(); marked = null; mapview.setPicked(null); if (!S().ws.fields[fieldId]) sheet.close(); else draw(); }
+      if (await fe.toLayer(copy)) { marked = null; if (!S().ws.fields[fieldId]) sheet.close(); else { draw(); markTicked(false); } }
     }
 
     function draw() {
@@ -206,8 +225,12 @@ export function setupTable(app) {
       if (!f || !l) { sheet.close(); return; }
       const st = f.style || {}, rows = A.filterRows(feats, cols, filter), all = [A.LABEL, ...cols];
       for (const i of [...ticked]) if (i >= feats.length) ticked.delete(i);
-      const movable = !trial && l.kind !== 'plots';
-      moveBtn.hidden = copyBtn.hidden = !(movable && ticked.size); fillBtn.hidden = trial || !ticked.size; showBtn.hidden = !ticked.size;
+      // in a read-only view nothing that changes the layer is offered
+      const change = !trial && !viewOnly(), on = fe.isEditing(fieldId, n);
+      editBtn.hidden = addBtn.hidden = !change;
+      editBtn.setAttribute('aria-pressed', String(on));
+      moveBtn.hidden = delBtn.hidden = fillBtn.hidden = !(change && ticked.size); copyBtn.hidden = !(change && ticked.size); showBtn.hidden = !ticked.size;
+      wrap.classList.toggle('at-open', on);
       count.textContent = `${rows.length === feats.length ? feats.length : `${rows.length} of ${feats.length}`} row${feats.length === 1 ? '' : 's'}${ticked.size ? ` · ${ticked.size} ticked` : ''}`;
       const allTicked = rows.length > 0 && rows.every((i) => ticked.has(i));
       const head = h('tr', {}, h('th', { class: 'at-n' }, h('input', { type: 'checkbox', id: 'at-all', checked: allTicked, 'aria-label': 'Tick every row shown', onchange: (e) => { for (const i of rows) e.target.checked ? ticked.add(i) : ticked.delete(i); markTicked(false); draw(); } })), h('th', { class: 'at-n' }, '#'),
@@ -221,20 +244,34 @@ export function setupTable(app) {
       wrap.replaceChildren(h('table', { class: 'at-table' }, h('thead', {}, head), h('tbody', {}, body)),
         rows.length > shown ? h('button', { class: 'btn small at-more', id: 'at-more', onclick: () => { shown += PAGE * 2; draw(); } }, `Show ${Math.min(PAGE * 2, rows.length - shown)} more of ${rows.length - shown}`) : '');
       wrap.scrollTop = top; wrap.scrollLeft = left;
+      fe.touched();
     }
+    fe.tableChanged({ fieldId, n }, (show) => { draw(); markTicked(show); });
     draw();
+    if (ticked.size && marked === null) markTicked(false);
     if (marked !== null) setTimeout(() => { mark(marked, false); wrap.querySelector('tr.marked')?.scrollIntoView({ block: 'center' }); }, 60);
     /** A shape of this layer tapped on the map: its row is marked (and with Ctrl, Shift or "Map taps tick rows", ticked or unticked). */
     sheet.pick = (hit, multi) => {
       if (hit.fieldId !== fieldId || hit.layer !== n) return false;
       const i = hit.index;
-      if (multi || tapTicks) { ticked.has(i) ? ticked.delete(i) : ticked.add(i); }
+      // a plain tap selects that shape alone; with Ctrl, Shift or "Map taps tick rows" it joins the ticked rows or leaves them
+      if (multi || tapTicks) { ticked.has(i) ? ticked.delete(i) : ticked.add(i); } else { ticked.clear(); ticked.add(i); }
       marked = i;
       const at = A.filterRows(now().feats, now().cols, filter).indexOf(i);
       if (at < 0) { filter = ''; search.value = ''; }
       if (at >= shown) shown = at + PAGE;
       draw(); drawInfo(); markTicked(false);
       wrap.querySelector(`tr[data-row="${i}"]`)?.scrollIntoView({ block: 'nearest' });
+      return true;
+    };
+    /** Shapes of this layer inside a box drawn on the map (Shift and drag): they are the ticked rows; with "Map taps tick rows" they are added. */
+    sheet.box = (o) => {
+      if (o.fieldId !== fieldId || o.layer !== n) return false;
+      if (!tapTicks) ticked.clear();
+      for (const i of o.rows) ticked.add(i);
+      filter = ''; search.value = '';
+      draw(); markTicked(false);
+      toast(`${ticked.size} row${ticked.size === 1 ? '' : 's'} ticked.`);
       return true;
     };
     return sheet;
@@ -248,5 +285,6 @@ export function setupTable(app) {
     open(hit.fieldId, hit.layer, { row: hit.index });
     return true;
   }
-  return { open, mapPick, isOpen: () => !!current && document.contains(current.el) };
+  const isOpen = () => !!current && document.contains(current.el);
+  return { open, mapPick, isOpen, mapBox: (o) => (isOpen() ? !!current.box?.(o) : false), close: () => { if (isOpen()) current.close(); } };
 }

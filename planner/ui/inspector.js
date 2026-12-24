@@ -15,7 +15,7 @@ const ICONS = {
   zoom: svg('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'),
 };
 
-/** @param app {{S, store, trials, openTable, styleSheet, fieldMenu, zoomToField, groupOf, clearSelection, readOnly}} */
+/** @param app {{S, store, trials, openTable, styleSheet, fieldMenu, zoomToField, groupOf, clearSelection, selectionText, selectionMenu, readOnly}} */
 export function setupInspector(app) {
   const bar = $('#inspector');
   let shown = '';
@@ -31,6 +31,7 @@ export function setupInspector(app) {
     else if (act === 'design') app.trials.openBuilder(id);
     else if (act === 'labels') app.trials.labelsSheet(id);
     else if (act === 'export') app.trials.exportSheet(id);
+    else if (act === 'sel') app.selectionMenu();
     else if (act === 'table') app.openTable(id);
     else if (act === 'colour') { const g = app.groupOf(id); if (g) app.styleSheet(g.id); }
     else if (act === 'more') (f.trial ? app.trials.trialMenu(id) : app.fieldMenu(id));
@@ -43,14 +44,17 @@ export function setupInspector(app) {
     const s = app.S(), id = s.selField, f = id && s.ws.fields[id];
     if (!f) { bar.hidden = true; shown = ''; document.documentElement.style.setProperty('--insp-h', '0px'); return; }
     const final = f.trial?.record?.final;
-    const key = `${id}|${f.name}|${final}|${!!f.trial}`;
+    // shapes of it selected on the map: one button for what can be done with them (the menu a right click on them opens)
+    const look = !!app.readOnly?.();      // the master is only looked at: no button that changes something
+    const picked = f.trial ? '' : app.selectionText?.(id) || '';
+    const key = `${id}|${f.name}|${final}|${!!f.trial}|${picked}|${look}`;
     bar.hidden = false;
     if (key === shown) return;
     shown = key;
     const btn = (act, label, tip, icon) => `<button class="btn" data-in="${act}" id="in-${act}" title="${esc(tip)}">${ICONS[icon] || ''}<span>${label}</span></button>`;
     const acts = f.trial
-      ? [final ? '' : btn('move', 'Move', 'Move and turn the trial', 'move'), final ? '' : btn('design', 'Design', 'Rows, columns, sizes, lines and plot data', 'design'), btn('labels', 'Labels', 'Labels and plot kinds: border plots, plots taken out', 'labels'), btn('export', 'Export', 'Files for MiniGIS, Google My Maps, GIS and machines', 'export')]
-      : [btn('table', 'Table', 'Its shapes and their columns', 'table'), btn('colour', 'Colour', 'Colours and labels of its season', 'colour'), btn('zoom', 'Zoom to', 'Show all of it', 'zoom')];
+      ? [final || look ? '' : btn('move', 'Move', 'Move and turn the trial', 'move'), final || look ? '' : btn('design', 'Design', 'Rows, columns, sizes, lines and plot data', 'design'), look ? '' : btn('labels', 'Labels', 'Labels and plot kinds: border plots, plots taken out', 'labels'), btn('export', 'Export', 'Files for MiniGIS, Google My Maps, GIS and machines', 'export')]
+      : [picked ? btn('sel', `${esc(picked)}…`, 'Move, delete or copy the selected shapes, and more', 'move') : '', btn('table', 'Table', 'Its shapes and their columns', 'table'), look ? '' : btn('colour', 'Colour', 'Colours and labels of its season', 'colour'), btn('zoom', 'Zoom to', 'Show all of it', 'zoom')];
     bar.innerHTML = `<button class="in-name" data-in="name" title="Zoom to ${esc(f.name)}"><small>${f.trial ? (final ? 'Trial, final' : 'Trial') : 'Layer'}</small><b>${esc(f.name)}</b></button>`
       + `<div class="in-acts">${acts.join('')}</div>`
       + `<button class="btn icon" data-in="more" id="in-more" aria-label="Everything for ${esc(f.name)}" title="Everything for ${esc(f.name)}">⋯</button>`
